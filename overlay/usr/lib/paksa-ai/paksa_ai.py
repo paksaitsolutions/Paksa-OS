@@ -948,6 +948,10 @@ class MainWindow(QMainWindow):
         if worker is not None:
             worker.stop_stream()
             worker.wait(2500)
+            # Append a short silence tail so server VAD can close a phrase
+            # when the user mutes the microphone mid-turn.
+            if self.voice_session_worker is not None and self.voice_session_worker.isRunning():
+                self.voice_session_worker.queue_audio(b'\\x00' * 33600)
         self.conversation_voice_button.setText('Resume microphone')
         self.status.setText('Microphone muted — voice session remains connected')
 
