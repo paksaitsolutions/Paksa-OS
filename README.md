@@ -4,8 +4,8 @@
   <p>A fully customized, open source desktop operating system for personal use, built to be secure and reliable.</p>
   <p>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-2f9e8f" alt="License: GPL-3.0"></a>
-    <img src="https://img.shields.io/badge/base-Ubuntu%2024.04%20LTS-2f9e8f" alt="Base: Ubuntu 24.04 LTS">
-    <img src="https://img.shields.io/badge/desktop-KDE%20Plasma-2f9e8f" alt="Desktop: KDE Plasma">
+    <img src="https://img.shields.io/badge/base-Ubuntu%2026.04%20LTS-2f9e8f" alt="Base: Ubuntu 26.04 LTS">
+    <img src="https://img.shields.io/badge/desktop-KDE%20Plasma%206-2f9e8f" alt="Desktop: KDE Plasma 6">
   </p>
 </div>
 
@@ -77,6 +77,7 @@ Get more from the Discover app store, which connects to [Flathub](https://flathu
 |---|---|
 | Automatic security updates | Closes known holes in the system and Firefox in the background |
 | Firewall | Blocks incoming connections you didn't allow |
+| Isolated apps (Wayland) | Apps can't read what you type in other apps or see your screen without asking. Older apps that need X11 have less protection |
 | Secure Boot support | Stops untrusted software from loading as the computer starts |
 | App protection (AppArmor) | Limits what key apps and services can reach if they are attacked |
 | Safer browsing | Firefox blocks trackers, prefers encrypted sites and installs the uBlock Origin ad blocker |
@@ -123,7 +124,7 @@ You don't need a Linux computer for this.
 
 ### Build on your computer
 
-You need Ubuntu 24.04 (a virtual machine works), 30 GB of free space and an internet connection.
+You need Ubuntu 24.04 or 26.04 (a virtual machine works), 30 GB of free space and an internet connection.
 
 ```bash
 git clone https://github.com/paksaitsolutions/Paksa-OS.git
@@ -171,7 +172,7 @@ You don't need a full rebuild after every change:
 
 | Step | What it does |
 |---|---|
-| `scripts/10-bootstrap.sh` | Creates the Ubuntu 24.04 base system |
+| `scripts/10-bootstrap.sh` | Creates the Ubuntu 26.04 base system |
 | `scripts/20-packages.sh` | Installs the packages in `config/packages.list` |
 | `scripts/25-browser.sh` | Installs Firefox from Mozilla, after checking Mozilla's signing key |
 | `scripts/30-customize.sh` | Applies branding, theme, default settings and the installer |

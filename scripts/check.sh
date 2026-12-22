@@ -1,6 +1,6 @@
 #!/bin/bash
 # Quick checks for mistakes in the source. Needs no root and takes seconds.
-# With --packages it also checks that every package exists (Ubuntu 24.04 only).
+# With --packages it also checks that every package exists in the Ubuntu release that config/os.conf names.
 cd "$(dirname "$0")/.." || exit 1
 bad=0; fail() { echo "FAILED: $*"; bad=1; }
 for f in build.sh run-vm.sh scripts/*.sh branding/*.sh; do bash -n "$f" || fail "$f"; done
@@ -28,9 +28,12 @@ sys.exit(bad)
 P
 while IFS= read -r f; do sh -n "$f" || fail "$f"; done < <(grep -rlE '^#! ?/bin/sh' overlay)
 if [ "${1:-}" = --packages ]; then
+  source config/os.conf
   list=$(sed 's/#.*//' config/packages.list | awk 'NF{print $1}' | sort -u)
-  found=$(apt-cache policy $list | awk '/^[^ ]/{p=$1; sub(/:$/,"",p)} /Candidate:/ && $2!="(none)"{print p}' | sort -u)
-  [ -n "$found" ] || fail "no package information, run apt-get update first"
+  found=$(for part in main restricted universe multiverse; do
+    curl -fsSL --retry 3 "$MIRROR/dists/$SUITE/$part/binary-amd64/Packages.gz" | gzip -dc | awk '/^Package: /{print $2}'
+  done | sort -u)
+  [ -n "$found" ] || fail "could not download the package list for $SUITE"
   for p in $(comm -23 <(echo "$list") <(echo "$found")); do fail "package $p does not exist"; done
 fi
 [ $bad = 0 ] && echo "All checks passed"

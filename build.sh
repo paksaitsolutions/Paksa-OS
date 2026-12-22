@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the whole operating system. Run on Ubuntu 24.04:  sudo ./build.sh
+# Builds the whole operating system. Run on Ubuntu 24.04 or newer:  sudo ./build.sh
 set -euo pipefail
 cd "$(dirname "$0")"
 [ "$(id -u)" = 0 ] || { echo "Run with sudo: sudo ./build.sh" >&2; exit 1; }
