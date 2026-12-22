@@ -28,9 +28,9 @@ Paksa OS is a complete Linux desktop with a familiar taskbar and start menu. Thi
 
 ## AI assistant
 
-Paksa OS includes **Paksa AI**, a desktop launcher for the official [ChatGPT](https://chatgpt.com) service. Open the application launcher and search for **Paksa AI** to start a ChatGPT session in your default browser. Sign in with your own ChatGPT account.
+Paksa OS includes **Paksa AI**, a native desktop assistant powered by the official OpenAI Responses API. Search for **Paksa AI** in the application launcher, add your own OpenAI API key in Settings, and start a conversation. The key is stored in your desktop keyring; API usage is billed separately from ChatGPT subscriptions.
 
-Paksa AI is an independent Paksa IT Solutions integration and is not an official OpenAI product or partnership. Native features using the OpenAI API require separate API credentials and API usage billing; never embed shared API keys in the OS image. See [ChatGPT integration and security](docs/CHATGPT-INTEGRATION.md).
+Paksa AI is an independent Paksa IT Solutions integration, not an official OpenAI product or partnership. No shared API key is embedded in the OS image. See [ChatGPT integration and security](docs/CHATGPT-INTEGRATION.md).
 
 ## Features
 
