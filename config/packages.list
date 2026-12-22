@@ -101,7 +101,7 @@ libgl1-mesa-dri
 # --- Desktop ---
 plasma-desktop
 plasma-workspace
-kwin-wayland
+plasma-session-wayland
 plasma-session-x11
 plasma-nm
 plasma-pa

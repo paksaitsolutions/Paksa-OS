@@ -100,6 +100,7 @@ in_fs systemctl enable "$OS_ID-app-store.timer" clamav-freshclam-once.timer sddm
 # Re-reading the whole ISO on every live start is slow; the download has a checksum instead.
 in_fs systemctl disable casper-md5check.service
 in_fs systemctl set-default graphical.target
+[ -e "$FS/usr/share/wayland-sessions/plasma.desktop" ] || { echo "The desktop session is missing" >&2; exit 1; }
 sed -i 's/^ENABLED=no/ENABLED=yes/' "$FS/etc/ufw/ufw.conf"   # firewall on, incoming blocked
 in_fs pam-auth-update --package   # lock accounts for a while after repeated wrong passwords
 for f in preauth authfail; do grep -q "pam_faillock.so $f" "$FS/etc/pam.d/common-auth" || { echo "Login lockout was not set up" >&2; exit 1; }; done
