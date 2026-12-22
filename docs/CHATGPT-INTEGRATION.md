@@ -8,6 +8,7 @@ Paksa AI is the native desktop assistant included with Paksa OS. It uses the off
 - PyQt6 desktop conversation window with multi-turn text chat.
 - Configurable OpenAI model (default: `gpt-4.1-mini`).
 - API requests run off the UI thread so the window remains responsive.
+- Responses stream into the chat window as text is generated, rather than waiting for the complete answer.
 - Personal API key stored through Python Keyring in the desktop's secure keyring; no key is embedded in the ISO or source.
 - Conversations remain in application memory only and are not saved by Paksa AI. API requests set `store: false`.
 
@@ -40,7 +41,7 @@ Paksa AI sends the current in-memory conversation to OpenAI to provide context. 
 ## Known limitations
 
 - Text chat only; voice, image/file attachments, web search, and OS actions are not implemented yet.
-- There is no streaming output in this initial native client.
+- Streaming depends on the selected model and API project supporting the Responses API streaming events.
 - The user must have network access and an API project with billing/access configured.
 - If the desktop keyring is locked or unavailable, unlock/configure it and restart Paksa AI.
 
@@ -58,6 +59,7 @@ Official resources:
 ## Roadmap
 
 1. Delivered: native desktop text assistant using per-user API credentials.
-2. Next: streaming responses, conversation export, and user-controlled history.
-3. Later: image/file understanding and voice, with explicit privacy controls.
-4. Later: permission-gated OS actions with confirmation dialogs, allowlists, and audit logs. No arbitrary shell access.
+2. Delivered: live streaming responses.
+3. Next: user-controlled conversation history and export.
+4. Later: image/file understanding and voice, with explicit privacy controls.
+5. Later: permission-gated OS actions with confirmation dialogs, allowlists, and audit logs. No arbitrary shell access.
