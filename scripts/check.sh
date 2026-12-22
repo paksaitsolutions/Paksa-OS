@@ -26,7 +26,7 @@ names = [l.split("#")[0].strip() for l in open("config/packages.list")]; names =
 for n in sorted({n for n in names if names.count(n) > 1}): print(f"FAILED: {n} is listed twice in config/packages.list"); bad = 1
 sys.exit(bad)
 P
-while IFS= read -r f; do sh -n "$f" || fail "$f"; done < <(grep -rlE '^#! ?/bin/sh' overlay)
+while IFS= read -r f; do sh -n "$f" || fail "$f"; done < <(grep -rlE '^#! ?/bin/sh' overlay packaging)
 if [ "${1:-}" = --packages ]; then
   source config/os.conf
   list=$(sed 's/#.*//' config/packages.list | awk 'NF{print $1}' | sort -u)

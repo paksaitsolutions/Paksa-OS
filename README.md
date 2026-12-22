@@ -166,7 +166,7 @@ You don't need a full rebuild after every change:
 |---|---|
 | Settings, artwork or theme | `sudo scripts/30-customize.sh && sudo scripts/40-iso.sh` |
 | Added apps | `sudo ./build.sh` |
-| `OS_ID`, or removed apps or overlay files | Delete `build/`, then `sudo ./build.sh` |
+| `OS_ID`, or removed apps | Delete `build/`, then `sudo ./build.sh` |
 
 ## How the build works
 
@@ -175,16 +175,19 @@ You don't need a full rebuild after every change:
 | `scripts/10-bootstrap.sh` | Creates the Ubuntu 26.04 base system |
 | `scripts/20-packages.sh` | Installs the packages in `config/packages.list` |
 | `scripts/25-browser.sh` | Installs Firefox from Mozilla, after checking Mozilla's signing key |
-| `scripts/30-customize.sh` | Applies branding, theme, default settings and the installer |
+| `scripts/30-customize.sh` | Builds and installs the two Paksa OS packages with `scripts/package.sh` |
 | `scripts/40-iso.sh` | Compresses the system and writes the bootable ISO |
 
 ```
 branding/   Script that draws the logo, wallpapers and boot images
 config/     Identity and package list
 overlay/    Files copied into the system
+packaging/  Install and removal scripts for the Paksa OS packages
 scripts/    Build steps
 docs/       Images used in this README
 ```
+
+Everything Paksa OS adds is in two packages: `paksa-desktop` (theme, defaults, security settings, Paksa OS Center and Paksa AI) and `paksa-installer`, which removes itself after installation. Run `scripts/package.sh` to build only these, in seconds and without root. To update an installed system, run `sudo apt install ./output/packages/paksa-desktop_*.deb` on it.
 
 ## Contributing
 
