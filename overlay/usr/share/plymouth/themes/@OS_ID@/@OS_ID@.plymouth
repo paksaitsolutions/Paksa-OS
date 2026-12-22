@@ -1,0 +1,32 @@
+[Plymouth Theme]
+Name=@OS_NAME@
+Description=Logo with a spinner
+ModuleName=two-step
+
+[two-step]
+Font=Inter 12
+TitleFont=Inter 24
+ImageDir=/usr/share/plymouth/themes/@OS_ID@
+DialogHorizontalAlignment=.5
+DialogVerticalAlignment=.7
+TitleHorizontalAlignment=.5
+TitleVerticalAlignment=.382
+HorizontalAlignment=.5
+VerticalAlignment=.72
+WatermarkHorizontalAlignment=.5
+WatermarkVerticalAlignment=.45
+Transition=none
+BackgroundStartColor=0x060d16
+BackgroundEndColor=0x0f2a38
+ProgressBarBackgroundColor=0x26323c
+ProgressBarForegroundColor=0xffffff
+MessageBelowAnimation=true
+
+[boot-up]
+UseEndAnimation=false
+
+[shutdown]
+UseEndAnimation=false
+
+[reboot]
+UseEndAnimation=false

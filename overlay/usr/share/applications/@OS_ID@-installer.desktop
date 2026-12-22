@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Install @OS_NAME@
+Comment=Install this system on your computer
+Exec=sudo -E calamares
+Icon=/usr/share/@OS_ID@/logo.svg
+Terminal=false
+Categories=System;
+Keywords=install;setup;

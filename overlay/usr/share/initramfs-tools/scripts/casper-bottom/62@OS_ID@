@@ -1,0 +1,10 @@
+#!/bin/sh
+PREREQ=""
+case "$1" in prereqs) echo "$PREREQ"; exit 0 ;; esac
+. /scripts/casper-functions
+# Runs only when booted from the USB stick or ISO.
+chroot /root install -d -o "$USERNAME" -g "$USERNAME" "/home/$USERNAME/Desktop"
+chroot /root install -m 755 -o "$USERNAME" -g "$USERNAME" /usr/share/applications/@OS_ID@-installer.desktop "/home/$USERNAME/Desktop/"
+printf '[Daemon]\nAutolock=false\nLockOnResume=false\nTimeout=0\n' > /root/etc/xdg/kscreenlockerrc
+printf '[Wallet]\nEnabled=false\n' > /root/etc/xdg/kwalletrc
+exit 0

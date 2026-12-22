@@ -1,0 +1,7 @@
+#!/bin/sh
+# Run once by the installer, inside the newly installed system.
+export DEBIAN_FRONTEND=noninteractive
+rm -f /usr/share/initramfs-tools/scripts/casper-bottom/62@OS_ID@ /usr/share/applications/@OS_ID@-installer.desktop
+apt-get -y --autoremove purge casper calamares user-setup || exit 1
+rm -rf /etc/calamares /etc/casper.conf
+rm -f "$0"

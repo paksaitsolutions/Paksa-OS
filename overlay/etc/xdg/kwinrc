@@ -1,0 +1,6 @@
+[Windows]
+ElectricBorderMaximize=true
+ElectricBorderTiling=true
+
+[ModifierOnlyShortcuts]
+Meta=org.kde.plasmashell,/PlasmaShell,org.kde.PlasmaShell,activateLauncherMenu

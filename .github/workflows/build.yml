@@ -1,0 +1,19 @@
+# Builds the ISO on GitHub's computers. Start it from the Actions tab, "Run workflow".
+name: Build ISO
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  iso:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+      - run: sudo ./build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iso
+          path: output/
+          compression-level: 0

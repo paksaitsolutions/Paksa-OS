@@ -1,0 +1,9 @@
+{
+  "KPackageStructure": "Plasma/LookAndFeel",
+  "KPlugin": {
+    "Category": "", "Id": "org.@OS_ID@.dark", "Name": "@OS_NAME@ Dark",
+    "Description": "Dark desktop with a taskbar and start menu", "License": "GPL-3.0",
+    "ServiceTypes": ["Plasma/LookAndFeel"], "Version": "1.0"
+  },
+  "X-Plasma-APIVersion": "2", "X-Plasma-MainScript": "defaults"
+}
