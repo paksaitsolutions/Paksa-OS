@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Paksa AI
+GenericName=AI Assistant
+Comment=Open ChatGPT, powered by OpenAI
+Exec=xdg-open https://chatgpt.com
+Icon=internet-web-browser
+Terminal=false
+Categories=Network;Utility;
+Keywords=ChatGPT;OpenAI;AI;Assistant;Paksa;
+StartupNotify=true
