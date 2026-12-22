@@ -1236,6 +1236,7 @@ class MainWindow(QMainWindow):
 def main():
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
+    app.setDesktopFileName('paksa-ai')  # gives the window its own icon
     window = MainWindow()
     window.show()
     return app.exec()

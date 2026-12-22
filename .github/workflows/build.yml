@@ -3,6 +3,8 @@ name: Build ISO
 on: workflow_dispatch
 permissions:
   contents: read
+  id-token: write       # these two let GitHub sign a statement of where the ISO was built
+  attestations: write
 jobs:
   iso:
     runs-on: ubuntu-24.04
@@ -17,3 +19,7 @@ jobs:
           name: iso
           path: output/
           compression-level: 0
+      # After the upload, so a problem here can't lose the build.
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: output/*.iso

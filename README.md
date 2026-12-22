@@ -122,6 +122,16 @@ You don't need a Linux computer for this.
 1. Open the **Actions** tab, choose **Build ISO** and select **Run workflow**.
 2. When it finishes, open the run and download the `iso` artifact.
 
+### Check that a download is genuine
+
+GitHub signs a record of every ISO it builds. With the [GitHub command line tool](https://cli.github.com) installed, run this where you saved the ISO:
+
+```bash
+gh attestation verify paksa-1.0-amd64.iso --repo paksaitsolutions/Paksa-OS
+```
+
+It succeeds only if this repository's build made exactly that file. To check only for a damaged download, run `sha256sum -c paksa-1.0-amd64.iso.sha256`.
+
 ### Build on your computer
 
 You need Ubuntu 24.04 or 26.04 (a virtual machine works), 30 GB of free space and an internet connection.
