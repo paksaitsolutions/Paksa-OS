@@ -1,49 +1,63 @@
 # Paksa AI — ChatGPT integration for Paksa OS
 
-Paksa AI is the operating-system entry point for OpenAI-powered assistance.
+Paksa AI is the native desktop assistant included with Paksa OS. It uses the official OpenAI Responses API and requires each user to configure their own API key.
 
-## What is included
+## Included in this build
 
-- A **Paksa AI** launcher in the KDE application menu and desktop search.
-- Opens the official ChatGPT service at https://chatgpt.com in the user's default browser.
-- A separate integration contract for future native OS features using the OpenAI API.
+- Native KDE application-menu entry named **Paksa AI**.
+- PyQt6 desktop conversation window with multi-turn text chat.
+- Configurable OpenAI model (default: `gpt-4.1-mini`).
+- API requests run off the UI thread so the window remains responsive.
+- Personal API key stored through Python Keyring in the desktop's secure keyring; no key is embedded in the ISO or source.
+- Conversations remain in application memory only and are not saved by Paksa AI. API requests set `store: false`.
 
-This first integration uses the actual ChatGPT product in its official web interface. It does not scrape ChatGPT, automate a browser session, copy private application code, or bundle a user credential.
+## First run
 
-## ChatGPT account versus OpenAI API
+1. Build and boot or install Paksa OS.
+2. Open the application launcher and search for **Paksa AI**.
+3. Open **Settings**, enter your personal OpenAI API key, and save it.
+4. Make sure KDE Wallet or a Secret Service-compatible desktop keyring is available and unlocked.
+5. Start chatting. Press **Ctrl+Enter** or click **Send** to submit a message.
 
-These are different products and billing paths:
+Create and manage API keys at https://platform.openai.com/api-keys. API usage is billed separately from ChatGPT subscriptions. The model must be enabled for the user's API project.
 
-- The launcher opens ChatGPT. The user signs in with their own ChatGPT account; access and features depend on their ChatGPT plan.
-- Native features built with the OpenAI API require an API key and are billed according to API usage. A ChatGPT subscription does not automatically provide API credits.
+## Architecture
 
-## Security
+- UI: Python 3 + PyQt6.
+- API: HTTPS `POST https://api.openai.com/v1/responses` using bearer authentication.
+- Secret storage: Python Keyring backed by the desktop keyring. The app refuses to save or use a key if no secure keyring backend is available.
+- Configuration: Qt settings store only the selected model name; the API key is not stored in the settings file.
+- No OS command execution, file access, browser control, or other privileged tools are exposed to the model in this milestone.
 
-Never place an OpenAI API key in the ISO, repository, source code, shell scripts, desktop files, or build logs; a browser or client-side application; or a key shared by all Paksa OS installations.
+## Security and privacy
 
-A future API-backed service must obtain credentials per user, store them using the user's OS secret store (for example, KDE Wallet), and make API calls from a trusted local service or a Paksa-operated backend. Do not ship a Paksa-operated shared key in the ISO. For centralized billing, build a properly authenticated backend with per-user quotas, abuse controls, consent, and privacy disclosures before enabling it.
+Each user supplies and controls their own API key. Never place an API key in the repository, ISO, build scripts, desktop files, logs, or a key shared by all Paksa OS installations. Protect the user's OS account and keyring; a local application necessarily uses the key on that user's device.
+
+OpenAI's API key guidance warns against exposing keys in client-side apps and recommends keeping production application credentials on a trusted backend. This personal-key desktop mode is a bring-your-own-key feature for the local user; it is not a centralized Paksa service. Before offering centrally billed or managed accounts, implement a properly authenticated backend with per-user quotas, abuse controls, consent, and privacy disclosures.
+
+Paksa AI sends the current in-memory conversation to OpenAI to provide context. Paksa AI itself does not write conversation history to disk. `store: false` is sent with API requests; review OpenAI's current API data controls and retention documentation for applicable service-side handling.
+
+## Known limitations
+
+- Text chat only; voice, image/file attachments, web search, and OS actions are not implemented yet.
+- There is no streaming output in this initial native client.
+- The user must have network access and an API project with billing/access configured.
+- If the desktop keyring is locked or unavailable, unlock/configure it and restart Paksa AI.
 
 ## Branding and affiliation
 
-Paksa AI is an independent Paksa IT Solutions integration that uses OpenAI services. Paksa OS is not represented as an official OpenAI product or partner. Do not use OpenAI or ChatGPT logos in Paksa OS artwork or promotional materials unless their current brand guidelines expressly permit the use.
+Paksa AI is an independent Paksa IT Solutions integration that uses OpenAI services. Paksa OS is not an official OpenAI product and Paksa IT Solutions does not claim OpenAI endorsement or partnership. Use of OpenAI and ChatGPT names must follow current brand guidelines.
 
 Official resources:
-- ChatGPT: https://chatgpt.com
-- OpenAI API documentation: https://developers.openai.com/api/docs
+- OpenAI API overview: https://developers.openai.com/api/reference/overview
+- Responses API: https://developers.openai.com/api/reference/resources/responses
 - API quickstart: https://developers.openai.com/api/docs/quickstart
 - API key safety: https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety
 - OpenAI brand guidelines: https://openai.com/brand/
 
-## Smoke test
-
-After installing or booting Paksa OS:
-1. Open the application launcher and search for **Paksa AI**.
-2. Launch it. The default browser should open `https://chatgpt.com`.
-3. Confirm that the user can sign in and start a conversation.
-4. If the browser is unavailable, install a supported browser to use the service.
-
 ## Roadmap
 
-1. Shipped: native application-menu entry to the official ChatGPT website.
-2. Planned: optional user-configured native assistant, using per-user credentials and KDE Wallet.
-3. Planned: voice, system settings assistance, and OS actions only after adding explicit user consent, permission boundaries, and auditable confirmations.
+1. Delivered: native desktop text assistant using per-user API credentials.
+2. Next: streaming responses, conversation export, and user-controlled history.
+3. Later: image/file understanding and voice, with explicit privacy controls.
+4. Later: permission-gated OS actions with confirmation dialogs, allowlists, and audit logs. No arbitrary shell access.
