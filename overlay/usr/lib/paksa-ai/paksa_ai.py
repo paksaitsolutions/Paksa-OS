@@ -81,6 +81,7 @@ class SettingsDialog(QDialog):
 
 
 class ResponseWorker(QThread):
+    chunk_received = pyqtSignal(str)
     succeeded = pyqtSignal(str)
     failed = pyqtSignal(str)
 
@@ -96,6 +97,7 @@ class ResponseWorker(QThread):
             'instructions': INSTRUCTIONS,
             'input': self.messages,
             'store': False,
+            'stream': True,
             'max_output_tokens': 2048,
         }
         request = urllib.request.Request(
@@ -104,25 +106,37 @@ class ResponseWorker(QThread):
             headers={
                 'Authorization': 'Bearer ' + self.api_key,
                 'Content-Type': 'application/json',
-                'Accept': 'application/json',
+                'Accept': 'text/event-stream',
             },
             method='POST',
         )
+        chunks = []
         try:
-            with urllib.request.urlopen(request, timeout=120) as response:
-                result = json.loads(response.read().decode('utf-8'))
-            text = result.get('output_text')
-            if not text:
-                parts = []
-                for item in result.get('output', []):
-                    if item.get('type') == 'message':
-                        for part in item.get('content', []):
-                            if part.get('type') == 'output_text':
-                                parts.append(part.get('text', ''))
-                text = '\n'.join(parts)
-            if not text:
+            with urllib.request.urlopen(request, timeout=180) as response:
+                for raw_line in response:
+                    line = raw_line.decode('utf-8', errors='replace').strip()
+                    if not line or line.startswith(':') or not line.startswith('data:'):
+                        continue
+                    data = line[5:].strip()
+                    if data == '[DONE]':
+                        break
+                    try:
+                        event = json.loads(data)
+                    except json.JSONDecodeError:
+                        continue
+                    event_type = event.get('type', '')
+                    if event_type == 'response.output_text.delta':
+                        delta = event.get('delta', '')
+                        if delta:
+                            chunks.append(delta)
+                            self.chunk_received.emit(delta)
+                    elif event_type in ('response.failed', 'error'):
+                        error = event.get('response', {}).get('error') or event.get('error') or {}
+                        raise RuntimeError(error.get('message', 'The OpenAI response failed.'))
+            answer = ''.join(chunks)
+            if not answer:
                 raise RuntimeError('The API returned no text. Check the selected model and API access.')
-            self.succeeded.emit(text)
+            self.succeeded.emit(answer)
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode('utf-8', errors='replace')
             try:
@@ -223,20 +237,35 @@ class MainWindow(QMainWindow):
         self.send_button.setEnabled(False)
         self.status.setText('Thinking…')
         self.worker = ResponseWorker(api_key, model, list(self.messages))
+        self.transcript.appendPlainText('Paksa AI')
+        self.worker.chunk_received.connect(self.on_chunk)
         self.worker.succeeded.connect(self.on_success)
         self.worker.failed.connect(self.on_failure)
         self.worker.finished.connect(lambda: self.send_button.setEnabled(True))
         self.worker.start()
 
+    def on_chunk(self, chunk):
+        cursor = self.transcript.textCursor()
+        cursor.movePosition(cursor.MoveOperation.End)
+        cursor.insertText(chunk)
+        self.transcript.setTextCursor(cursor)
+        self.transcript.ensureCursorVisible()
+
     def on_success(self, answer):
         self.messages.append({'role': 'assistant', 'content': answer})
-        self.append('Paksa AI', answer)
+        cursor = self.transcript.textCursor()
+        cursor.movePosition(cursor.MoveOperation.End)
+        cursor.insertText('\\n\\n')
+        self.transcript.setTextCursor(cursor)
         self.status.setText('Ready')
 
     def on_failure(self, error):
         if self.messages and self.messages[-1].get('role') == 'user':
             self.messages.pop()
-        self.append('Paksa AI', 'Request failed: ' + error)
+        cursor = self.transcript.textCursor()
+        cursor.movePosition(cursor.MoveOperation.End)
+        cursor.insertText('\\nRequest failed: ' + error + '\\n\\n')
+        self.transcript.setTextCursor(cursor)
         self.status.setText('Request failed')
 
 
