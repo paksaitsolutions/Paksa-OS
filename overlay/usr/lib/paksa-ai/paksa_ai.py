@@ -442,6 +442,7 @@ class PersistentVoiceSessionWorker(QThread):
                             transcript, answer_transcript, audio_path,
                             output_item_id, output_content_index, duration_ms,
                         )
+                        transcript = ''
                     elif status not in ('cancelled', 'incomplete'):
                         detail = response.get('status_details') or {}
                         raise RuntimeError(detail.get('error', {}).get('message', 'Voice response did not complete.'))
