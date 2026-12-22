@@ -255,7 +255,7 @@ class MainWindow(QMainWindow):
         self.messages.append({'role': 'assistant', 'content': answer})
         cursor = self.transcript.textCursor()
         cursor.movePosition(cursor.MoveOperation.End)
-        cursor.insertText('\\n\\n')
+        cursor.insertText('\n\n')
         self.transcript.setTextCursor(cursor)
         self.status.setText('Ready')
 
@@ -264,7 +264,7 @@ class MainWindow(QMainWindow):
             self.messages.pop()
         cursor = self.transcript.textCursor()
         cursor.movePosition(cursor.MoveOperation.End)
-        cursor.insertText('\\nRequest failed: ' + error + '\\n\\n')
+        cursor.insertText('\nRequest failed: ' + error + '\n\n')
         self.transcript.setTextCursor(cursor)
         self.status.setText('Request failed')
 
