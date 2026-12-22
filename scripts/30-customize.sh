@@ -14,7 +14,7 @@ cp -r --preserve=mode "$tmp/." "$FS/"; rm -r "${tmp:?}"
 
 say "Validating Paksa AI runtime"
 PYTHONPYCACHEPREFIX="$WORK/pycache" python3 -m py_compile "$FS/usr/lib/paksa-ai/paksa_ai.py"
-in_fs python3 -c "import PyQt6, keyring, pypdf; print(\"Paksa AI dependencies OK\")"
+in_fs python3 -c "import PyQt6, keyring, pypdf, websocket; print(\"Paksa AI dependencies OK\")"
 chmod 600 "$FS"/etc/netplan/*.yaml
 
 say "Installing artwork"
