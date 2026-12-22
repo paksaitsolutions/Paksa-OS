@@ -371,7 +371,6 @@ class PersistentVoiceSessionWorker(QThread):
             answer_transcript = ''
             output_item_id = ''
             output_content_index = 0
-            response_active = False
             while True:
                 # Drain queued microphone chunks and control commands before reading events.
                 try:
@@ -424,7 +423,6 @@ class PersistentVoiceSessionWorker(QThread):
                     audio_data.extend(base64.b64decode(event.get('delta', '')))
                     if len(audio_data) > 32 * 1024 * 1024:
                         raise RuntimeError('Generated audio exceeded the 32 MB safety limit.')
-                    response_active = True
                 elif event_type == 'response.output_audio_transcript.done':
                     answer_transcript = event.get('transcript', '').strip()
                 elif event_type == 'response.done':
@@ -451,7 +449,6 @@ class PersistentVoiceSessionWorker(QThread):
                     answer_transcript = ''
                     output_item_id = ''
                     output_content_index = 0
-                    response_active = False
         except websocket.WebSocketException as exc:
             self.failed.emit('Realtime connection error: ' + str(exc))
         except Exception as exc:
@@ -1020,8 +1017,6 @@ class MainWindow(QMainWindow):
 
     def end_voice_session(self):
         self.finish_voice_session_recording()
-        if self.mic_stream_worker is not None:
-            self.finish_voice_session_recording()
         if self.voice_session_worker is not None and self.voice_session_worker.isRunning():
             self.voice_session_worker.stop_session()
             self.status.setText('Closing voice session…')
@@ -1169,6 +1164,8 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event):
         self.cleanup_recording()
+        if self.mic_stream_worker is not None:
+            self.finish_voice_session_recording()
         if self.voice_session_worker is not None and self.voice_session_worker.isRunning():
             self.voice_session_worker.stop_session()
             self.voice_session_worker.wait(2500)
