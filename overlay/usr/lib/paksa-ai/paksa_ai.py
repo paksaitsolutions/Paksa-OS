@@ -3,6 +3,7 @@
 import base64
 import json
 import mimetypes
+import queue
 import wave
 import os
 import shutil
@@ -355,6 +356,180 @@ class VoiceConversationWorker(QThread):
                     pass
 
 
+
+class PersistentVoiceSessionWorker(QThread):
+    ready = pyqtSignal()
+    turn_completed = pyqtSignal(str, str, str)
+    failed = pyqtSignal(str)
+    ended = pyqtSignal()
+
+    def __init__(self, api_key, voice, history):
+        super().__init__()
+        self.api_key = api_key
+        self.voice = voice
+        self.history = history
+        self.commands = queue.Queue()
+        self.connection = None
+
+    def send_turn(self, pcm):
+        self.commands.put(('turn', pcm))
+
+    def stop_session(self):
+        self.commands.put(('end', None))
+
+    def run(self):
+        try:
+            self.connection = websocket.create_connection(
+                'wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1-mini',
+                header={'Authorization': 'Bearer ' + self.api_key},
+                timeout=30,
+            )
+            self.connection.settimeout(0.25)
+
+            def receive_event(timeout_seconds=30):
+                deadline = time.monotonic() + timeout_seconds
+                while time.monotonic() < deadline:
+                    try:
+                        raw = self.connection.recv()
+                    except websocket.WebSocketTimeoutException:
+                        continue
+                    if not raw:
+                        raise RuntimeError('The Realtime connection closed unexpectedly.')
+                    event = json.loads(raw)
+                    if event.get('type') == 'error':
+                        detail = event.get('error', {})
+                        raise RuntimeError(detail.get('message', 'The Realtime API returned an error.'))
+                    return event
+                raise RuntimeError('Timed out waiting for the Realtime session.')
+
+            if receive_event().get('type') != 'session.created':
+                raise RuntimeError('The Realtime session did not initialize correctly.')
+            self.connection.send(json.dumps({
+                'type': 'session.update',
+                'session': {
+                    'type': 'realtime',
+                    'instructions': INSTRUCTIONS + ' Respond naturally and concisely in the language used by the user.',
+                    'output_modalities': ['audio'],
+                    'audio': {
+                        'input': {
+                            'format': {'type': 'audio/pcm', 'rate': 24000},
+                            'transcription': {'model': 'gpt-4o-mini-transcribe'},
+                            'turn_detection': None,
+                        },
+                        'output': {
+                            'format': {'type': 'audio/pcm', 'rate': 24000},
+                            'voice': self.voice,
+                        },
+                    },
+                },
+            }))
+            while receive_event().get('type') != 'session.updated':
+                pass
+            for role, prior_text in self.history:
+                if role not in ('user', 'assistant') or not prior_text:
+                    continue
+                self.connection.send(json.dumps({
+                    'type': 'conversation.item.create',
+                    'item': {
+                        'type': 'message',
+                        'role': role,
+                        'content': [{'type': 'input_text' if role == 'user' else 'output_text', 'text': prior_text}],
+                    },
+                }))
+            self.ready.emit()
+
+            while True:
+                try:
+                    command, payload = self.commands.get(timeout=0.2)
+                except queue.Empty:
+                    continue
+                if command == 'end':
+                    break
+                if command != 'turn':
+                    continue
+                pcm = payload
+                if not pcm or len(pcm) < 9600:
+                    self.failed.emit('The recording is too short. Please speak for at least a moment.')
+                    continue
+                audio_data = bytearray()
+                transcript = ''
+                answer_transcript = ''
+                transcript_complete = False
+                response_complete = False
+                for offset in range(0, len(pcm), 19200):
+                    chunk = pcm[offset:offset + 19200]
+                    if len(chunk) % 2:
+                        chunk = chunk[:-1]
+                    if chunk:
+                        self.connection.send(json.dumps({
+                            'type': 'input_audio_buffer.append',
+                            'audio': base64.b64encode(chunk).decode('ascii'),
+                        }))
+                self.connection.send(json.dumps({'type': 'input_audio_buffer.commit'}))
+                self.connection.send(json.dumps({
+                    'type': 'response.create',
+                    'response': {'output_modalities': ['audio']},
+                }))
+                deadline = time.monotonic() + 180
+                while not (response_complete and transcript_complete):
+                    try:
+                        command, unused = self.commands.get_nowait()
+                        if command == 'end':
+                            return
+                    except queue.Empty:
+                        pass
+                    if time.monotonic() > deadline:
+                        raise RuntimeError('Timed out waiting for the voice response.')
+                    try:
+                        event = self.connection.recv()
+                    except websocket.WebSocketTimeoutException:
+                        continue
+                    if not event:
+                        raise RuntimeError('The Realtime connection closed unexpectedly.')
+                    event = json.loads(event)
+                    event_type = event.get('type', '')
+                    if event_type == 'error':
+                        detail = event.get('error', {})
+                        raise RuntimeError(detail.get('message', 'The Realtime API returned an error.'))
+                    if event_type == 'conversation.item.input_audio_transcription.completed':
+                        transcript = event.get('transcript', '').strip()
+                        transcript_complete = True
+                    elif event_type == 'response.output_audio_transcript.done':
+                        answer_transcript = event.get('transcript', '').strip()
+                    elif event_type == 'response.output_audio.delta':
+                        audio_data.extend(base64.b64decode(event.get('delta', '')))
+                        if len(audio_data) > 32 * 1024 * 1024:
+                            raise RuntimeError('Generated audio exceeded the 32 MB safety limit.')
+                    elif event_type == 'response.done':
+                        response = event.get('response', {})
+                        if response.get('status') != 'completed':
+                            detail = response.get('status_details') or {}
+                            raise RuntimeError(detail.get('error', {}).get('message', 'Voice response did not complete.'))
+                        response_complete = True
+                if not transcript or not audio_data:
+                    raise RuntimeError('Realtime returned an incomplete voice turn. Please try again.')
+                temporary = tempfile.NamedTemporaryFile(prefix='paksa-ai-voice-', suffix='.wav', delete=False)
+                audio_path = temporary.name
+                temporary.close()
+                with wave.open(audio_path, 'wb') as output:
+                    output.setnchannels(1)
+                    output.setsampwidth(2)
+                    output.setframerate(24000)
+                    output.writeframes(audio_data)
+                self.turn_completed.emit(transcript, answer_transcript, audio_path)
+        except websocket.WebSocketException as exc:
+            self.failed.emit('Realtime connection error: ' + str(exc))
+        except Exception as exc:
+            self.failed.emit(str(exc))
+        finally:
+            if self.connection is not None:
+                try:
+                    self.connection.close()
+                except Exception:
+                    pass
+            self.ended.emit()
+
+
 class SpeechWorker(QThread):
     succeeded = pyqtSignal(str)
     failed = pyqtSignal(str)
@@ -479,6 +654,8 @@ class MainWindow(QMainWindow):
         self.speech_worker = None
         self.voice_conversation_worker = None
         self.voice_conversation_mode = False
+        self.voice_session_worker = None
+        self.voice_session_active = False
         self.speech_path = None
         self.playback_process = None
         self.playback_timer = QTimer(self)
@@ -508,6 +685,9 @@ class MainWindow(QMainWindow):
         self.conversation_voice_button = QPushButton('Voice conversation')
         self.conversation_voice_button.setToolTip('Record a voice turn, send it to the Realtime API, and receive a spoken answer. Recording is started and stopped manually.')
         self.conversation_voice_button.clicked.connect(self.toggle_voice_conversation)
+        self.end_voice_session_button = QPushButton('End voice session')
+        self.end_voice_session_button.setEnabled(False)
+        self.end_voice_session_button.clicked.connect(self.end_voice_session)
         self.read_aloud_button = QPushButton('Read aloud')
         self.read_aloud_button.setToolTip('Generate and play an AI-generated spoken version of the latest Paksa AI response.')
         self.read_aloud_button.clicked.connect(self.read_aloud)
@@ -531,6 +711,7 @@ class MainWindow(QMainWindow):
         bottom.addWidget(self.pdf_button)
         bottom.addWidget(self.voice_button)
         bottom.addWidget(self.conversation_voice_button)
+        bottom.addWidget(self.end_voice_session_button)
         bottom.addWidget(self.read_aloud_button)
         bottom.addWidget(self.voice_selector)
         bottom.addWidget(self.stop_audio_button)
@@ -769,10 +950,9 @@ class MainWindow(QMainWindow):
             total += len(text)
         return list(reversed(bounded))
 
+
     def toggle_voice_conversation(self):
-        if self.voice_conversation_worker and self.voice_conversation_worker.isRunning():
-            return
-        if self.recorder is None:
+        if self.voice_session_worker is None:
             try:
                 secure_keyring()
                 api_key = keyring.get_password(KEYRING_SERVICE, KEYRING_USERNAME)
@@ -783,56 +963,128 @@ class MainWindow(QMainWindow):
                 QMessageBox.information(self, 'API key required', 'Add your personal OpenAI API key in Settings before using voice conversation.')
                 self.open_settings()
                 return
-            recorder = shutil.which('arecord')
-            if not recorder:
-                QMessageBox.warning(self, 'Recorder unavailable', 'The ALSA arecord utility is missing. Install alsa-utils.')
-                return
-            try:
-                temporary = tempfile.NamedTemporaryFile(prefix='paksa-ai-realtime-input-', suffix='.wav', delete=False)
-                self.recording_path = temporary.name
-                temporary.close()
-                self.recorder = subprocess.Popen(
-                    [recorder, '-q', '-f', 'S16_LE', '-r', '24000', '-c', '1', '-t', 'wav', self.recording_path],
-                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                )
-                self.voice_api_key = api_key
-                self.voice_conversation_mode = True
-                self.conversation_voice_button.setText('Stop & send voice')
-                self.status.setText('Recording voice turn…')
-            except Exception as exc:
-                self.cleanup_recording()
-                QMessageBox.warning(self, 'Could not start recording', str(exc))
+            self.conversation_voice_button.setEnabled(False)
+            self.conversation_voice_button.setText('Connecting…')
+            self.status.setText('Opening persistent Realtime session…')
+            self.voice_session_worker = PersistentVoiceSessionWorker(
+                api_key, self.voice_selector.currentText(), self.build_voice_context()
+            )
+            self.voice_session_worker.ready.connect(self.on_voice_session_ready)
+            self.voice_session_worker.turn_completed.connect(self.on_voice_session_turn_completed)
+            self.voice_session_worker.failed.connect(self.on_voice_session_failure)
+            self.voice_session_worker.ended.connect(self.on_voice_session_ended)
+            self.voice_session_worker.start()
             return
-        if not self.voice_conversation_mode:
+        if not self.voice_session_active:
             return
+        if self.recorder is None:
+            self.start_voice_session_recording()
+        else:
+            self.finish_voice_session_recording()
+
+    def on_voice_session_ready(self):
+        self.voice_session_active = True
+        self.end_voice_session_button.setEnabled(True)
+        self.conversation_voice_button.setEnabled(True)
+        self.start_voice_session_recording()
+
+    def start_voice_session_recording(self):
+        recorder = shutil.which('arecord')
+        if not recorder:
+            QMessageBox.warning(self, 'Recorder unavailable', 'Install alsa-utils to record microphone audio.')
+            return
+        try:
+            temporary = tempfile.NamedTemporaryFile(prefix='paksa-ai-session-', suffix='.wav', delete=False)
+            self.recording_path = temporary.name
+            temporary.close()
+            self.recorder = subprocess.Popen(
+                [recorder, '-q', '-f', 'S16_LE', '-r', '24000', '-c', '1', '-t', 'wav', self.recording_path],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+            self.conversation_voice_button.setText('Stop & send voice')
+            self.status.setText('Persistent voice session active — recording…')
+        except Exception as exc:
+            self.cleanup_recording()
+            QMessageBox.warning(self, 'Could not start recording', str(exc))
+
+    def finish_voice_session_recording(self):
         recorder = self.recorder
         self.recorder = None
-        self.voice_conversation_mode = False
         try:
             recorder.send_signal(signal.SIGINT)
             recorder.wait(timeout=5)
         except Exception:
             recorder.kill()
             recorder.wait()
-        self.conversation_voice_button.setEnabled(False)
-        self.conversation_voice_button.setText('Sending voice…')
-        self.status.setText('Sending audio to Realtime…')
-        if not self.recording_path or not os.path.exists(self.recording_path):
-            self.on_voice_conversation_failure('The recording file was not created.')
-            return
         try:
-            if os.path.getsize(self.recording_path) < 64:
-                raise RuntimeError('The recording is too short or contains no audio.')
-            self.voice_conversation_worker = VoiceConversationWorker(
-                self.voice_api_key, self.recording_path, self.voice_selector.currentText(),
-                self.build_voice_context(),
-            )
-            self.voice_conversation_worker.succeeded.connect(self.on_voice_conversation_success)
-            self.voice_conversation_worker.failed.connect(self.on_voice_conversation_failure)
-            self.voice_conversation_worker.finished.connect(self.on_voice_conversation_finished)
-            self.voice_conversation_worker.start()
+            with wave.open(self.recording_path, 'rb') as source:
+                if source.getnchannels() != 1 or source.getframerate() != 24000 or source.getsampwidth() != 2:
+                    raise RuntimeError('Recording format is not mono 24 kHz PCM.')
+                pcm = source.readframes(source.getnframes())
+            if len(pcm) < 9600:
+                raise RuntimeError('The recording is too short. Please speak for at least a moment.')
+            self.voice_session_worker.send_turn(pcm)
+            self.conversation_voice_button.setEnabled(False)
+            self.conversation_voice_button.setText('Waiting for answer…')
+            self.status.setText('Sending voice turn through persistent session…')
         except Exception as exc:
-            self.on_voice_conversation_failure(str(exc))
+            QMessageBox.warning(self, 'Could not send voice turn', str(exc))
+            self.conversation_voice_button.setText('Record next voice turn')
+        finally:
+            self.cleanup_recording()
+
+    def on_voice_session_turn_completed(self, transcript, answer_transcript, audio_path):
+        self.messages.append({'role': 'user', 'content': [{'type': 'input_text', 'text': transcript}]})
+        self.append('You (voice)', transcript)
+        answer = answer_transcript or '[Spoken response generated by Paksa AI]'
+        self.messages.append({'role': 'assistant', 'content': answer})
+        self.append('Paksa AI (voice)', answer)
+        self.speech_path = audio_path
+        player = shutil.which('aplay')
+        if not player:
+            self.cleanup_speech_file()
+            self.status.setText('Audio player unavailable')
+            QMessageBox.warning(self, 'Audio player unavailable', 'Install alsa-utils to play generated speech.')
+        else:
+            try:
+                self.playback_process = subprocess.Popen(
+                    [player, '-q', self.speech_path], stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                )
+                self.stop_audio_button.setEnabled(True)
+                self.status.setText('Playing response — persistent session remains open')
+                self.playback_timer.start()
+            except Exception as exc:
+                self.cleanup_speech_file()
+                QMessageBox.warning(self, 'Playback failed', str(exc))
+        self.conversation_voice_button.setEnabled(True)
+        self.conversation_voice_button.setText('Record next voice turn')
+
+    def on_voice_session_failure(self, error):
+        self.cleanup_recording()
+        self.voice_session_active = False
+        self.conversation_voice_button.setEnabled(False)
+        self.conversation_voice_button.setText('Voice session failed')
+        self.status.setText('Voice session failed')
+        QMessageBox.warning(self, 'Voice conversation failed', error)
+
+    def end_voice_session(self):
+        self.cleanup_recording()
+        if self.voice_session_worker is not None and self.voice_session_worker.isRunning():
+            self.voice_session_worker.stop_session()
+            self.status.setText('Closing voice session…')
+        self.voice_session_active = False
+        self.conversation_voice_button.setEnabled(False)
+        self.conversation_voice_button.setText('Closing…')
+        self.end_voice_session_button.setEnabled(False)
+
+    def on_voice_session_ended(self):
+        self.voice_session_active = False
+        self.voice_session_worker = None
+        self.conversation_voice_button.setEnabled(True)
+        self.conversation_voice_button.setText('Voice conversation')
+        self.end_voice_session_button.setEnabled(False)
+        self.status.setText('Voice session closed')
 
     def on_voice_conversation_success(self, transcript, answer_transcript, audio_path):
         self.messages.append({'role': 'user', 'content': [{'type': 'input_text', 'text': transcript}]})
@@ -962,6 +1214,9 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event):
         self.cleanup_recording()
+        if self.voice_session_worker is not None and self.voice_session_worker.isRunning():
+            self.voice_session_worker.stop_session()
+            self.voice_session_worker.wait(2500)
         self.stop_audio()
         super().closeEvent(event)
 
