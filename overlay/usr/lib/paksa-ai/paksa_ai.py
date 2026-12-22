@@ -176,17 +176,17 @@ class TranscriptionWorker(QThread):
             parts = []
             for name, value in (('model', 'gpt-transcribe'), ('response_format', 'json')):
                 parts.append(
-                    ('--' + boundary + '\\r\\n'
-                     + 'Content-Disposition: form-data; name="' + name + '"\\r\\n\\r\\n'
-                     + value + '\\r\\n').encode('utf-8')
+                    ('--' + boundary + '\r\n'
+                     + 'Content-Disposition: form-data; name="' + name + '"\r\n\r\n'
+                     + value + '\r\n').encode('utf-8')
                 )
             parts.append(
-                ('--' + boundary + '\\r\\n'
-                 + 'Content-Disposition: form-data; name="file"; filename="paksa-ai-recording.wav"\\r\\n'
-                 + 'Content-Type: audio/wav\\r\\n\\r\\n').encode('utf-8')
-                + audio_data + b'\\r\\n'
+                ('--' + boundary + '\r\n'
+                 + 'Content-Disposition: form-data; name="file"; filename="paksa-ai-recording.wav"\r\n'
+                 + 'Content-Type: audio/wav\r\n\r\n').encode('utf-8')
+                + audio_data + b'\r\n'
             )
-            parts.append(('--' + boundary + '--\\r\\n').encode('utf-8'))
+            parts.append(('--' + boundary + '--\r\n').encode('utf-8'))
             request = urllib.request.Request(
                 'https://api.openai.com/v1/audio/transcriptions',
                 data=b''.join(parts),
@@ -448,7 +448,7 @@ class MainWindow(QMainWindow):
 
     def on_transcription_success(self, transcript):
         current = self.prompt.toPlainText().strip()
-        self.prompt.setPlainText((current + '\\n' if current else '') + transcript)
+        self.prompt.setPlainText((current + '\n' if current else '') + transcript)
         self.prompt.setFocus()
         self.status.setText('Voice transcribed — review the text before sending')
 
