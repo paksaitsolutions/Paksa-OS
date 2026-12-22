@@ -119,7 +119,7 @@ class ResponseWorker(QThread):
                         for part in item.get('content', []):
                             if part.get('type') == 'output_text':
                                 parts.append(part.get('text', ''))
-                text = '\\n'.join(parts)
+                text = '\n'.join(parts)
             if not text:
                 raise RuntimeError('The API returned no text. Check the selected model and API access.')
             self.succeeded.emit(text)
@@ -186,7 +186,7 @@ class MainWindow(QMainWindow):
         self.append('Paksa AI', 'Welcome. Add your personal OpenAI API key in Settings to begin.')
 
     def append(self, speaker, text):
-        self.transcript.appendPlainText(speaker + '\\n' + text + '\\n')
+        self.transcript.appendPlainText(speaker + '\n' + text + '\n')
 
     def open_settings(self):
         dialog = SettingsDialog(self)
