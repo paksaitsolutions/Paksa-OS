@@ -257,7 +257,6 @@ class SpeechWorker(QThread):
                 'type': 'session.update',
                 'session': {
                     'type': 'realtime',
-                    'model': 'gpt-realtime-2.1-mini',
                     'output_modalities': ['audio'],
                     'instructions': 'Speak the supplied text exactly as written. Preserve its language, pronunciation, and meaning. Do not add commentary. The audio is an AI-generated voice.',
                     'audio': {
