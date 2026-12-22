@@ -1,2 +1,0 @@
-#!/bin/sh
-exec /usr/bin/python3 /usr/lib/paksa-ai/paksa_ai.py "$@"
