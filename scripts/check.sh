@@ -30,8 +30,8 @@ while IFS= read -r f; do sh -n "$f" || fail "$f"; done < <(grep -rlE '^#! ?/bin/
 if [ "${1:-}" = --packages ]; then
   source config/os.conf
   list=$(sed 's/#.*//' config/packages.list | awk 'NF{print $1}' | sort -u)
-  found=$(for part in main restricted universe multiverse; do
-    curl -fsSL --retry 3 "$MIRROR/dists/$SUITE/$part/binary-amd64/Packages.gz" | gzip -dc | awk '/^Package: /{print $2}'
+  found=$(for part in "$SUITE"{,-updates}/{main,restricted,universe,multiverse}; do
+    curl -fsSL --retry 3 "$MIRROR/dists/$part/binary-amd64/Packages.gz" | gzip -dc | awk '/^Package: /{print $2}'
   done | sort -u)
   [ -n "$found" ] || fail "could not download the package list for $SUITE"
   for p in $(comm -23 <(echo "$list") <(echo "$found")); do fail "package $p does not exist"; done
