@@ -14,7 +14,8 @@ find "$FS/var/lib/apt/lists" "$FS/var/log" "$FS/tmp" "$FS/var/tmp" -mindepth 1 -
 rm -f "$FS"/etc/ssh/ssh_host_* "$FS/var/lib/systemd/random-seed"
 
 say "Compressing the system"
-if [ "${FAST:-0}" = 1 ]; then comp=(-comp zstd -Xcompression-level 3); else comp=(-comp zstd -b 1M -Xcompression-level 19)   # slightly bigger than xz, but starts and installs much faster; fi
+# zstd is slightly bigger than xz, but starts and installs much faster
+if [ "${FAST:-0}" = 1 ]; then comp=(-comp zstd -Xcompression-level 3); else comp=(-comp zstd -b 1M -Xcompression-level 19); fi
 # Leave out the contents, not the folders, of the runtime directories.
 mksquashfs "$FS" "$ISO/casper/filesystem.squashfs" -noappend -no-progress -wildcards "${comp[@]}" \
   -e 'proc/*' 'sys/*' 'dev/*' 'run/*' | tail -3
