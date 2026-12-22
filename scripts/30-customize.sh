@@ -11,6 +11,10 @@ find "$tmp" -depth -name '*@OS_ID@*' | while read -r p; do mv "$p" "$(dirname "$
 find "$tmp" -type f -exec sed -i -e "s|@OS_NAME@|$OS_NAME|g; s|@OS_ID@|$OS_ID|g; s|@OS_ID_CAP@|${OS_ID^}|g; s|@OS_VERSION@|$OS_VERSION|g" \
   -e "s|@OS_CODENAME@|$OS_CODENAME|g; s|@OS_URL@|$OS_URL|g; s|@ACCENT@|$ACCENT|g" {} +
 cp -r --preserve=mode "$tmp/." "$FS/"; rm -r "${tmp:?}"
+
+say "Validating Paksa AI runtime"
+PYTHONPYCACHEPREFIX="$WORK/pycache" python3 -m py_compile "$FS/usr/lib/paksa-ai/paksa_ai.py"
+in_fs python3 -c "import PyQt6, keyring; print(\"Paksa AI dependencies OK\")"
 chmod 600 "$FS"/etc/netplan/*.yaml
 
 say "Installing artwork"
