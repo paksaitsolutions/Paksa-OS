@@ -3,6 +3,7 @@
 import base64
 import json
 import mimetypes
+import wave
 import os
 import shutil
 import signal
@@ -13,12 +14,13 @@ import urllib.error
 import urllib.request
 
 import keyring
-from PyQt6.QtCore import QSettings, QThread, Qt, pyqtSignal
+from PyQt6.QtCore import QSettings, QThread, QTimer, Qt, pyqtSignal
 from PyQt6.QtWidgets import (
     QApplication, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout,
     QFileDialog, QLabel, QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit,
-    QPushButton, QVBoxLayout, QWidget
+    QPushButton, QVBoxLayout, QWidget, QComboBox
 )
+import websocket
 
 APP_NAME = 'Paksa AI'
 KEYRING_SERVICE = 'paksa-os-ai'
@@ -215,6 +217,110 @@ class TranscriptionWorker(QThread):
             self.failed.emit(str(exc))
 
 
+class SpeechWorker(QThread):
+    succeeded = pyqtSignal(str)
+    failed = pyqtSignal(str)
+
+    def __init__(self, api_key, text, voice):
+        super().__init__()
+        self.api_key = api_key
+        self.text = text
+        self.voice = voice
+
+    def run(self):
+        connection = None
+        audio_data = bytearray()
+        try:
+            if len(self.text) > 4096:
+                raise RuntimeError('This response is longer than the 4,096-character voice limit. Copy a shorter section into a new message to hear it.')
+            connection = websocket.create_connection(
+                'wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1-mini',
+                header={'Authorization': 'Bearer ' + self.api_key},
+                timeout=30,
+            )
+            connection.settimeout(180)
+
+            def receive_event():
+                raw = connection.recv()
+                if not raw:
+                    raise RuntimeError('The Realtime connection closed unexpectedly.')
+                event = json.loads(raw)
+                if event.get('type') == 'error':
+                    detail = event.get('error', {})
+                    raise RuntimeError(detail.get('message', 'The Realtime API returned an error.'))
+                return event
+
+            first = receive_event()
+            if first.get('type') != 'session.created':
+                raise RuntimeError('The Realtime session did not initialize correctly.')
+            connection.send(json.dumps({
+                'type': 'session.update',
+                'session': {
+                    'type': 'realtime',
+                    'model': 'gpt-realtime-2.1-mini',
+                    'output_modalities': ['audio'],
+                    'instructions': 'Speak the supplied text exactly as written. Preserve its language, pronunciation, and meaning. Do not add commentary. The audio is an AI-generated voice.',
+                    'audio': {
+                        'output': {
+                            'format': {'type': 'audio/pcm', 'rate': 24000},
+                            'voice': self.voice,
+                        }
+                    },
+                },
+            }))
+            while True:
+                event = receive_event()
+                if event.get('type') == 'session.updated':
+                    break
+
+            connection.send(json.dumps({
+                'type': 'conversation.item.create',
+                'item': {
+                    'type': 'message',
+                    'role': 'user',
+                    'content': [{'type': 'input_text', 'text': self.text}],
+                },
+            }))
+            connection.send(json.dumps({
+                'type': 'response.create',
+                'response': {'output_modalities': ['audio']},
+            }))
+            while True:
+                event = receive_event()
+                if event.get('type') == 'response.output_audio.delta':
+                    audio_data.extend(base64.b64decode(event.get('delta', '')))
+                    if len(audio_data) > 32 * 1024 * 1024:
+                        raise RuntimeError('Generated audio exceeded the 32 MB safety limit.')
+                elif event.get('type') == 'response.done':
+                    response = event.get('response', {})
+                    if response.get('status') != 'completed':
+                        detail = response.get('status_details') or {}
+                        raise RuntimeError(detail.get('error', {}).get('message', 'Speech generation did not complete.'))
+                    break
+            if not audio_data:
+                raise RuntimeError('The Realtime API returned no audio.')
+            temporary = tempfile.NamedTemporaryFile(prefix='paksa-ai-speech-', suffix='.wav', delete=False)
+            audio_path = temporary.name
+            temporary.close()
+            with wave.open(audio_path, 'wb') as output:
+                output.setnchannels(1)
+                output.setsampwidth(2)
+                output.setframerate(24000)
+                output.writeframes(audio_data)
+            self.succeeded.emit(audio_path)
+        except websocket.WebSocketException as exc:
+            self.failed.emit('Realtime connection error: ' + str(exc))
+        except Exception as exc:
+            self.failed.emit(str(exc))
+        finally:
+            if connection is not None:
+                try:
+                    connection.close()
+                except Exception:
+                    pass
+
+
+
 class PromptEdit(QPlainTextEdit):
     sendRequested = pyqtSignal()
 
@@ -235,6 +341,12 @@ class MainWindow(QMainWindow):
         self.transcription_worker = None
         self.recorder = None
         self.recording_path = None
+        self.speech_worker = None
+        self.speech_path = None
+        self.playback_process = None
+        self.playback_timer = QTimer(self)
+        self.playback_timer.setInterval(250)
+        self.playback_timer.timeout.connect(self.check_playback)
         self.transcript = QPlainTextEdit()
         self.transcript.setReadOnly(True)
         self.transcript.setPlaceholderText('Your conversation will appear here. Chats are not saved by Paksa AI.')
@@ -256,6 +368,16 @@ class MainWindow(QMainWindow):
         self.voice_button = QPushButton('Record voice')
         self.voice_button.setToolTip('Record speech, transcribe it, then review the text before sending.')
         self.voice_button.clicked.connect(self.toggle_voice_input)
+        self.read_aloud_button = QPushButton('Read aloud')
+        self.read_aloud_button.setToolTip('Generate and play an AI-generated spoken version of the latest Paksa AI response.')
+        self.read_aloud_button.clicked.connect(self.read_aloud)
+        self.stop_audio_button = QPushButton('Stop audio')
+        self.stop_audio_button.setEnabled(False)
+        self.stop_audio_button.clicked.connect(self.stop_audio)
+        self.voice_selector = QComboBox()
+        self.voice_selector.addItems(['marin', 'cedar', 'alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse'])
+        self.voice_selector.setCurrentText(QSettings('PaksaIT', 'PaksaAI').value('tts_voice', 'marin'))
+        self.voice_selector.currentTextChanged.connect(lambda value: QSettings('PaksaIT', 'PaksaAI').setValue('tts_voice', value))
         self.pending_attachments = []
         self.status = QLabel('Ready')
         top = QHBoxLayout()
@@ -268,6 +390,9 @@ class MainWindow(QMainWindow):
         bottom.addWidget(self.image_button)
         bottom.addWidget(self.pdf_button)
         bottom.addWidget(self.voice_button)
+        bottom.addWidget(self.read_aloud_button)
+        bottom.addWidget(self.voice_selector)
+        bottom.addWidget(self.stop_audio_button)
         bottom.addWidget(self.status, 1)
         bottom.addWidget(self.send_button)
         layout = QVBoxLayout()
@@ -387,6 +512,96 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, 'Could not attach PDF', str(exc))
 
 
+
+    def read_aloud(self):
+        if self.speech_worker and self.speech_worker.isRunning():
+            return
+        if not self.messages or self.messages[-1].get('role') != 'assistant':
+            QMessageBox.information(self, 'No response to read', 'Ask Paksa AI a question first.')
+            return
+        answer = self.messages[-1].get('content', '').strip()
+        if not answer:
+            return
+        if len(answer) > 4096:
+            QMessageBox.information(self, 'Response is too long', 'The Realtime speech request limit is 4,096 characters. Ask Paksa AI to summarize the answer or select a shorter section.')
+            return
+        try:
+            secure_keyring()
+            api_key = keyring.get_password(KEYRING_SERVICE, KEYRING_USERNAME)
+        except Exception as exc:
+            QMessageBox.warning(self, 'Secure keyring unavailable', str(exc))
+            return
+        if not api_key:
+            QMessageBox.information(self, 'API key required', 'Add your personal OpenAI API key in Settings before using voice output.')
+            self.open_settings()
+            return
+        self.stop_audio()
+        self.read_aloud_button.setEnabled(False)
+        self.status.setText('Generating AI voice…')
+        voice = self.voice_selector.currentText()
+        self.speech_worker = SpeechWorker(api_key, answer, voice)
+        self.speech_worker.succeeded.connect(self.on_speech_ready)
+        self.speech_worker.failed.connect(self.on_speech_failure)
+        self.speech_worker.finished.connect(lambda: self.read_aloud_button.setEnabled(True))
+        self.speech_worker.start()
+
+    def on_speech_ready(self, audio_path):
+        self.speech_path = audio_path
+        player = shutil.which('aplay')
+        if not player:
+            self.cleanup_speech_file()
+            self.status.setText('Audio player unavailable')
+            QMessageBox.warning(self, 'Audio player unavailable', 'Install alsa-utils to play generated speech.')
+            return
+        try:
+            self.playback_process = subprocess.Popen(
+                [player, '-q', self.speech_path],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            self.stop_audio_button.setEnabled(True)
+            self.status.setText('Playing AI-generated voice…')
+            self.playback_timer.start()
+        except Exception as exc:
+            self.cleanup_speech_file()
+            self.status.setText('Could not play audio')
+            QMessageBox.warning(self, 'Playback failed', str(exc))
+
+    def on_speech_failure(self, error):
+        self.status.setText('Voice generation failed')
+        QMessageBox.warning(self, 'Could not generate speech', error)
+
+    def check_playback(self):
+        if self.playback_process is not None and self.playback_process.poll() is not None:
+            self.playback_process = None
+            self.playback_timer.stop()
+            self.stop_audio_button.setEnabled(False)
+            self.cleanup_speech_file()
+            self.status.setText('Ready')
+
+    def stop_audio(self):
+        self.playback_timer.stop()
+        if self.playback_process is not None:
+            if self.playback_process.poll() is None:
+                self.playback_process.terminate()
+                try:
+                    self.playback_process.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    self.playback_process.kill()
+                    self.playback_process.wait()
+            self.playback_process = None
+        self.stop_audio_button.setEnabled(False)
+        self.cleanup_speech_file()
+
+    def cleanup_speech_file(self):
+        if self.speech_path and os.path.exists(self.speech_path):
+            try:
+                os.unlink(self.speech_path)
+            except OSError:
+                pass
+        self.speech_path = None
+
     def toggle_voice_input(self):
         if self.transcription_worker and self.transcription_worker.isRunning():
             return
@@ -478,6 +693,7 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event):
         self.cleanup_recording()
+        self.stop_audio()
         super().closeEvent(event)
 
     def send_message(self):
