@@ -816,6 +816,8 @@ class MainWindow(QMainWindow):
 
     def on_voice_conversation_failure(self, error):
         self.cleanup_recording()
+        self.conversation_voice_button.setEnabled(True)
+        self.conversation_voice_button.setText('Voice conversation')
         self.status.setText('Voice conversation failed')
         QMessageBox.warning(self, 'Voice conversation failed', error)
 
