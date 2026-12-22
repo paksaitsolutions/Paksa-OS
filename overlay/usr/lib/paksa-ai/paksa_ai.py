@@ -9,8 +9,8 @@ import keyring
 from PyQt6.QtCore import QSettings, QThread, Qt, pyqtSignal
 from PyQt6.QtWidgets import (
     QApplication, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout,
-    QLabel, QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit, QPushButton,
-    QVBoxLayout, QWidget
+    QFileDialog, QLabel, QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit,
+    QPushButton, QVBoxLayout, QWidget
 )
 
 APP_NAME = 'Paksa AI'
@@ -179,11 +179,14 @@ class MainWindow(QMainWindow):
         self.settings_button.clicked.connect(self.open_settings)
         self.new_chat_button = QPushButton('New chat')
         self.new_chat_button.clicked.connect(self.new_chat)
+        self.export_button = QPushButton('Export chat')
+        self.export_button.clicked.connect(self.export_chat)
         self.status = QLabel('Ready')
         top = QHBoxLayout()
         top.addWidget(QLabel('<b>Paksa AI</b>'))
         top.addStretch(1)
         top.addWidget(self.new_chat_button)
+        top.addWidget(self.export_button)
         top.addWidget(self.settings_button)
         bottom = QHBoxLayout()
         bottom.addWidget(self.status, 1)
@@ -215,6 +218,44 @@ class MainWindow(QMainWindow):
         self.messages.clear()
         self.transcript.clear()
         self.append('Paksa AI', 'New conversation started. This conversation is kept in memory only.')
+
+    def export_chat(self):
+        if not self.messages:
+            QMessageBox.information(self, 'Nothing to export', 'Send a message before exporting a conversation.')
+            return
+        path, selected_filter = QFileDialog.getSaveFileName(
+            self,
+            'Export Paksa AI conversation',
+            'paksa-ai-conversation.json',
+            'JSON conversation (*.json);;Markdown conversation (*.md)',
+        )
+        if not path:
+            return
+        try:
+            if path.lower().endswith('.md') or 'Markdown' in selected_filter:
+                if not path.lower().endswith('.md'):
+                    path += '.md'
+                content = '# Paksa AI conversation\\n\\n'
+                for item in self.messages:
+                    role = 'You' if item.get('role') == 'user' else 'Paksa AI'
+                    content += '## ' + role + '\\n\\n' + item.get('content', '') + '\\n\\n'
+                with open(path, 'w', encoding='utf-8') as output:
+                    output.write(content)
+            else:
+                if not path.lower().endswith('.json'):
+                    path += '.json'
+                payload = {
+                    'format': 'paksa-ai-conversation',
+                    'version': 1,
+                    'model': QSettings('PaksaIT', 'PaksaAI').value('model', DEFAULT_MODEL),
+                    'messages': self.messages,
+                }
+                with open(path, 'w', encoding='utf-8') as output:
+                    json.dump(payload, output, ensure_ascii=False, indent=2)
+                    output.write('\\n')
+            QMessageBox.information(self, 'Conversation exported', 'Saved conversation to:\\n' + path)
+        except OSError as exc:
+            QMessageBox.critical(self, 'Export failed', str(exc))
 
     def send_message(self):
         prompt = self.prompt.toPlainText().strip()
