@@ -138,6 +138,11 @@ fonts-jetbrains-mono
 fonts-liberation
 
 # --- Apps ---
+python3-pyqt6
+python3-keyring
+python3-secretstorage
+gnome-keyring
+libsecret-1-0
 dolphin
 dolphin-plugins
 konsole
