@@ -47,6 +47,8 @@ Paksa OS is a complete Linux desktop with a familiar taskbar and start menu. Thi
 - Optional full-disk encryption in the installer
 - No telemetry added by Paksa OS
 
+![System Settings in the dark theme](docs/images/dark.png)
+
 ## System requirements
 
 | | Minimum | Recommended |
