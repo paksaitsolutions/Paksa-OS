@@ -1,6 +1,9 @@
 #!/usr/bin/python3
 """Paksa AI desktop assistant — OpenAI Responses API client for Paksa OS."""
+import base64
 import json
+import mimetypes
+import os
 import sys
 import urllib.error
 import urllib.request
@@ -181,6 +184,11 @@ class MainWindow(QMainWindow):
         self.new_chat_button.clicked.connect(self.new_chat)
         self.export_button = QPushButton('Export chat')
         self.export_button.clicked.connect(self.export_chat)
+        self.image_button = QPushButton('Attach image')
+        self.image_button.clicked.connect(self.attach_image)
+        self.pdf_button = QPushButton('Attach PDF')
+        self.pdf_button.clicked.connect(self.attach_pdf)
+        self.pending_attachments = []
         self.status = QLabel('Ready')
         top = QHBoxLayout()
         top.addWidget(QLabel('<b>Paksa AI</b>'))
@@ -189,6 +197,8 @@ class MainWindow(QMainWindow):
         top.addWidget(self.export_button)
         top.addWidget(self.settings_button)
         bottom = QHBoxLayout()
+        bottom.addWidget(self.image_button)
+        bottom.addWidget(self.pdf_button)
         bottom.addWidget(self.status, 1)
         bottom.addWidget(self.send_button)
         layout = QVBoxLayout()
@@ -257,6 +267,53 @@ class MainWindow(QMainWindow):
         except OSError as exc:
             QMessageBox.critical(self, 'Export failed', str(exc))
 
+    def attach_image(self):
+        path, _ = QFileDialog.getOpenFileName(self, 'Attach an image', '', 'Images (*.png *.jpg *.jpeg *.webp *.gif)')
+        if not path:
+            return
+        try:
+            if os.path.getsize(path) > 12 * 1024 * 1024:
+                raise ValueError('Please choose an image smaller than 12 MB.')
+            mime_type, _ = mimetypes.guess_type(path)
+            if mime_type not in ('image/png', 'image/jpeg', 'image/webp', 'image/gif'):
+                raise ValueError('Choose a PNG, JPEG, WEBP, or GIF image.')
+            with open(path, 'rb') as source:
+                encoded = base64.b64encode(source.read()).decode('ascii')
+            self.pending_attachments.append({'type': 'input_image', 'image_url': 'data:' + mime_type + ';base64,' + encoded, 'detail': 'auto'})
+            self.status.setText('Image attached: ' + os.path.basename(path))
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, 'Could not attach image', str(exc))
+
+    def attach_pdf(self):
+        path, _ = QFileDialog.getOpenFileName(self, 'Attach a PDF document', '', 'PDF documents (*.pdf)')
+        if not path:
+            return
+        try:
+            if os.path.getsize(path) > 15 * 1024 * 1024:
+                raise ValueError('Please choose a PDF smaller than 15 MB.')
+            from pypdf import PdfReader
+            reader = PdfReader(path)
+            if reader.is_encrypted:
+                raise ValueError('Encrypted PDFs are not supported. Save an unlocked copy first.')
+            if len(reader.pages) > 100:
+                raise ValueError('This version supports PDFs up to 100 pages.')
+            text_parts = []
+            total_chars = 0
+            for page_number, page in enumerate(reader.pages, start=1):
+                page_text = page.extract_text() or ''
+                if page_text:
+                    piece = '\\n[Page ' + str(page_number) + ']\\n' + page_text
+                    total_chars += len(piece)
+                    if total_chars > 120000:
+                        raise ValueError('Extracted PDF text exceeds 120,000 characters. Split the document.')
+                    text_parts.append(piece)
+            if not text_parts:
+                raise ValueError('No selectable text was found. Scanned PDFs need OCR, not included yet.')
+            self.pending_attachments.append({'type': 'input_text', 'text': 'The user attached PDF ' + os.path.basename(path) + '. Analyze it as context for the next question.\\n' + ''.join(text_parts)})
+            self.status.setText('PDF attached: ' + os.path.basename(path))
+        except Exception as exc:
+            QMessageBox.warning(self, 'Could not attach PDF', str(exc))
+
     def send_message(self):
         prompt = self.prompt.toPlainText().strip()
         if not prompt or (self.worker and self.worker.isRunning()):
@@ -272,8 +329,11 @@ class MainWindow(QMainWindow):
             self.open_settings()
             return
         model = QSettings('PaksaIT', 'PaksaAI').value('model', DEFAULT_MODEL)
-        self.messages.append({'role': 'user', 'content': prompt})
-        self.append('You', prompt)
+        user_content = [{'type': 'input_text', 'text': prompt}]
+        user_content.extend(self.pending_attachments)
+        self.messages.append({'role': 'user', 'content': user_content})
+        self.append('You', prompt + (' [with ' + str(len(self.pending_attachments)) + ' attachment(s)]' if self.pending_attachments else ''))
+        self.pending_attachments.clear()
         self.prompt.clear()
         self.send_button.setEnabled(False)
         self.status.setText('Thinking…')
