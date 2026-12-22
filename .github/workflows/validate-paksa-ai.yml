@@ -1,0 +1,20 @@
+name: Validate Paksa AI
+on:
+  push:
+    branches: [main]
+    paths:
+      - "overlay/usr/lib/paksa-ai/**"
+      - ".github/workflows/validate-paksa-ai.yml"
+  pull_request:
+    paths:
+      - "overlay/usr/lib/paksa-ai/**"
+      - ".github/workflows/validate-paksa-ai.yml"
+permissions:
+  contents: read
+jobs:
+  python-syntax:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Compile Paksa AI Python source
+        run: python3 -m py_compile overlay/usr/lib/paksa-ai/paksa_ai.py
