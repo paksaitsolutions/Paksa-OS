@@ -11,6 +11,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.request
 
@@ -361,7 +362,6 @@ class PersistentVoiceSessionWorker(QThread):
     ready = pyqtSignal()
     turn_completed = pyqtSignal(str, str, str)
     failed = pyqtSignal(str)
-    ended = pyqtSignal()
 
     def __init__(self, api_key, voice, history):
         super().__init__()
@@ -527,7 +527,6 @@ class PersistentVoiceSessionWorker(QThread):
                     self.connection.close()
                 except Exception:
                     pass
-            self.ended.emit()
 
 
 class SpeechWorker(QThread):
@@ -972,7 +971,7 @@ class MainWindow(QMainWindow):
             self.voice_session_worker.ready.connect(self.on_voice_session_ready)
             self.voice_session_worker.turn_completed.connect(self.on_voice_session_turn_completed)
             self.voice_session_worker.failed.connect(self.on_voice_session_failure)
-            self.voice_session_worker.ended.connect(self.on_voice_session_ended)
+            self.voice_session_worker.finished.connect(self.on_voice_session_ended)
             self.voice_session_worker.start()
             return
         if not self.voice_session_active:
@@ -985,6 +984,7 @@ class MainWindow(QMainWindow):
     def on_voice_session_ready(self):
         self.voice_session_active = True
         self.end_voice_session_button.setEnabled(True)
+        self.voice_selector.setEnabled(False)
         self.conversation_voice_button.setEnabled(True)
         self.start_voice_session_recording()
 
@@ -1084,6 +1084,7 @@ class MainWindow(QMainWindow):
         self.conversation_voice_button.setEnabled(True)
         self.conversation_voice_button.setText('Voice conversation')
         self.end_voice_session_button.setEnabled(False)
+        self.voice_selector.setEnabled(True)
         self.status.setText('Voice session closed')
 
     def on_voice_conversation_success(self, transcript, answer_transcript, audio_path):
