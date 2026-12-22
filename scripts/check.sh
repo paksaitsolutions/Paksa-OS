@@ -1,0 +1,34 @@
+#!/bin/bash
+# Quick checks for mistakes in the source. Needs no root and takes seconds.
+# With --packages it also checks that every package exists (Ubuntu 24.04 only).
+cd "$(dirname "$0")/.." || exit 1
+bad=0; fail() { echo "FAILED: $*"; bad=1; }
+for f in build.sh run-vm.sh scripts/*.sh branding/*.sh; do bash -n "$f" || fail "$f"; done
+if command -v shellcheck >/dev/null; then shellcheck -S warning -s bash -e SC1090,SC1091,SC2034,SC2154,SC2164 build.sh run-vm.sh scripts/*.sh branding/*.sh || fail shellcheck; else echo "shellcheck is not installed: skipped"; fi
+python3 - <<'P' || bad=1
+import ast, json, pathlib, re, sys, xml.dom.minidom
+try: import yaml
+except ImportError: yaml = None; print("python3-yaml is not installed: YAML files skipped")
+bad = 0
+for p in sorted(pathlib.Path("overlay").rglob("*")) + sorted(pathlib.Path(".github").rglob("*.yml")):
+    if p.is_symlink() or not p.is_file(): continue
+    raw = p.read_bytes()
+    if b"\0" in raw: continue
+    text = re.sub(r"@[A-Z_]+@", "placeholder", raw.decode("utf-8", "replace")); first = text.split("\n", 1)[0]
+    try:
+        if p.suffix == ".py" or (first.startswith("#!") and "python" in first): ast.parse(text)
+        elif p.suffix == ".json": json.loads(text)
+        elif p.suffix in (".svg", ".policy", ".xml"): xml.dom.minidom.parseString(raw)
+        elif yaml and (p.suffix in (".yml", ".yaml", ".desc") or ("calamares" in p.parts and p.suffix == ".conf")): list(yaml.safe_load_all(text))
+        elif p.suffix == ".desktop" and "[Desktop Entry]" not in text: raise ValueError("no [Desktop Entry] section")
+    except Exception as e: print(f"FAILED: {p}: {e}"); bad = 1
+names = [l.split("#")[0].strip() for l in open("config/packages.list")]; names = [n for n in names if n]
+for n in sorted({n for n in names if names.count(n) > 1}): print(f"FAILED: {n} is listed twice in config/packages.list"); bad = 1
+sys.exit(bad)
+P
+while IFS= read -r f; do sh -n "$f" || fail "$f"; done < <(grep -rlE '^#! ?/bin/sh' overlay)
+if [ "${1:-}" = --packages ]; then
+  while read -r p; do [ -n "$(apt-cache policy "$p" | awk '/Candidate:/ && $2 != "(none)"')" ] || fail "package $p does not exist"; done < <(sed 's/#.*//' config/packages.list | awk 'NF{print $1}')
+fi
+[ $bad = 0 ] && echo "All checks passed"
+exit $bad

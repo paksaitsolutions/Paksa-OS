@@ -3,6 +3,7 @@
 # --- Kernel, drivers, boot ---
 linux-image-generic-hwe-24.04
 linux-firmware
+firmware-sof-signed
 intel-microcode
 amd64-microcode
 initramfs-tools
@@ -72,6 +73,11 @@ avahi-daemon
 libnss-mdns
 cups
 printer-driver-all
+printer-driver-gutenprint
+hplip
+sane-airscan
+fprintd
+libpam-fprintd
 ipp-usb
 system-config-printer
 ufw
@@ -108,6 +114,7 @@ kwin-addons
 sddm
 sddm-theme-breeze
 orca
+speech-dispatcher-espeak-ng
 kde-config-sddm
 kde-config-gtk-style
 kde-config-plymouth
@@ -149,6 +156,7 @@ python3-pypdf
 python3-websocket
 python3-secretstorage
 gnome-keyring
+libpam-gnome-keyring
 libsecret-1-0
 dolphin
 dolphin-plugins
@@ -185,6 +193,15 @@ krdc
 kpat
 kmines
 hunspell-en-us
+hunspell-ar
+hunspell-de-de
+hunspell-es
+hunspell-fr
+hunspell-hi
+hunspell-it
+hunspell-pt-br
+hunspell-ru
+hunspell-tr
 plasma-browser-integration
 
 # --- Play common audio and video formats, open common archives ---
@@ -215,3 +232,15 @@ calamares
 qml-module-qtquick2
 qml-module-qtquick-controls2
 squashfs-tools
+
+# --- Typing in Chinese, Japanese and Korean ---
+fcitx5
+fcitx5-chinese-addons
+fcitx5-mozc
+fcitx5-hangul
+fcitx5-frontend-gtk3
+fcitx5-frontend-gtk4
+fcitx5-frontend-qt5
+fcitx5-frontend-qt6
+kde-config-fcitx5
+im-config

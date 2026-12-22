@@ -8,6 +8,7 @@ from PyQt5.QtWidgets import (QApplication, QCheckBox, QFrame, QGridLayout, QHBox
 
 OS_NAME, OS_ID = "@OS_NAME@", "@OS_ID@"
 HELPER = f"/usr/libexec/{OS_ID}-helper"
+PHONE = f"/var/lib/{OS_ID}/phone-allowed"
 LIVE = "boot=casper" in open("/proc/cmdline").read()
 GOOD, WARN, INFO = "security-high", "security-medium", "dialog-information"
 
@@ -80,6 +81,12 @@ def check_safe_dns():
     return INFO, "Block dangerous sites", "Use Quad9, a free non-profit service, to look up site names over an encrypted connection and block known harmful ones in every app.", "Turn on", ["pkexec", HELPER, "safe-dns-on"]
 
 
+def check_phone():
+    if os.path.exists(PHONE):
+        return INFO, "Phone connection is allowed", "Devices on your local network can ask to pair with this computer. You approve each one.", "Block", ["pkexec", HELPER, "phone-off"]
+    return GOOD, "Phone connection is blocked", "The firewall keeps KDE Connect closed until you want to connect a phone.", "Allow", ["pkexec", HELPER, "phone-on"]
+
+
 def check_malware():
     files = [f for p in ("daily.*", "main.*") for f in glob.glob("/var/lib/clamav/" + p)]
     if not files:
@@ -138,7 +145,7 @@ def check_boot():
     return INFO, f"Last startup took {match.group(1)}", "Time from switching on until the system was ready.", None, None
 
 
-SECURITY = [check_firewall, check_updates, check_isolation, check_secure_boot, check_malware, check_safe_dns, check_encryption, check_restore]
+SECURITY = [check_firewall, check_updates, check_isolation, check_secure_boot, check_malware, check_safe_dns, check_phone, check_encryption, check_restore]
 SPEED = [check_power, check_memory, check_space, check_startup, check_boot]
 CHECKS = SECURITY + SPEED
 
@@ -191,12 +198,23 @@ class Center(QWidget):
     def launch(self, command):
         if command == "scan":
             return self.start_scan()
+        if command == "phone":
+            return self.connect_phone()
         if not shutil.which(command[0]):
             return QMessageBox.warning(self, OS_NAME, f"{command[0]} is not installed. You can get it from Discover.")
         if command[0] in ("pkexec", "powerprofilesctl"):
             process = QProcess(self); process.finished.connect(self.refresh); process.start(command[0], command[1:])
         else:
             QProcess.startDetached(command[0], command[1:])
+
+    def connect_phone(self):
+        def opened(*_):
+            self.refresh(); QProcess.startDetached("kdeconnect-app", [])
+        if os.path.exists(PHONE):
+            return opened()
+        process = QProcess(self)  # opens the firewall for the local network, after asking for the password
+        process.finished.connect(lambda code, _status: opened() if code == 0 else None)
+        process.start("pkexec", [HELPER, "phone-on"])
 
     def welcome_page(self):
         page = QWidget(); box = QVBoxLayout(page); box.setContentsMargins(24, 20, 24, 16); box.setSpacing(14)
@@ -206,7 +224,7 @@ class Center(QWidget):
         tiles = [
             ("firefox", "Browse the web", ["firefox"]), ("evolution", "Email and calendar", ["evolution"]),
             ("plasmadiscover", "Get apps", ["plasma-discover"]), ("libreoffice-writer", "Write a document", ["libreoffice", "--writer"]),
-            ("kdeconnect", "Connect your phone", ["kdeconnect-app"]), ("printer", "Add a printer", ["systemsettings", "kcm_printer_manager"]),
+            ("kdeconnect", "Connect your phone", "phone"), ("printer", "Add a printer", ["systemsettings", "kcm_printer_manager"]),
             ("preferences-desktop-theme-global", "Light or dark theme", ["systemsettings", "kcm_lookandfeel"]),
             ("jockey", "Hardware drivers", ["software-properties-qt", "--open-tab=4"]), ("keepassxc", "Store passwords", ["keepassxc"]),
             ("document-save-all", "Back up my files", ["systemsettings", "kcm_kup"]),

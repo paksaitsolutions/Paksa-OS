@@ -48,6 +48,13 @@ Paksa AI is an independent Paksa IT Solutions integration, not an official OpenA
 
 ![The Paksa OS Center welcome page](docs/images/center.png)
 
+**Hardware and languages**
+- Sound firmware for newer Intel laptops, and drivers for most HP, Epson and Canon printers and network scanners
+- Typing in Chinese, Japanese and Korean, and spell checking in ten languages
+- A screen reader with a built-in voice
+
+Fingerprint sign-in is off by default. Register a finger in **System Settings → Users**, then run `sudo pam-auth-update --enable fprintd`.
+
 **Apps included**
 
 | For | Apps |
@@ -77,6 +84,7 @@ Get more from the Discover app store, which connects to [Flathub](https://flathu
 | Hardened kernel settings | Turns off or restricts features that attacks often use |
 | Virus scanner (ClamAV) | Scans downloads when you ask, with virus lists that update themselves |
 | Dangerous site blocking | Optional. Uses Quad9 to block known harmful sites in every app. Turn it on in Paksa OS Center |
+| Phone connection | Closed until you choose **Connect your phone**, then open only to your local network |
 | Thunderbolt protection | Asks before a new Thunderbolt device can connect to your computer |
 | Full-disk encryption | Protects your files if the computer is stolen. Choose it in the installer |
 | Wi-Fi privacy | Uses a different hardware address on each network |
