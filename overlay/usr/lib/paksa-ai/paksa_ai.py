@@ -248,7 +248,10 @@ class MainWindow(QMainWindow):
                 content = '# Paksa AI conversation\n\n'
                 for item in self.messages:
                     role = 'You' if item.get('role') == 'user' else 'Paksa AI'
-                    content += '## ' + role + '\n\n' + item.get('content', '') + '\n\n'
+                    body = item.get('content', '')
+                    if isinstance(body, list):
+                        body = '\n'.join('[Image attachment]' if part.get('type') == 'input_image' else part.get('text', '') for part in body)
+                    content += '## ' + role + '\n\n' + body + '\n\n'
                 with open(path, 'w', encoding='utf-8') as output:
                     output.write(content)
             else:
@@ -302,14 +305,14 @@ class MainWindow(QMainWindow):
             for page_number, page in enumerate(reader.pages, start=1):
                 page_text = page.extract_text() or ''
                 if page_text:
-                    piece = '\\n[Page ' + str(page_number) + ']\\n' + page_text
+                    piece = '\n[Page ' + str(page_number) + ']\n' + page_text
                     total_chars += len(piece)
                     if total_chars > 120000:
                         raise ValueError('Extracted PDF text exceeds 120,000 characters. Split the document.')
                     text_parts.append(piece)
             if not text_parts:
                 raise ValueError('No selectable text was found. Scanned PDFs need OCR, not included yet.')
-            self.pending_attachments.append({'type': 'input_text', 'text': 'The user attached PDF ' + os.path.basename(path) + '. Analyze it as context for the next question.\\n' + ''.join(text_parts)})
+            self.pending_attachments.append({'type': 'input_text', 'text': 'The user attached PDF ' + os.path.basename(path) + '. Analyze it as context for the next question.\n' + ''.join(text_parts)})
             self.status.setText('PDF attached: ' + os.path.basename(path))
         except Exception as exc:
             QMessageBox.warning(self, 'Could not attach PDF', str(exc))
