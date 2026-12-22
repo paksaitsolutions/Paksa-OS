@@ -28,7 +28,7 @@ Paksa AI is the native desktop assistant included with Paksa OS. It uses the off
 7. Click **Record voice** to start recording, then **Stop & transcribe**. The transcript is inserted into the composer; review or edit it before sending. Audio is held temporarily and deleted after transcription.
 8. Click **Voice conversation** to open a persistent Realtime session and start recording. Click **Stop & send voice** to submit a turn; after the spoken answer plays, click **Record next voice turn** to continue in the same session. Click **End voice session** when finished. The microphone is activated only by an explicit click. **Stop audio** stops local playback; it does not yet interrupt model generation or truncate the server-side audio item.
 9. Use **Read aloud** to hear the latest text answer. Select a voice beside the button and use **Stop audio** to interrupt playback. The spoken voice is AI-generated; playback is never automatic. Realtime speech supports multiple languages, including Urdu, although built-in voices are optimized for English.
-9. Use **Export chat** to save the current conversation as JSON or Markdown. Paksa AI does not save chat history automatically.
+10. Use **Export chat** to save the current conversation as JSON or Markdown. Paksa AI does not save chat history automatically.
 
 Create and manage API keys at https://platform.openai.com/api-keys. API usage is billed separately from ChatGPT subscriptions. The model must be enabled for the user's API project.
 
@@ -51,11 +51,11 @@ Each user supplies and controls their own API key. Never place an API key in the
 
 OpenAI's API key guidance warns against exposing keys in client-side apps and recommends keeping production application credentials on a trusted backend. This personal-key desktop mode is a bring-your-own-key feature for the local user; it is not a centralized Paksa service. Before offering centrally billed or managed accounts, implement a properly authenticated backend with per-user quotas, abuse controls, consent, and privacy disclosures.
 
-Paksa AI sends the current in-memory conversation, including attached image data and extracted PDF text, to OpenAI to provide context. When **Read aloud** is selected, the latest assistant answer is also sent to the Realtime API to generate speech. Do not attach sensitive documents or request spoken playback of sensitive answers unless you are comfortable sending their contents to the configured OpenAI API project. Paksa AI itself does not write conversation history to disk unless the user explicitly exports it. Exported files are saved to the location selected in the file dialog and are the user's responsibility to protect. `store: false` is sent with API requests; review OpenAI's current API data controls and retention documentation for applicable service-side handling.
+Paksa AI sends the current in-memory conversation, including attached image data and extracted PDF text, to OpenAI to provide context. Voice conversation sends recorded microphone audio to the Realtime API and receives transcription and generated speech. When **Read aloud** is selected, the latest assistant answer is also sent to the Realtime API to generate speech. Do not attach sensitive documents or request spoken playback of sensitive answers unless you are comfortable sending their contents to the configured OpenAI API project. Paksa AI itself does not write conversation history to disk unless the user explicitly exports it. Exported files are saved to the location selected in the file dialog and are the user's responsibility to protect. `store: false` is sent with API requests; review OpenAI's current API data controls and retention documentation for applicable service-side handling.
 
 ## Known limitations
 
-- Continuous always-open/live-duplex conversation and persistent Realtime session context across voice turns are not implemented; each push-to-talk voice turn creates a new session. Scanned-PDF OCR, general document formats, web search, and OS actions are also not implemented. Voice features depend on the Realtime API, a working microphone and audio output device, and `alsa-utils` (`arecord`/`aplay`).
+- Continuous live microphone streaming, automatic turn detection, full-duplex interruption/truncation, and barge-in are not implemented yet. Voice input is push-to-talk: audio is recorded locally and sent over the persistent WebSocket when the user stops recording. Scanned-PDF OCR, general document formats, web search, and OS actions are also not implemented. Voice features depend on the Realtime API, a working microphone and audio output device, and `alsa-utils` (`arecord`/`aplay`).
 - Streaming depends on the selected model and API project supporting the Responses API streaming events.
 - The user must have network access and an API project with billing/access configured.
 - If the desktop keyring is locked or unavailable, unlock/configure it and restart Paksa AI.
@@ -79,5 +79,6 @@ Official resources:
 4. Delivered: image understanding and selectable-text PDF analysis.
 5. Delivered: push-to-talk voice transcription with review-before-send and automatic language detection.
 6. Delivered: on-demand AI-generated spoken responses through Realtime, selectable voice, and stop-playback control.
-7. Next: unified live voice conversation with explicit microphone activation and playback interruption.
-8. Later: permission-gated OS actions with confirmation dialogs, allowlists, and audit logs. No arbitrary shell access.
+7. Delivered: persistent Realtime voice session with contextual multi-turn push-to-talk and explicit session shutdown.
+8. Next: stream microphone PCM while recording and support interruption/barge-in with response cancellation and conversation truncation.
+9. Later: permission-gated OS actions with confirmation dialogs, allowlists, and audit logs. No arbitrary shell access.
