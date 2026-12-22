@@ -6,7 +6,7 @@ import urllib.error
 import urllib.request
 
 import keyring
-from PyQt6.QtCore import QSettings, QThread, pyqtSignal
+from PyQt6.QtCore import QSettings, QThread, Qt, pyqtSignal
 from PyQt6.QtWidgets import (
     QApplication, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout,
     QLabel, QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit, QPushButton,
@@ -44,7 +44,11 @@ class SettingsDialog(QDialog):
         self.api_key = QLineEdit()
         self.api_key.setEchoMode(QLineEdit.EchoMode.Password)
         self.api_key.setPlaceholderText('Paste your personal OpenAI API key')
-        self.api_key.setText(keyring.get_password(KEYRING_SERVICE, KEYRING_USERNAME) or '')
+        try:
+            secure_keyring()
+            self.api_key.setText(keyring.get_password(KEYRING_SERVICE, KEYRING_USERNAME) or '')
+        except Exception:
+            self.api_key.setPlaceholderText('Unlock your desktop keyring before saving a key')
         form = QFormLayout()
         form.addRow('OpenAI model', self.model)
         form.addRow('Personal API key', self.api_key)
@@ -132,6 +136,16 @@ class ResponseWorker(QThread):
             self.failed.emit(str(exc))
 
 
+class PromptEdit(QPlainTextEdit):
+    sendRequested = pyqtSignal()
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            self.sendRequested.emit()
+            return
+        super().keyPressEvent(event)
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -142,7 +156,7 @@ class MainWindow(QMainWindow):
         self.transcript = QPlainTextEdit()
         self.transcript.setReadOnly(True)
         self.transcript.setPlaceholderText('Your conversation will appear here. Chats are not saved by Paksa AI.')
-        self.prompt = QPlainTextEdit()
+        self.prompt = PromptEdit()
         self.prompt.setPlaceholderText('Message Paksa AI… (Ctrl+Enter to send)')
         self.prompt.setMaximumHeight(110)
         self.send_button = QPushButton('Send')
@@ -168,18 +182,11 @@ class MainWindow(QMainWindow):
         root = QWidget()
         root.setLayout(layout)
         self.setCentralWidget(root)
-        self.prompt.keyPressEvent = self.prompt_keypress
+        self.prompt.sendRequested.connect(self.send_message)
         self.append('Paksa AI', 'Welcome. Add your personal OpenAI API key in Settings to begin.')
 
     def append(self, speaker, text):
         self.transcript.appendPlainText(speaker + '\\n' + text + '\\n')
-
-    def prompt_keypress(self, event):
-        from PyQt6.QtCore import Qt
-        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and event.modifiers() & Qt.KeyboardModifier.ControlModifier:
-            self.send_message()
-            return
-        QPlainTextEdit.keyPressEvent(self.prompt, event)
 
     def open_settings(self):
         dialog = SettingsDialog(self)
