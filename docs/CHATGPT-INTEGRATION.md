@@ -8,6 +8,7 @@ Paksa AI is the native desktop assistant included with Paksa OS. It uses the off
 - PyQt6 desktop conversation window with multi-turn text chat.
 - Image attachments (PNG, JPEG, WEBP, GIF) sent to vision-capable models through the Responses API.
 - PDF text extraction for selectable-text PDFs, with page markers and size/page limits.
+- Push-to-talk voice input: record from the default Linux audio input, transcribe with OpenAI `gpt-transcribe`, and place the transcript in the composer for review before sending. English, Urdu, and other supported languages are automatically detected.
 - Configurable OpenAI model (default: `gpt-4.1-mini`).
 - API requests run off the UI thread so the window remains responsive.
 - Responses stream into the chat window as text is generated, rather than waiting for the complete answer.
@@ -33,6 +34,7 @@ Create and manage API keys at https://platform.openai.com/api-keys. API usage is
 - Secret storage: Python Keyring backed by the desktop keyring. The app refuses to save or use a key if no secure keyring backend is available.
 - Configuration: Qt settings store only the selected model name; the API key is not stored in the settings file.
 - Images are encoded locally as data URLs and sent with the next prompt; supported image formats are PNG, JPEG, WEBP, and GIF, with a 12 MB file limit.
+- Voice input records mono 16 kHz PCM WAV through the system `arecord` utility. Recording begins only after the user clicks **Record voice**; stopping uploads the temporary recording to `/v1/audio/transcriptions` using `gpt-transcribe`. The transcript is never sent as a chat message until the user reviews and clicks **Send**. Temporary audio is deleted after processing.
 - PDFs are parsed locally with `pypdf`; up to 100 pages and 120,000 extracted characters are included with page markers. Encrypted and scanned/image-only PDFs are not supported yet; OCR is not included.
 - No OS command execution, file access, browser control, or other privileged tools are exposed to the model in this milestone.
 
@@ -46,7 +48,7 @@ Paksa AI sends the current in-memory conversation, including attached image data
 
 ## Known limitations
 
-- Voice, scanned-PDF OCR, general document formats, web search, and OS actions are not implemented yet.
+- Spoken AI responses (text-to-speech), continuous live conversation, scanned-PDF OCR, general document formats, web search, and OS actions are not implemented yet. Voice capture requires a working microphone and the `alsa-utils` `arecord` utility.
 - Streaming depends on the selected model and API project supporting the Responses API streaming events.
 - The user must have network access and an API project with billing/access configured.
 - If the desktop keyring is locked or unavailable, unlock/configure it and restart Paksa AI.
@@ -68,5 +70,6 @@ Official resources:
 2. Delivered: live streaming responses.
 3. Delivered: explicit JSON and Markdown conversation export; no automatic local history.
 4. Delivered: image understanding and selectable-text PDF analysis.
-5. Next: voice interaction with explicit microphone permissions.
-6. Later: permission-gated OS actions with confirmation dialogs, allowlists, and audit logs. No arbitrary shell access.
+5. Delivered: push-to-talk voice transcription with review-before-send and automatic language detection.
+6. Next: spoken AI responses (text-to-speech) and richer audio controls.
+7. Later: permission-gated OS actions with confirmation dialogs, allowlists, and audit logs. No arbitrary shell access.
