@@ -4,7 +4,11 @@ import base64
 import json
 import mimetypes
 import os
+import shutil
+import signal
+import subprocess
 import sys
+import tempfile
 import urllib.error
 import urllib.request
 
@@ -153,6 +157,64 @@ class ResponseWorker(QThread):
             self.failed.emit(str(exc))
 
 
+class TranscriptionWorker(QThread):
+    succeeded = pyqtSignal(str)
+    failed = pyqtSignal(str)
+
+    def __init__(self, api_key, audio_path):
+        super().__init__()
+        self.api_key = api_key
+        self.audio_path = audio_path
+
+    def run(self):
+        boundary = '----PaksaAI' + os.urandom(16).hex()
+        try:
+            with open(self.audio_path, 'rb') as audio_file:
+                audio_data = audio_file.read()
+            if not audio_data or len(audio_data) > 24 * 1024 * 1024:
+                raise RuntimeError('Recording is empty or exceeds the 24 MB upload limit.')
+            parts = []
+            for name, value in (('model', 'gpt-transcribe'), ('response_format', 'json')):
+                parts.append(
+                    ('--' + boundary + '\\r\\n'
+                     + 'Content-Disposition: form-data; name="' + name + '"\\r\\n\\r\\n'
+                     + value + '\\r\\n').encode('utf-8')
+                )
+            parts.append(
+                ('--' + boundary + '\\r\\n'
+                 + 'Content-Disposition: form-data; name="file"; filename="paksa-ai-recording.wav"\\r\\n'
+                 + 'Content-Type: audio/wav\\r\\n\\r\\n').encode('utf-8')
+                + audio_data + b'\\r\\n'
+            )
+            parts.append(('--' + boundary + '--\\r\\n').encode('utf-8'))
+            request = urllib.request.Request(
+                'https://api.openai.com/v1/audio/transcriptions',
+                data=b''.join(parts),
+                headers={
+                    'Authorization': 'Bearer ' + self.api_key,
+                    'Content-Type': 'multipart/form-data; boundary=' + boundary,
+                },
+                method='POST',
+            )
+            with urllib.request.urlopen(request, timeout=180) as response:
+                result = json.loads(response.read().decode('utf-8'))
+            transcript = result.get('text', '').strip()
+            if not transcript:
+                raise RuntimeError('No speech was detected in the recording.')
+            self.succeeded.emit(transcript)
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode('utf-8', errors='replace')
+            try:
+                message = json.loads(detail).get('error', {}).get('message', detail)
+            except json.JSONDecodeError:
+                message = detail
+            self.failed.emit('OpenAI transcription error (HTTP ' + str(exc.code) + '): ' + str(message))
+        except urllib.error.URLError as exc:
+            self.failed.emit('Network error: ' + str(exc.reason))
+        except Exception as exc:
+            self.failed.emit(str(exc))
+
+
 class PromptEdit(QPlainTextEdit):
     sendRequested = pyqtSignal()
 
@@ -170,6 +232,9 @@ class MainWindow(QMainWindow):
         self.resize(900, 680)
         self.messages = []
         self.worker = None
+        self.transcription_worker = None
+        self.recorder = None
+        self.recording_path = None
         self.transcript = QPlainTextEdit()
         self.transcript.setReadOnly(True)
         self.transcript.setPlaceholderText('Your conversation will appear here. Chats are not saved by Paksa AI.')
@@ -188,6 +253,9 @@ class MainWindow(QMainWindow):
         self.image_button.clicked.connect(self.attach_image)
         self.pdf_button = QPushButton('Attach PDF')
         self.pdf_button.clicked.connect(self.attach_pdf)
+        self.voice_button = QPushButton('Record voice')
+        self.voice_button.setToolTip('Record speech, transcribe it, then review the text before sending.')
+        self.voice_button.clicked.connect(self.toggle_voice_input)
         self.pending_attachments = []
         self.status = QLabel('Ready')
         top = QHBoxLayout()
@@ -199,6 +267,7 @@ class MainWindow(QMainWindow):
         bottom = QHBoxLayout()
         bottom.addWidget(self.image_button)
         bottom.addWidget(self.pdf_button)
+        bottom.addWidget(self.voice_button)
         bottom.addWidget(self.status, 1)
         bottom.addWidget(self.send_button)
         layout = QVBoxLayout()
@@ -316,6 +385,100 @@ class MainWindow(QMainWindow):
             self.status.setText('PDF attached: ' + os.path.basename(path))
         except Exception as exc:
             QMessageBox.warning(self, 'Could not attach PDF', str(exc))
+
+
+    def toggle_voice_input(self):
+        if self.transcription_worker and self.transcription_worker.isRunning():
+            return
+        if self.recorder is None:
+            try:
+                secure_keyring()
+                api_key = keyring.get_password(KEYRING_SERVICE, KEYRING_USERNAME)
+            except Exception as exc:
+                QMessageBox.warning(self, 'Secure keyring unavailable', str(exc))
+                return
+            if not api_key:
+                QMessageBox.information(self, 'API key required', 'Add your personal OpenAI API key in Settings before using voice input.')
+                self.open_settings()
+                return
+            recorder = shutil.which('arecord')
+            if not recorder:
+                QMessageBox.warning(self, 'Recorder unavailable', 'The ALSA arecord utility is missing. Install the alsa-utils package.')
+                return
+            try:
+                temporary = tempfile.NamedTemporaryFile(prefix='paksa-ai-', suffix='.wav', delete=False)
+                self.recording_path = temporary.name
+                temporary.close()
+                self.recorder = subprocess.Popen(
+                    [recorder, '-q', '-f', 'S16_LE', '-r', '16000', '-c', '1', '-t', 'wav', self.recording_path],
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                self.voice_api_key = api_key
+                self.voice_button.setText('Stop & transcribe')
+                self.status.setText('Recording… click Stop & transcribe when finished')
+            except Exception as exc:
+                self.cleanup_recording()
+                QMessageBox.warning(self, 'Could not start recording', str(exc))
+            return
+
+        recorder = self.recorder
+        self.recorder = None
+        try:
+            recorder.send_signal(signal.SIGINT)
+            recorder.wait(timeout=5)
+        except Exception:
+            recorder.kill()
+            recorder.wait()
+        self.voice_button.setEnabled(False)
+        self.voice_button.setText('Transcribing…')
+        self.status.setText('Transcribing audio…')
+        if not self.recording_path or not os.path.exists(self.recording_path):
+            self.on_transcription_failure('The recording file was not created.')
+            return
+        if os.path.getsize(self.recording_path) < 48:
+            self.on_transcription_failure('The recording is too short or contains no audio.')
+            return
+        self.transcription_worker = TranscriptionWorker(self.voice_api_key, self.recording_path)
+        self.transcription_worker.succeeded.connect(self.on_transcription_success)
+        self.transcription_worker.failed.connect(self.on_transcription_failure)
+        self.transcription_worker.finished.connect(self.on_transcription_finished)
+        self.transcription_worker.start()
+
+    def on_transcription_success(self, transcript):
+        current = self.prompt.toPlainText().strip()
+        self.prompt.setPlainText((current + '\\n' if current else '') + transcript)
+        self.prompt.setFocus()
+        self.status.setText('Voice transcribed — review the text before sending')
+
+    def on_transcription_failure(self, error):
+        QMessageBox.warning(self, 'Voice transcription failed', error)
+        self.status.setText('Voice transcription failed')
+        self.cleanup_recording()
+        self.voice_button.setEnabled(True)
+        self.voice_button.setText('Record voice')
+
+    def on_transcription_finished(self):
+        self.cleanup_recording()
+        self.voice_button.setEnabled(True)
+        self.voice_button.setText('Record voice')
+
+    def cleanup_recording(self):
+        if self.recorder is not None:
+            self.recorder.kill()
+            self.recorder.wait()
+            self.recorder = None
+        if self.recording_path and os.path.exists(self.recording_path):
+            try:
+                os.unlink(self.recording_path)
+            except OSError:
+                pass
+        self.recording_path = None
+
+    def closeEvent(self, event):
+        self.cleanup_recording()
+        super().closeEvent(event)
 
     def send_message(self):
         prompt = self.prompt.toPlainText().strip()
