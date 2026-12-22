@@ -146,6 +146,7 @@ fonts-hosny-amiri
 python3-pyqt6
 python3-keyring
 python3-pypdf
+python3-websocket
 python3-secretstorage
 gnome-keyring
 libsecret-1-0
