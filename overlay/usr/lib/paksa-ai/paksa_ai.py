@@ -231,8 +231,6 @@ class SpeechWorker(QThread):
         connection = None
         audio_data = bytearray()
         try:
-            if len(self.text) > 4096:
-                raise RuntimeError('This response is longer than the 4,096-character voice limit. Copy a shorter section into a new message to hear it.')
             connection = websocket.create_connection(
                 'wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1-mini',
                 header={'Authorization': 'Bearer ' + self.api_key},
@@ -520,9 +518,6 @@ class MainWindow(QMainWindow):
             return
         answer = self.messages[-1].get('content', '').strip()
         if not answer:
-            return
-        if len(answer) > 4096:
-            QMessageBox.information(self, 'Response is too long', 'The Realtime speech request limit is 4,096 characters. Ask Paksa AI to summarize the answer or select a shorter section.')
             return
         try:
             secure_keyring()
