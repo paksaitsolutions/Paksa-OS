@@ -1,0 +1,245 @@
+#!/usr/bin/python3
+"""Paksa AI desktop assistant — OpenAI Responses API client for Paksa OS."""
+import json
+import sys
+import urllib.error
+import urllib.request
+
+import keyring
+from PyQt6.QtCore import QSettings, QThread, pyqtSignal
+from PyQt6.QtWidgets import (
+    QApplication, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout,
+    QLabel, QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit, QPushButton,
+    QVBoxLayout, QWidget
+)
+
+APP_NAME = 'Paksa AI'
+KEYRING_SERVICE = 'paksa-os-ai'
+KEYRING_USERNAME = 'openai-api-key'
+DEFAULT_MODEL = 'gpt-4.1-mini'
+API_URL = 'https://api.openai.com/v1/responses'
+INSTRUCTIONS = (
+    'You are Paksa AI, the helpful desktop assistant included with Paksa OS. '
+    'Be accurate, clear, and concise. Do not claim to have performed operating-system '
+    'actions unless an explicitly authorized tool has actually performed them.'
+)
+
+
+def secure_keyring():
+    backend = keyring.get_keyring()
+    if getattr(backend, 'priority', 0) <= 0:
+        raise RuntimeError(
+            'No secure desktop keyring is available. Unlock KDE Wallet or configure '
+            'a Secret Service-compatible keyring, then restart Paksa AI.'
+        )
+    return backend
+
+
+class SettingsDialog(QDialog):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle('Paksa AI settings')
+        self.setMinimumWidth(440)
+        self.model = QLineEdit(QSettings('PaksaIT', 'PaksaAI').value('model', DEFAULT_MODEL))
+        self.api_key = QLineEdit()
+        self.api_key.setEchoMode(QLineEdit.EchoMode.Password)
+        self.api_key.setPlaceholderText('Paste your personal OpenAI API key')
+        self.api_key.setText(keyring.get_password(KEYRING_SERVICE, KEYRING_USERNAME) or '')
+        form = QFormLayout()
+        form.addRow('OpenAI model', self.model)
+        form.addRow('Personal API key', self.api_key)
+        note = QLabel(
+            'Your API key is stored in the desktop keyring, not in a plain-text settings file. '
+            'API usage is billed separately by OpenAI. Do not use a shared key.'
+        )
+        note.setWordWrap(True)
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout = QVBoxLayout(self)
+        layout.addLayout(form)
+        layout.addWidget(note)
+        layout.addWidget(buttons)
+
+    def save_settings(self):
+        model = self.model.text().strip()
+        api_key = self.api_key.text().strip()
+        if not model:
+            raise ValueError('Enter an OpenAI model name.')
+        if not api_key:
+            raise ValueError('Enter your personal OpenAI API key.')
+        secure_keyring()
+        keyring.set_password(KEYRING_SERVICE, KEYRING_USERNAME, api_key)
+        settings = QSettings('PaksaIT', 'PaksaAI')
+        settings.setValue('model', model)
+
+
+class ResponseWorker(QThread):
+    succeeded = pyqtSignal(str)
+    failed = pyqtSignal(str)
+
+    def __init__(self, api_key, model, messages):
+        super().__init__()
+        self.api_key = api_key
+        self.model = model
+        self.messages = messages
+
+    def run(self):
+        payload = {
+            'model': self.model,
+            'instructions': INSTRUCTIONS,
+            'input': self.messages,
+            'store': False,
+            'max_output_tokens': 2048,
+        }
+        request = urllib.request.Request(
+            API_URL,
+            data=json.dumps(payload).encode('utf-8'),
+            headers={
+                'Authorization': 'Bearer ' + self.api_key,
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+            },
+            method='POST',
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=120) as response:
+                result = json.loads(response.read().decode('utf-8'))
+            text = result.get('output_text')
+            if not text:
+                parts = []
+                for item in result.get('output', []):
+                    if item.get('type') == 'message':
+                        for part in item.get('content', []):
+                            if part.get('type') == 'output_text':
+                                parts.append(part.get('text', ''))
+                text = '\\n'.join(parts)
+            if not text:
+                raise RuntimeError('The API returned no text. Check the selected model and API access.')
+            self.succeeded.emit(text)
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode('utf-8', errors='replace')
+            try:
+                message = json.loads(detail).get('error', {}).get('message', detail)
+            except json.JSONDecodeError:
+                message = detail
+            self.failed.emit('OpenAI API error (HTTP ' + str(exc.code) + '): ' + str(message))
+        except urllib.error.URLError as exc:
+            self.failed.emit('Network error: ' + str(exc.reason))
+        except Exception as exc:
+            self.failed.emit(str(exc))
+
+
+class MainWindow(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle('Paksa AI')
+        self.resize(900, 680)
+        self.messages = []
+        self.worker = None
+        self.transcript = QPlainTextEdit()
+        self.transcript.setReadOnly(True)
+        self.transcript.setPlaceholderText('Your conversation will appear here. Chats are not saved by Paksa AI.')
+        self.prompt = QPlainTextEdit()
+        self.prompt.setPlaceholderText('Message Paksa AI… (Ctrl+Enter to send)')
+        self.prompt.setMaximumHeight(110)
+        self.send_button = QPushButton('Send')
+        self.send_button.clicked.connect(self.send_message)
+        self.settings_button = QPushButton('Settings')
+        self.settings_button.clicked.connect(self.open_settings)
+        self.new_chat_button = QPushButton('New chat')
+        self.new_chat_button.clicked.connect(self.new_chat)
+        self.status = QLabel('Ready')
+        top = QHBoxLayout()
+        top.addWidget(QLabel('<b>Paksa AI</b>'))
+        top.addStretch(1)
+        top.addWidget(self.new_chat_button)
+        top.addWidget(self.settings_button)
+        bottom = QHBoxLayout()
+        bottom.addWidget(self.status, 1)
+        bottom.addWidget(self.send_button)
+        layout = QVBoxLayout()
+        layout.addLayout(top)
+        layout.addWidget(self.transcript, 1)
+        layout.addWidget(self.prompt)
+        layout.addLayout(bottom)
+        root = QWidget()
+        root.setLayout(layout)
+        self.setCentralWidget(root)
+        self.prompt.keyPressEvent = self.prompt_keypress
+        self.append('Paksa AI', 'Welcome. Add your personal OpenAI API key in Settings to begin.')
+
+    def append(self, speaker, text):
+        self.transcript.appendPlainText(speaker + '\\n' + text + '\\n')
+
+    def prompt_keypress(self, event):
+        from PyQt6.QtCore import Qt
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            self.send_message()
+            return
+        QPlainTextEdit.keyPressEvent(self.prompt, event)
+
+    def open_settings(self):
+        dialog = SettingsDialog(self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            try:
+                dialog.save_settings()
+                self.status.setText('Settings saved securely')
+            except Exception as exc:
+                QMessageBox.critical(self, 'Could not save settings', str(exc))
+
+    def new_chat(self):
+        self.messages.clear()
+        self.transcript.clear()
+        self.append('Paksa AI', 'New conversation started. This conversation is kept in memory only.')
+
+    def send_message(self):
+        prompt = self.prompt.toPlainText().strip()
+        if not prompt or (self.worker and self.worker.isRunning()):
+            return
+        try:
+            secure_keyring()
+            api_key = keyring.get_password(KEYRING_SERVICE, KEYRING_USERNAME)
+        except Exception as exc:
+            QMessageBox.warning(self, 'Secure keyring unavailable', str(exc))
+            return
+        if not api_key:
+            QMessageBox.information(self, 'API key required', 'Open Settings and add your personal OpenAI API key.')
+            self.open_settings()
+            return
+        model = QSettings('PaksaIT', 'PaksaAI').value('model', DEFAULT_MODEL)
+        self.messages.append({'role': 'user', 'content': prompt})
+        self.append('You', prompt)
+        self.prompt.clear()
+        self.send_button.setEnabled(False)
+        self.status.setText('Thinking…')
+        self.worker = ResponseWorker(api_key, model, list(self.messages))
+        self.worker.succeeded.connect(self.on_success)
+        self.worker.failed.connect(self.on_failure)
+        self.worker.finished.connect(lambda: self.send_button.setEnabled(True))
+        self.worker.start()
+
+    def on_success(self, answer):
+        self.messages.append({'role': 'assistant', 'content': answer})
+        self.append('Paksa AI', answer)
+        self.status.setText('Ready')
+
+    def on_failure(self, error):
+        if self.messages and self.messages[-1].get('role') == 'user':
+            self.messages.pop()
+        self.append('Paksa AI', 'Request failed: ' + error)
+        self.status.setText('Request failed')
+
+
+def main():
+    app = QApplication(sys.argv)
+    app.setApplicationName(APP_NAME)
+    window = MainWindow()
+    window.show()
+    return app.exec()
+
+
+if __name__ == '__main__':
+    sys.exit(main())
