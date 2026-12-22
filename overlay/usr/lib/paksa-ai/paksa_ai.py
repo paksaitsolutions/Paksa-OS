@@ -751,7 +751,7 @@ class MainWindow(QMainWindow):
             if isinstance(content, str):
                 text = content
             elif isinstance(content, list):
-                text = '\\n'.join(
+                text = '\n'.join 
                     part.get('text', '') for part in content
                     if part.get('type') == 'input_text' and part.get('text')
                 )
