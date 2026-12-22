@@ -8,7 +8,7 @@ Paksa AI is the native desktop assistant included with Paksa OS. It uses the off
 - PyQt6 desktop conversation window with multi-turn text chat.
 - Image attachments (PNG, JPEG, WEBP, GIF) sent to vision-capable models through the Responses API.
 - PDF text extraction for selectable-text PDFs, with page markers and size/page limits.
-- Push-to-talk voice input: record from the default Linux audio input, transcribe with OpenAI `gpt-transcribe`, and place the transcript in the composer for review before sending. English, Urdu, and other supported languages are automatically detected.
+- Push-to-talk voice input: record from the default Linux audio input, transcribe with OpenAI `gpt-transcribe`, and place the transcript in the composer for review before sending. The model detects the spoken language automatically and supports multilingual or code-switched input; transcription quality should be checked with representative Urdu and English recordings before release.
 - Configurable OpenAI model (default: `gpt-4.1-mini`).
 - API requests run off the UI thread so the window remains responsive.
 - Responses stream into the chat window as text is generated, rather than waiting for the complete answer.
