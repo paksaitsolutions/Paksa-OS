@@ -1,0 +1,6 @@
+[General]
+Name=@OS_NAME@
+Version=@OS_VERSION@
+Variant=@OS_CODENAME@
+Website=@OS_URL@
+LogoPath=/usr/share/@OS_ID@/logo.svg

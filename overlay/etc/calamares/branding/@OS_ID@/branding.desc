@@ -1,0 +1,20 @@
+---
+componentName: @OS_ID@
+welcomeStyleCalamares: false
+welcomeExpandingLogo: true
+windowExpanding: normal
+windowSize: 1000px,680px
+windowPlacement: center
+strings:
+  productName: "@OS_NAME@"
+  shortProductName: "@OS_NAME@"
+  version: "@OS_VERSION@"
+  shortVersion: "@OS_VERSION@"
+  versionedName: "@OS_NAME@ @OS_VERSION@"
+  shortVersionedName: "@OS_NAME@ @OS_VERSION@"
+  bootloaderEntryName: "@OS_NAME@"
+  productUrl: "@OS_URL@"
+images: { productLogo: "logo.png", productIcon: "logo.png", productWelcome: "welcome.png" }
+slideshow: "show.qml"
+slideshowAPI: 1
+style: { SidebarBackground: "#0b1a24", SidebarText: "#c9d6dc", SidebarTextCurrent: "#ffffff", SidebarBackgroundCurrent: "@ACCENT@" }
