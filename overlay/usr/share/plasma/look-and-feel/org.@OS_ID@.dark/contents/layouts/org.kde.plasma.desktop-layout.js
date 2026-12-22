@@ -8,6 +8,7 @@ for (var i = 0; i < all.length; i++) {
 
 var bar = new Panel;
 bar.location = "bottom";
+bar.floating = false;
 bar.height = 2 * Math.ceil(gridUnit * 2.4 / 2);
 
 var start = bar.addWidget("org.kde.plasma.kickoff");

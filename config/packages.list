@@ -1,7 +1,7 @@
 # One package per line. Add or remove apps here, then rebuild.
 
 # --- Kernel, drivers, boot ---
-linux-image-generic-hwe-24.04
+linux-image-generic-hwe-26.04
 linux-firmware
 firmware-sof-signed
 intel-microcode
@@ -101,7 +101,8 @@ libgl1-mesa-dri
 # --- Desktop ---
 plasma-desktop
 plasma-workspace
-plasma-workspace-wayland
+kwin-wayland
+plasma-session-x11
 plasma-nm
 plasma-pa
 plasma-discover
@@ -124,7 +125,6 @@ bluedevil
 powerdevil
 power-profiles-daemon
 kscreen
-khotkeys
 kinfocenter
 systemsettings
 polkit-kde-agent-1
@@ -136,7 +136,9 @@ xdg-user-dirs
 kio-extras
 kdegraphics-thumbnailers
 ffmpegthumbs
-qt5-image-formats-plugins
+qt6-image-formats-plugins
+kimageformat6-plugins
+qt6-wayland
 papirus-icon-theme
 flatpak
 
@@ -164,7 +166,7 @@ konsole
 kate
 kcalc
 ark
-p7zip-full
+7zip
 gwenview
 okular
 kde-spectacle
@@ -179,8 +181,7 @@ libreoffice-calc
 libreoffice-impress
 libreoffice-draw
 libreoffice-math
-libreoffice-kf5
-libreoffice-qt5
+libreoffice-kf6
 
 evolution
 gimp
@@ -223,14 +224,13 @@ kup-backup
 libpam-pwquality
 cracklib-runtime
 wamerican
-python3-pyqt5
 
 # --- Live session and installer (removed after install) ---
 casper
 user-setup
 calamares
-qml-module-qtquick2
-qml-module-qtquick-controls2
+qml6-module-qtquick
+qml6-module-qtquick-controls
 squashfs-tools
 
 # --- Typing in Chinese, Japanese and Korean ---
@@ -240,7 +240,6 @@ fcitx5-mozc
 fcitx5-hangul
 fcitx5-frontend-gtk3
 fcitx5-frontend-gtk4
-fcitx5-frontend-qt5
 fcitx5-frontend-qt6
 kde-config-fcitx5
 im-config

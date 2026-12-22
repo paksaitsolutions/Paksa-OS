@@ -1,10 +1,10 @@
 #!/usr/bin/python3 -I
 """@OS_NAME@ Center: a welcome page and a plain-language security check."""
 import datetime, glob, os, re, shutil, subprocess, sys
-from PyQt5.QtCore import Qt, QProcess, QThread, QSettings, pyqtSignal
-from PyQt5.QtGui import QIcon
-from PyQt5.QtWidgets import (QApplication, QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QMessageBox,
-    QPlainTextEdit, QPushButton, QScrollArea, QTabWidget, QToolButton, QVBoxLayout, QWidget)
+from PyQt6.QtCore import Qt, QProcess, QThread, QSettings, pyqtSignal
+from PyQt6.QtGui import QIcon
+from PyQt6.QtWidgets import (QApplication, QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QMessageBox,
+    QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QTabWidget, QToolButton, QVBoxLayout, QWidget)
 
 OS_NAME, OS_ID = "@OS_NAME@", "@OS_ID@"
 HELPER = f"/usr/libexec/{OS_ID}-helper"
@@ -162,7 +162,7 @@ class Card(QFrame):
     def __init__(self, launch):
         super().__init__()
         self.launch, self.command = launch, None
-        self.setFrameShape(QFrame.StyledPanel)
+        self.setFrameShape(QFrame.Shape.StyledPanel)
         self.icon, self.title, self.text, self.button = QLabel(), QLabel(), QLabel(), QPushButton()
         self.icon.setFixedSize(32, 32)
         font = self.title.font(); font.setBold(True); self.title.setFont(font)
@@ -235,10 +235,10 @@ class Center(QWidget):
             tiles[7] = (f"/usr/share/{OS_ID}/logo.svg", f"Install {OS_NAME}", ["sudo", "-E", "calamares"])
         grid = QGridLayout(); grid.setSpacing(10)
         for i, (icon, text, command) in enumerate(tiles):
-            tile = QToolButton(); tile.setText(text); tile.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
+            tile = QToolButton(); tile.setText(text); tile.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
             tile.setIcon(QIcon(icon) if icon.startswith("/") else QIcon.fromTheme(icon, QIcon.fromTheme("applications-other")))
             tile.setIconSize(tile.iconSize() * 2); tile.setMinimumSize(180, 104)
-            tile.setSizePolicy(tile.sizePolicy().Expanding, tile.sizePolicy().Expanding)
+            tile.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
             tile.clicked.connect(lambda _, c=command: self.launch(c)); grid.addWidget(tile, i // 4, i % 4)
         box.addLayout(grid, 1)
         again = QCheckBox("Show this window when I log in"); again.setChecked(self.settings.value("autostart", True, bool))
@@ -255,7 +255,7 @@ class Center(QWidget):
         for _ in checks:
             card = Card(self.launch); self.cards.append(card); cards.addWidget(card)
         cards.addStretch(1)
-        area = QScrollArea(); area.setWidgetResizable(True); area.setFrameShape(QFrame.NoFrame); area.setWidget(inner); box.addWidget(area, 1)
+        area = QScrollArea(); area.setWidgetResizable(True); area.setFrameShape(QFrame.Shape.NoFrame); area.setWidget(inner); box.addWidget(area, 1)
         return page
 
     def refresh(self, *_):
@@ -271,10 +271,10 @@ class Center(QWidget):
             summary.setText("No problems found" if not n else f"{n} item{'s need' if n > 1 else ' needs'} attention")
 
     def start_scan(self):
-        if self.scan and self.scan.state() != QProcess.NotRunning: return
+        if self.scan and self.scan.state() != QProcess.ProcessState.NotRunning: return
         folder = run("xdg-user-dir", "DOWNLOAD").strip() or os.path.expanduser("~")
         self.log.show(); self.log.setPlainText(f"Scanning {folder}. This can take a few minutes…")
-        self.scan = QProcess(self); self.scan.setProcessChannelMode(QProcess.MergedChannels)
+        self.scan = QProcess(self); self.scan.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         self.scan.finished.connect(self.scan_done); self.scan.start("clamscan", ["-r", "-i", "--no-summary", folder])
 
     def scan_done(self, code, _status):
@@ -292,7 +292,7 @@ def main():
     window = Center()
     if "--security" in sys.argv: window.tabs.setCurrentIndex(1)
     window.show()
-    return app.exec_()
+    return app.exec()
 
 
 sys.exit(main())
