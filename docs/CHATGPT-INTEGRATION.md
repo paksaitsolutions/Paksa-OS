@@ -36,7 +36,7 @@ Create and manage API keys at https://platform.openai.com/api-keys. API usage is
 
 - UI: Python 3 + PyQt6.
 - Text chat API: HTTPS `POST https://api.openai.com/v1/responses` using bearer authentication.
-- Realtime voice turns and spoken output: `wss://api.openai.com/v1/realtime` with `gpt-realtime-2.1-mini`; voice input uses mono 24 kHz signed 16-bit PCM with explicit manual commit and `gpt-4o-mini-transcribe` transcription. Output audio is buffered as 24 kHz PCM, wrapped in a temporary WAV file, and played locally.
+- Realtime voice turns and spoken output: `wss://api.openai.com/v1/realtime` with `gpt-realtime-2.1-mini`; voice input uses mono 24 kHz signed 16-bit PCM with explicit manual commit and `gpt-4o-mini-transcribe` transcription. Recent chat text is replayed as conversation items on each new connection, bounded to 20 messages and 24,000 characters. Output audio is buffered as 24 kHz PCM, wrapped in a temporary WAV file, and played locally.
 - Secret storage: Python Keyring backed by the desktop keyring. The app refuses to save or use a key if no secure keyring backend is available.
 - Configuration: Qt settings store only the selected model name; the API key is not stored in the settings file.
 - Images are encoded locally as data URLs and sent with the next prompt; supported image formats are PNG, JPEG, WEBP, and GIF, with a 12 MB file limit.
