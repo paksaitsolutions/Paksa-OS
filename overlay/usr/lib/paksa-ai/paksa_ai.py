@@ -291,7 +291,7 @@ class VoiceConversationWorker(QThread):
                     'item': {
                         'type': 'message',
                         'role': role,
-                        'content': [{'type': 'input_text' if role == 'user' else 'text', 'text': prior_text}],
+                        'content': [{'type': 'input_text' if role == 'user' else 'output_text', 'text': prior_text}],
                     },
                 }))
             for offset in range(0, len(pcm), 19200):
