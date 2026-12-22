@@ -235,10 +235,10 @@ class MainWindow(QMainWindow):
             if path.lower().endswith('.md') or 'Markdown' in selected_filter:
                 if not path.lower().endswith('.md'):
                     path += '.md'
-                content = '# Paksa AI conversation\\n\\n'
+                content = '# Paksa AI conversation\n\n'
                 for item in self.messages:
                     role = 'You' if item.get('role') == 'user' else 'Paksa AI'
-                    content += '## ' + role + '\\n\\n' + item.get('content', '') + '\\n\\n'
+                    content += '## ' + role + '\n\n' + item.get('content', '') + '\n\n'
                 with open(path, 'w', encoding='utf-8') as output:
                     output.write(content)
             else:
@@ -252,8 +252,8 @@ class MainWindow(QMainWindow):
                 }
                 with open(path, 'w', encoding='utf-8') as output:
                     json.dump(payload, output, ensure_ascii=False, indent=2)
-                    output.write('\\n')
-            QMessageBox.information(self, 'Conversation exported', 'Saved conversation to:\\n' + path)
+                    output.write('\n')
+            QMessageBox.information(self, 'Conversation exported', 'Saved conversation to:\n' + path)
         except OSError as exc:
             QMessageBox.critical(self, 'Export failed', str(exc))
 
