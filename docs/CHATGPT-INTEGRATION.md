@@ -23,7 +23,8 @@ Paksa AI is the native desktop assistant included with Paksa OS. It uses the off
 4. Make sure KDE Wallet or a Secret Service-compatible desktop keyring is available and unlocked.
 5. Start chatting. Press **Ctrl+Enter** or click **Send** to submit a message.
 6. Use **Attach image** to include an image with your next message, or **Attach PDF** to extract selectable PDF text into the next message.
-7. Use **Export chat** to save the current conversation as JSON or Markdown. Paksa AI does not save chat history automatically.
+7. Click **Record voice** to start recording, then **Stop & transcribe**. The transcript is inserted into the composer; review or edit it before sending. Audio is held temporarily and deleted after transcription.
+8. Use **Export chat** to save the current conversation as JSON or Markdown. Paksa AI does not save chat history automatically.
 
 Create and manage API keys at https://platform.openai.com/api-keys. API usage is billed separately from ChatGPT subscriptions. The model must be enabled for the user's API project.
 
