@@ -49,7 +49,7 @@ Paksa AI is an independent Paksa IT Solutions integration, not an official OpenA
 ![The Paksa OS Center welcome page](docs/images/center.png)
 
 **Hardware and languages**
-- Sound firmware for newer Intel laptops, and drivers for most HP, Epson and Canon printers and network scanners
+- Sound firmware for newer Intel laptops, and drivers for many printers and network scanners
 - Typing in Chinese, Japanese and Korean, and spell checking in ten languages
 - A screen reader with a built-in voice
 

@@ -28,7 +28,10 @@ sys.exit(bad)
 P
 while IFS= read -r f; do sh -n "$f" || fail "$f"; done < <(grep -rlE '^#! ?/bin/sh' overlay)
 if [ "${1:-}" = --packages ]; then
-  while read -r p; do [ -n "$(apt-cache policy "$p" | awk '/Candidate:/ && $2 != "(none)"')" ] || fail "package $p does not exist"; done < <(sed 's/#.*//' config/packages.list | awk 'NF{print $1}')
+  list=$(sed 's/#.*//' config/packages.list | awk 'NF{print $1}' | sort -u)
+  found=$(apt-cache policy $list | awk '/^[^ ]/{p=$1; sub(/:$/,"",p)} /Candidate:/ && $2!="(none)"{print p}' | sort -u)
+  [ -n "$found" ] || fail "no package information, run apt-get update first"
+  for p in $(comm -23 <(echo "$list") <(echo "$found")); do fail "package $p does not exist"; done
 fi
 [ $bad = 0 ] && echo "All checks passed"
 exit $bad
