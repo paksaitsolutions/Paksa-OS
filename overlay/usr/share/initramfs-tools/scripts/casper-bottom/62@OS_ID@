@@ -7,4 +7,8 @@ chroot /root install -d -o "$USERNAME" -g "$USERNAME" "/home/$USERNAME/Desktop"
 chroot /root install -m 755 -o "$USERNAME" -g "$USERNAME" /usr/share/applications/@OS_ID@-installer.desktop "/home/$USERNAME/Desktop/"
 printf '[Daemon]\nAutolock=false\nLockOnResume=false\nTimeout=0\n' > /root/etc/xdg/kscreenlockerrc
 printf '[Wallet]\nEnabled=false\n' > /root/etc/xdg/kwalletrc
+# Keep the screen on and never suspend, so a long installation is not interrupted.
+for power in AC Battery; do
+  printf '[%s][Display]\nDimDisplayWhenIdle=false\nTurnOffDisplayWhenIdle=false\n\n[%s][SuspendAndShutdown]\nAutoSuspendAction=0\n\n' "$power" "$power"
+done > /root/etc/xdg/powerdevilrc
 exit 0

@@ -1,0 +1,10 @@
+#!/bin/sh
+set -e
+if [ "$1" = remove ]; then
+  rm -rf /usr/share/sddm/themes/@OS_ID@ /usr/share/plymouth/themes/@OS_ID@
+  rm -f /usr/share/color-schemes/@OS_ID_CAP@Light.colors /usr/share/color-schemes/@OS_ID_CAP@Dark.colors
+  for f in /usr/lib/os-release /etc/lsb-release; do
+    dpkg-divert --package @OS_ID@-desktop --no-rename --divert "$f.ubuntu" --remove "$f"
+    if [ -e "$f.ubuntu" ]; then mv "$f.ubuntu" "$f"; fi
+  done
+fi

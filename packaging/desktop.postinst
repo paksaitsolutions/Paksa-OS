@@ -1,0 +1,17 @@
+#!/bin/sh
+set -e
+/usr/libexec/@OS_ID@-theme
+[ "$1" != triggered ] || exit 0
+t=/usr/share/plymouth/themes/@OS_ID@/@OS_ID@.plymouth
+update-alternatives --install /usr/share/plymouth/themes/default.plymouth default.plymouth "$t" 200
+pam-auth-update --package   # lock accounts for a while after repeated wrong passwords
+if [ -z "${2:-}" ]; then
+  systemctl enable @OS_ID@-app-store.timer clamav-freshclam-once.timer
+else
+  update-initramfs -u
+fi
+if [ -d /run/systemd/system ]; then
+  systemctl daemon-reload || true
+  sysctl -q --system || true
+  udevadm control --reload || true
+fi
