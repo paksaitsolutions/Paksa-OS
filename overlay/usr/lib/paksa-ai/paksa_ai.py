@@ -222,11 +222,12 @@ class VoiceConversationWorker(QThread):
     succeeded = pyqtSignal(str, str, str)
     failed = pyqtSignal(str)
 
-    def __init__(self, api_key, audio_path, voice):
+    def __init__(self, api_key, audio_path, voice, history):
         super().__init__()
         self.api_key = api_key
         self.audio_path = audio_path
         self.voice = voice
+        self.history = history[-20:]
 
     def run(self):
         connection = None
@@ -280,6 +281,19 @@ class VoiceConversationWorker(QThread):
             }))
             while receive_event().get('type') != 'session.updated':
                 pass
+            # Rehydrate recent chat context into this turn's Realtime conversation.
+            # This preserves continuity even though each push-to-talk turn reconnects.
+            for role, prior_text in self.history:
+                if role not in ('user', 'assistant') or not prior_text:
+                    continue
+                connection.send(json.dumps({
+                    'type': 'conversation.item.create',
+                    'item': {
+                        'type': 'message',
+                        'role': role,
+                        'content': [{'type': 'input_text' if role == 'user' else 'text', 'text': prior_text}],
+                    },
+                }))
             for offset in range(0, len(pcm), 19200):
                 chunk = pcm[offset:offset + 19200]
                 if len(chunk) % 2:
@@ -295,11 +309,13 @@ class VoiceConversationWorker(QThread):
                 'response': {'output_modalities': ['audio']},
             }))
             response_complete = False
-            while not response_complete:
+            transcript_complete = False
+            while not (response_complete and transcript_complete):
                 event = receive_event()
                 event_type = event.get('type', '')
                 if event_type == 'conversation.item.input_audio_transcription.completed':
                     transcript = event.get('transcript', '').strip()
+                    transcript_complete = True
                 elif event_type == 'response.output_audio_transcript.done':
                     answer_transcript = event.get('transcript', '').strip()
                 elif event_type == 'response.output_text.done':
@@ -725,6 +741,34 @@ class MainWindow(QMainWindow):
         self.speech_path = None
 
 
+    def build_voice_context(self):
+        context = []
+        for message in self.messages:
+            role = message.get('role')
+            if role not in ('user', 'assistant'):
+                continue
+            content = message.get('content', '')
+            if isinstance(content, str):
+                text = content
+            elif isinstance(content, list):
+                text = '\\n'.join(
+                    part.get('text', '') for part in content
+                    if part.get('type') == 'input_text' and part.get('text')
+                )
+            else:
+                text = ''
+            text = text.strip()
+            if text:
+                context.append((role, text[:6000]))
+        total = 0
+        bounded = []
+        for role, text in reversed(context):
+            if total + len(text) > 24000:
+                continue
+            bounded.append((role, text))
+            total += len(text)
+        return list(reversed(bounded))
+
     def toggle_voice_conversation(self):
         if self.voice_conversation_worker and self.voice_conversation_worker.isRunning():
             return
@@ -780,7 +824,8 @@ class MainWindow(QMainWindow):
             if os.path.getsize(self.recording_path) < 64:
                 raise RuntimeError('The recording is too short or contains no audio.')
             self.voice_conversation_worker = VoiceConversationWorker(
-                self.voice_api_key, self.recording_path, self.voice_selector.currentText()
+                self.voice_api_key, self.recording_path, self.voice_selector.currentText(),
+                self.build_voice_context(),
             )
             self.voice_conversation_worker.succeeded.connect(self.on_voice_conversation_success)
             self.voice_conversation_worker.failed.connect(self.on_voice_conversation_failure)
