@@ -19,6 +19,7 @@ Paksa OS is a complete Linux desktop with a familiar taskbar and start menu. Thi
 
 - [Features](#features)
 - [Security](#security)
+- [Speed](#speed)
 - [System requirements](#system-requirements)
 - [Get the ISO](#get-the-iso)
 - [Try or install it](#try-or-install-it)
@@ -41,8 +42,9 @@ Paksa AI is an independent Paksa IT Solutions integration, not an official OpenA
 - Graphical installer, and a live mode that runs without changing your disk
 
 **Paksa OS Center**
-- Opens at login with shortcuts to common tasks: browse, email, get apps, connect a phone, add a printer
+- Opens at login with shortcuts to common tasks: browse, email, get apps, connect a phone, back up files, run Windows apps
 - Checks your security in plain language, with a button to fix what it can
+- Shows what affects your speed: power mode, memory, disk space, startup time and the apps that open at login
 
 ![The Paksa OS Center welcome page](docs/images/center.png)
 
@@ -74,12 +76,24 @@ Get more from the Discover app store, which connects to [Flathub](https://flathu
 | Login lockout | Pauses sign-in for 5 minutes after 8 wrong passwords |
 | Hardened kernel settings | Turns off or restricts features that attacks often use |
 | Virus scanner (ClamAV) | Scans downloads when you ask, with virus lists that update themselves |
+| Dangerous site blocking | Optional. Uses Quad9 to block known harmful sites in every app. Turn it on in Paksa OS Center |
+| Thunderbolt protection | Asks before a new Thunderbolt device can connect to your computer |
 | Full-disk encryption | Protects your files if the computer is stolen. Choose it in the installer |
 | Wi-Fi privacy | Uses a different hardware address on each network |
 
 Paksa OS adds no telemetry of its own.
 
 No operating system can stop every attack. Keep updates on, use a different password for each account, back up your files, and be careful with unexpected links and attachments.
+
+## Speed
+
+- Compresses memory, so computers with little RAM slow down less
+- Matches disk settings to the type of drive
+- Writes large files in small batches, so copying doesn't freeze the desktop
+- Uses a network method (BBR) that keeps downloads fast on weak connections
+- Starts without waiting for the internet
+- Gives games more processing power through GameMode, for games that support it
+- Includes a fastest power mode on computers that offer one
 
 ## System requirements
 

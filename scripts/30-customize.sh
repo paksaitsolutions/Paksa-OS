@@ -96,7 +96,9 @@ printf '127.0.0.1 localhost\n127.0.1.1 %s\n::1 ip6-localhost ip6-loopback\n' "$O
 say "Services and languages"
 sed -i 's/^# *en_US.UTF-8/en_US.UTF-8/' "$FS/etc/locale.gen"; in_fs locale-gen >/dev/null
 echo 'LANG=en_US.UTF-8' > "$FS/etc/default/locale"
-in_fs systemctl enable "$OS_ID-app-store.service" sddm NetworkManager bluetooth cups systemd-resolved
+in_fs systemctl enable "$OS_ID-app-store.timer" clamav-freshclam-once.timer sddm NetworkManager bluetooth cups systemd-resolved
+# Re-reading the whole ISO on every live start is slow; the download has a checksum instead.
+in_fs systemctl disable casper-md5check.service
 in_fs systemctl set-default graphical.target
 sed -i 's/^ENABLED=no/ENABLED=yes/' "$FS/etc/ufw/ufw.conf"   # firewall on, incoming blocked
 in_fs pam-auth-update --package   # lock accounts for a while after repeated wrong passwords

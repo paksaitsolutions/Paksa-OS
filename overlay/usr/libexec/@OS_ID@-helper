@@ -1,0 +1,20 @@
+#!/bin/sh
+# Runs as root through polkit for @OS_NAME@ Center. Accepts only the actions below.
+set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin; export PATH
+dns=/etc/systemd/resolved.conf.d/50-@OS_ID@-safe-dns.conf
+case "${1:-}" in
+  firewall-on) exec ufw --force enable ;;
+  safe-dns-on)
+    mkdir -p "${dns%/*}"
+    printf '%s\n' '[Resolve]' 'DNS=9.9.9.9#dns.quad9.net 149.112.112.112#dns.quad9.net 2620:fe::fe#dns.quad9.net' \
+      'Domains=~.' 'DNSOverTLS=yes' > "$dns"
+    chmod 644 "$dns"; exec systemctl restart systemd-resolved ;;
+  safe-dns-off) rm -f "$dns"; exec systemctl restart systemd-resolved ;;
+  clean-up)
+    apt-get clean
+    apt-get -y autoremove
+    journalctl --vacuum-size=50M
+    if command -v flatpak >/dev/null; then flatpak uninstall --system --unused -y || true; fi ;;
+  *) echo "Unknown action" >&2; exit 2 ;;
+esac

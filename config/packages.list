@@ -19,6 +19,8 @@ ubuntu-drivers-common
 software-properties-qt
 mokutil
 fwupd
+thermald
+gamemode
 
 # --- Core system ---
 sudo
@@ -69,12 +71,13 @@ bluez
 avahi-daemon
 libnss-mdns
 cups
-cups-browsed
 printer-driver-all
 ipp-usb
 system-config-printer
 ufw
 plasma-firewall
+plasma-thunderbolt
+kde-config-flatpak
 
 # --- Sound and graphics ---
 pipewire-audio

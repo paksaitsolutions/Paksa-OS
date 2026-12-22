@@ -7,6 +7,7 @@ from PyQt5.QtWidgets import (QApplication, QCheckBox, QFrame, QGridLayout, QHBox
     QPlainTextEdit, QPushButton, QScrollArea, QTabWidget, QToolButton, QVBoxLayout, QWidget)
 
 OS_NAME, OS_ID = "@OS_NAME@", "@OS_ID@"
+HELPER = f"/usr/libexec/{OS_ID}-helper"
 LIVE = "boot=casper" in open("/proc/cmdline").read()
 GOOD, WARN, INFO = "security-high", "security-medium", "dialog-information"
 
@@ -31,7 +32,7 @@ def check_firewall():
     on = "ENABLED=yes" in read("/etc/ufw/ufw.conf") and run("systemctl", "is-active", "ufw").strip() == "active"
     if on:
         return GOOD, "Firewall is on", "Connections from other devices are blocked unless you allow them.", "Settings", ["systemsettings", "kcm_firewall"]
-    return WARN, "Firewall is off", "Other devices on your network may be able to reach this computer.", "Turn on", ["pkexec", "ufw", "--force", "enable"]
+    return WARN, "Firewall is off", "Other devices on your network may be able to reach this computer.", "Turn on", ["pkexec", HELPER, "firewall-on"]
 
 
 def check_updates():
@@ -73,6 +74,12 @@ def check_isolation():
     return WARN, "App protection is off", "AppArmor is not running. Restart the computer, then check again.", None, None
 
 
+def check_safe_dns():
+    if os.path.exists(f"/etc/systemd/resolved.conf.d/50-{OS_ID}-safe-dns.conf"):
+        return GOOD, "Dangerous site blocking is on", "Quad9 blocks known harmful sites in every app. If a hotel or café sign-in page won’t open, turn this off for a moment.", "Turn off", ["pkexec", HELPER, "safe-dns-off"]
+    return INFO, "Block dangerous sites", "Use Quad9, a free non-profit service, to look up site names over an encrypted connection and block known harmful ones in every app.", "Turn on", ["pkexec", HELPER, "safe-dns-on"]
+
+
 def check_malware():
     files = [f for p in ("daily.*", "main.*") for f in glob.glob("/var/lib/clamav/" + p)]
     if not files:
@@ -92,7 +99,48 @@ def check_restore():
     return INFO, "Restore points are not set up", "They let you undo system changes if an update or app breaks something.", "Set up", ["timeshift-launcher"]
 
 
-CHECKS = [check_firewall, check_updates, check_isolation, check_secure_boot, check_malware, check_encryption, check_restore]
+def check_power():
+    mode = run("powerprofilesctl", "get").strip()
+    if not mode:
+        return INFO, "Power mode", "This computer does not offer power modes.", None, None
+    if mode == "performance":
+        return GOOD, "Power mode: fastest", "Apps run at full speed. Uses more battery and may be noisier.", "Use balanced", ["powerprofilesctl", "set", "balanced"]
+    if "performance:" in run("powerprofilesctl", "list"):
+        return INFO, f"Power mode: {'battery saver' if mode == 'power-saver' else 'balanced'}", "Switch to the fastest mode for games, video editing or other heavy work.", "Use fastest", ["powerprofilesctl", "set", "performance"]
+    return INFO, f"Power mode: {'battery saver' if mode == 'power-saver' else 'balanced'}", "This computer has no faster mode.", None, None
+
+
+def check_memory():
+    mem = {k: int(v) for k, v in re.findall(r"^(\w+):\s+(\d+)", read("/proc/meminfo"), re.M)}
+    free = 100 * mem["MemAvailable"] // mem["MemTotal"]
+    text = f"{mem['MemAvailable'] / 1048576:.1f} GB of {mem['MemTotal'] / 1048576:.1f} GB is available."
+    if free < 15:
+        return WARN, "Memory is nearly full", text + " Close apps or browser tabs you don’t need.", "See what’s using it", ["plasma-systemmonitor"]
+    return GOOD, "Memory is fine", text, "Details", ["plasma-systemmonitor"]
+
+
+def check_space():
+    disk = shutil.disk_usage("/")
+    text = f"{disk.free / 1e9:.0f} GB of {disk.total / 1e9:.0f} GB is free. Clean up removes downloaded installers, unused components and old logs, not your files."
+    if disk.free < disk.total * 0.1:
+        return WARN, "Disk is nearly full", text, "Clean up", ["pkexec", HELPER, "clean-up"]
+    return GOOD, "Disk has enough space", text, "Clean up", ["pkexec", HELPER, "clean-up"]
+
+
+def check_startup():
+    return INFO, "Apps that open at login", "Turn off the ones you don’t need to log in faster.", "Choose", ["systemsettings", "kcm_autostart"]
+
+
+def check_boot():
+    match = re.search(r"= ([\dms. min]+?)\s*$", run("systemd-analyze").split("\n")[0])
+    if not match:
+        return INFO, "Startup time", "Available a few minutes after the computer starts.", None, None
+    return INFO, f"Last startup took {match.group(1)}", "Time from switching on until the system was ready.", None, None
+
+
+SECURITY = [check_firewall, check_updates, check_isolation, check_secure_boot, check_malware, check_safe_dns, check_encryption, check_restore]
+SPEED = [check_power, check_memory, check_space, check_startup, check_boot]
+CHECKS = SECURITY + SPEED
 
 
 class Checker(QThread):
@@ -130,11 +178,14 @@ class Center(QWidget):
         super().__init__()
         self.settings = QSettings(OS_ID, "center")
         self.checker = self.scan = None
-        self.setWindowTitle(f"{OS_NAME} Center"); self.resize(820, 640)
+        self.setWindowTitle(f"{OS_NAME} Center"); self.resize(860, 660)
         self.tabs = QTabWidget()
         self.tabs.addTab(self.welcome_page(), QIcon.fromTheme("go-home"), "Welcome")
-        self.tabs.addTab(self.security_page(), QIcon.fromTheme("security-high"), "Security")
-        QVBoxLayout(self).addWidget(self.tabs)
+        self.cards, self.summaries = [], []
+        self.tabs.addTab(self.check_page(SECURITY), QIcon.fromTheme("security-high"), "Security")
+        self.tabs.addTab(self.check_page(SPEED), QIcon.fromTheme("speedometer"), "Speed")
+        self.log = QPlainTextEdit(); self.log.setReadOnly(True); self.log.setMaximumHeight(130); self.log.hide()
+        box = QVBoxLayout(self); box.addWidget(self.tabs); box.addWidget(self.log)
         self.refresh()
 
     def launch(self, command):
@@ -142,7 +193,7 @@ class Center(QWidget):
             return self.start_scan()
         if not shutil.which(command[0]):
             return QMessageBox.warning(self, OS_NAME, f"{command[0]} is not installed. You can get it from Discover.")
-        if command[0] == "pkexec":
+        if command[0] in ("pkexec", "powerprofilesctl"):
             process = QProcess(self); process.finished.connect(self.refresh); process.start(command[0], command[1:])
         else:
             QProcess.startDetached(command[0], command[1:])
@@ -158,46 +209,48 @@ class Center(QWidget):
             ("kdeconnect", "Connect your phone", ["kdeconnect-app"]), ("printer", "Add a printer", ["systemsettings", "kcm_printer_manager"]),
             ("preferences-desktop-theme-global", "Light or dark theme", ["systemsettings", "kcm_lookandfeel"]),
             ("jockey", "Hardware drivers", ["software-properties-qt", "--open-tab=4"]), ("keepassxc", "Store passwords", ["keepassxc"]),
+            ("document-save-all", "Back up my files", ["systemsettings", "kcm_kup"]),
+            ("wine", "Run Windows apps", ["xdg-open", "appstream://com.usebottles.bottles"]),
+            ("internet-web-browser", "Ask Paksa AI", ["/usr/bin/python3", "/usr/lib/paksa-ai/paksa_ai.py"]),
         ]
         if LIVE:
-            tiles[-2] = (f"/usr/share/{OS_ID}/logo.svg", f"Install {OS_NAME}", ["sudo", "-E", "calamares"])
+            tiles[7] = (f"/usr/share/{OS_ID}/logo.svg", f"Install {OS_NAME}", ["sudo", "-E", "calamares"])
         grid = QGridLayout(); grid.setSpacing(10)
         for i, (icon, text, command) in enumerate(tiles):
             tile = QToolButton(); tile.setText(text); tile.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
             tile.setIcon(QIcon(icon) if icon.startswith("/") else QIcon.fromTheme(icon, QIcon.fromTheme("applications-other")))
-            tile.setIconSize(tile.iconSize() * 2); tile.setMinimumSize(230, 104)
+            tile.setIconSize(tile.iconSize() * 2); tile.setMinimumSize(180, 104)
             tile.setSizePolicy(tile.sizePolicy().Expanding, tile.sizePolicy().Expanding)
-            tile.clicked.connect(lambda _, c=command: self.launch(c)); grid.addWidget(tile, i // 3, i % 3)
+            tile.clicked.connect(lambda _, c=command: self.launch(c)); grid.addWidget(tile, i // 4, i % 4)
         box.addLayout(grid, 1)
         again = QCheckBox("Show this window when I log in"); again.setChecked(self.settings.value("autostart", True, bool))
         again.toggled.connect(lambda on: self.settings.setValue("autostart", on)); box.addWidget(again)
         return page
 
-    def security_page(self):
+    def check_page(self, checks):
         page = QWidget(); box = QVBoxLayout(page); box.setContentsMargins(24, 20, 24, 16); box.setSpacing(10)
-        head = QHBoxLayout(); self.summary = QLabel("Checking your computer…")
-        font = self.summary.font(); font.setPointSize(16); font.setBold(True); self.summary.setFont(font)
+        head = QHBoxLayout(); summary = QLabel("Checking your computer…"); self.summaries.append(summary)
+        font = summary.font(); font.setPointSize(16); font.setBold(True); summary.setFont(font)
         again = QPushButton(QIcon.fromTheme("view-refresh"), "Check again"); again.clicked.connect(self.refresh)
-        head.addWidget(self.summary, 1); head.addWidget(again); box.addLayout(head)
+        head.addWidget(summary, 1); head.addWidget(again); box.addLayout(head)
         inner = QWidget(); cards = QVBoxLayout(inner); cards.setContentsMargins(0, 0, 0, 0)
-        self.cards = [Card(self.launch) for _ in CHECKS]
-        for card in self.cards: cards.addWidget(card)
+        for _ in checks:
+            card = Card(self.launch); self.cards.append(card); cards.addWidget(card)
         cards.addStretch(1)
         area = QScrollArea(); area.setWidgetResizable(True); area.setFrameShape(QFrame.NoFrame); area.setWidget(inner); box.addWidget(area, 1)
-        self.log = QPlainTextEdit(); self.log.setReadOnly(True); self.log.setMaximumHeight(130); self.log.hide(); box.addWidget(self.log)
         return page
 
     def refresh(self, *_):
         if self.checker and self.checker.isRunning(): return
-        self.warnings = 0; self.checker = Checker(self)
+        self.warnings = [0, 0]; self.checker = Checker(self)
         self.checker.result.connect(self.show_check); self.checker.finished.connect(self.show_summary); self.checker.start()
 
     def show_check(self, i, result):
-        self.cards[i].show_result(*result); self.warnings += result[0] == WARN
+        self.cards[i].show_result(*result); self.warnings[i >= len(SECURITY)] += result[0] == WARN
 
     def show_summary(self):
-        n = self.warnings
-        self.summary.setText("No problems found" if not n else f"{n} item{'s need' if n > 1 else ' needs'} attention")
+        for n, summary in zip(self.warnings, self.summaries):
+            summary.setText("No problems found" if not n else f"{n} item{'s need' if n > 1 else ' needs'} attention")
 
     def start_scan(self):
         if self.scan and self.scan.state() != QProcess.NotRunning: return

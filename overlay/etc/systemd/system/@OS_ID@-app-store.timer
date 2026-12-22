@@ -1,0 +1,9 @@
+[Unit]
+Description=Connect the app store to Flathub, retrying until online
+
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=10min
+
+[Install]
+WantedBy=timers.target
