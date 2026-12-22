@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=@OS_NAME@ Center
+Comment=Get started and check your security
+Exec=@OS_ID@-center
+Icon=@OS_ID@
+Categories=System;
+Keywords=welcome;help;security;virus;firewall;update;
+Actions=Security;
+
+[Desktop Action Security]
+Name=Check security
+Exec=@OS_ID@-center --security
+Icon=security-high

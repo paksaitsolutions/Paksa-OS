@@ -104,6 +104,7 @@ kwin-x11
 kwin-addons
 sddm
 sddm-theme-breeze
+orca
 kde-config-sddm
 kde-config-gtk-style
 kde-config-plymouth
@@ -136,6 +137,7 @@ fonts-noto-cjk
 fonts-noto-color-emoji
 fonts-jetbrains-mono
 fonts-liberation
+fonts-hosny-amiri
 
 # --- Apps ---
 python3-pyqt6
@@ -162,8 +164,44 @@ kdeconnect
 libreoffice-writer
 libreoffice-calc
 libreoffice-impress
+libreoffice-draw
+libreoffice-math
 libreoffice-kf5
 libreoffice-qt5
+
+evolution
+gimp
+kolourpaint
+kdenlive
+obs-studio
+qbittorrent
+skanlite
+krdc
+kpat
+kmines
+hunspell-en-us
+plasma-browser-integration
+
+# --- Play common audio and video formats, open common archives ---
+gstreamer1.0-libav
+gstreamer1.0-plugins-good
+gstreamer1.0-plugins-bad
+gstreamer1.0-plugins-ugly
+libavcodec-extra
+unrar
+
+# --- Security, passwords, backup ---
+clamav
+clamav-freshclam
+keepassxc
+plasma-vault
+gocryptfs
+timeshift
+kup-backup
+libpam-pwquality
+cracklib-runtime
+wamerican
+python3-pyqt5
 
 # --- Live session and installer (removed after install) ---
 casper

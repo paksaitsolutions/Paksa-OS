@@ -1,0 +1,6 @@
+Name: Lock the account for a while after too many wrong passwords (count)
+Default: yes
+Priority: 0
+Auth-Type: Primary
+Auth:
+	[default=die] pam_faillock.so authfail

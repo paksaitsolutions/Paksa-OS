@@ -99,6 +99,8 @@ echo 'LANG=en_US.UTF-8' > "$FS/etc/default/locale"
 in_fs systemctl enable "$OS_ID-app-store.service" sddm NetworkManager bluetooth cups systemd-resolved
 in_fs systemctl set-default graphical.target
 sed -i 's/^ENABLED=no/ENABLED=yes/' "$FS/etc/ufw/ufw.conf"   # firewall on, incoming blocked
+in_fs pam-auth-update --package   # lock accounts for a while after repeated wrong passwords
+for f in preauth authfail; do grep -q "pam_faillock.so $f" "$FS/etc/pam.d/common-auth" || { echo "Login lockout was not set up" >&2; exit 1; }; done
 if [ -x "$ROOT/config/custom.sh" ]; then
   say "Your own changes"
   install -m755 "$ROOT/config/custom.sh" "$FS/root/custom.sh"; in_fs /root/custom.sh; rm "$FS/root/custom.sh"

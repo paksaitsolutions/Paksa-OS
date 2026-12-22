@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=@OS_NAME@ Center
+Exec=@OS_ID@-center --autostart
+Icon=@OS_ID@
+OnlyShowIn=KDE;
+X-KDE-autostart-phase=2

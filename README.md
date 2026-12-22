@@ -18,6 +18,7 @@ Paksa OS is a complete Linux desktop with a familiar taskbar and start menu. Thi
 ## Contents
 
 - [Features](#features)
+- [Security](#security)
 - [System requirements](#system-requirements)
 - [Get the ISO](#get-the-iso)
 - [Try or install it](#try-or-install-it)
@@ -39,29 +40,54 @@ Paksa AI is an independent Paksa IT Solutions integration, not an official OpenA
 - Matching light and dark themes, wallpapers, login screen and boot screen
 - Graphical installer, and a live mode that runs without changing your disk
 
-**Apps included**
-- Firefox, installed from Mozilla
-- LibreOffice Writer, Calc and Impress
-- VLC, Okular (PDF), Gwenview (photos), Kate (text editor), Spectacle (screenshots) and more
-- Discover app store, which connects to [Flathub](https://flathub.org) after installation
+**Paksa OS Center**
+- Opens at login with shortcuts to common tasks: browse, email, get apps, connect a phone, add a printer
+- Checks your security in plain language, with a button to fix what it can
 
-**Security and reliability**
-- Long-term support base that receives security updates from Ubuntu
-- Security updates install automatically
-- Firewall on by default, blocking unrequested incoming connections
-- Boots with Secure Boot turned on
-- Optional full-disk encryption in the installer
-- No telemetry added by Paksa OS
+![The Paksa OS Center welcome page](docs/images/center.png)
+
+**Apps included**
+
+| For | Apps |
+|---|---|
+| Web, email and calendar | Firefox, Evolution |
+| Documents | LibreOffice, Okular (PDF), Kate (text) |
+| Photos and drawing | Gwenview, GIMP, KolourPaint |
+| Music and video | VLC, Elisa, Kdenlive (editing), OBS Studio (recording) |
+| Phone, scanning, remote desktop, downloads | KDE Connect, Skanlite, KRDC, qBittorrent |
+| Passwords, private files, backup | KeePassXC, Vaults, Kup, Timeshift |
+| Games | KPatience, KMines |
+
+Get more from the Discover app store, which connects to [Flathub](https://flathub.org) after installation.
 
 ![System Settings in the dark theme](docs/images/dark.png)
+
+## Security
+
+| Protection | How it helps |
+|---|---|
+| Automatic security updates | Closes known holes in the system and Firefox in the background |
+| Firewall | Blocks incoming connections you didn't allow |
+| Secure Boot support | Stops untrusted software from loading as the computer starts |
+| App protection (AppArmor) | Limits what key apps and services can reach if they are attacked |
+| Safer browsing | Firefox blocks trackers, prefers encrypted sites and installs the uBlock Origin ad blocker |
+| Login lockout | Pauses sign-in for 5 minutes after 8 wrong passwords |
+| Hardened kernel settings | Turns off or restricts features that attacks often use |
+| Virus scanner (ClamAV) | Scans downloads when you ask, with virus lists that update themselves |
+| Full-disk encryption | Protects your files if the computer is stolen. Choose it in the installer |
+| Wi-Fi privacy | Uses a different hardware address on each network |
+
+Paksa OS adds no telemetry of its own.
+
+No operating system can stop every attack. Keep updates on, use a different password for each account, back up your files, and be careful with unexpected links and attachments.
 
 ## System requirements
 
 | | Minimum | Recommended |
 |---|---|---|
 | Processor | 64-bit Intel or AMD | 4 cores |
-| Memory | 2 GB | 4 GB or more |
-| Storage | 15 GB | 40 GB or more |
+| Memory | 2 GB | 4 GB or more (8 GB for video editing) |
+| Storage | 20 GB | 40 GB or more |
 | Firmware | BIOS or UEFI | UEFI |
 
 ## Get the ISO

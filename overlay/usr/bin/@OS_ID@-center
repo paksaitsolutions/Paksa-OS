@@ -1,0 +1,227 @@
+#!/usr/bin/python3 -I
+"""@OS_NAME@ Center: a welcome page and a plain-language security check."""
+import datetime, glob, os, re, shutil, subprocess, sys
+from PyQt5.QtCore import Qt, QProcess, QThread, QSettings, pyqtSignal
+from PyQt5.QtGui import QIcon
+from PyQt5.QtWidgets import (QApplication, QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QMessageBox,
+    QPlainTextEdit, QPushButton, QScrollArea, QTabWidget, QToolButton, QVBoxLayout, QWidget)
+
+OS_NAME, OS_ID = "@OS_NAME@", "@OS_ID@"
+LIVE = "boot=casper" in open("/proc/cmdline").read()
+GOOD, WARN, INFO = "security-high", "security-medium", "dialog-information"
+
+
+def run(*cmd, timeout=60):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
+                              env={**os.environ, "LC_ALL": "C"}).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def read(path):
+    try:
+        return open(path, errors="replace").read()
+    except OSError:
+        return ""
+
+
+# Each check returns (icon, title, explanation, button text or None, command or None).
+def check_firewall():
+    on = "ENABLED=yes" in read("/etc/ufw/ufw.conf") and run("systemctl", "is-active", "ufw").strip() == "active"
+    if on:
+        return GOOD, "Firewall is on", "Connections from other devices are blocked unless you allow them.", "Settings", ["systemsettings", "kcm_firewall"]
+    return WARN, "Firewall is off", "Other devices on your network may be able to reach this computer.", "Turn on", ["pkexec", "ufw", "--force", "enable"]
+
+
+def check_updates():
+    if os.path.exists("/run/reboot-required"):
+        return WARN, "Restart to finish updating", "Updates are installed and start working after a restart.", None, None
+    if 'Unattended-Upgrade "1"' not in read("/etc/apt/apt.conf.d/20auto-upgrades"):
+        return WARN, "Automatic updates are off", "Security fixes will not install by themselves.", "Open updates", ["plasma-discover", "--mode", "update"]
+    n = sum("upgradable" in line for line in run("apt", "list", "--upgradable").splitlines())
+    if n:
+        return INFO, f"{n} update{'s' if n > 1 else ''} available", "Security updates install automatically. You can install the rest now.", "Open updates", ["plasma-discover", "--mode", "update"]
+    return GOOD, "Updates are automatic", "Security updates install in the background.", "Check now", ["plasma-discover", "--mode", "update"]
+
+
+def check_encryption():
+    if LIVE:
+        return INFO, "Disk encryption", "Choose “Encrypt system” in the installer to protect your files if the computer is lost or stolen.", None, None
+    src = re.sub(r"\[.*", "", run("findmnt", "-no", "SOURCE", "/").strip())
+    if "crypt" in run("lsblk", "-sno", "TYPE", src).split():
+        return GOOD, "Disk is encrypted", "Nobody can read your files without your disk password.", None, None
+    return INFO, "Disk is not encrypted", "Someone with your computer could read your files. Encrypting the whole disk needs a reinstall. For private files, use Vaults instead.", "About Vaults", ["xdg-open", "https://userbase.kde.org/Plasma/Vault"]
+
+
+def check_secure_boot():
+    var = glob.glob("/sys/firmware/efi/efivars/SecureBoot-*")
+    if not os.path.isdir("/sys/firmware/efi"):
+        return INFO, "Secure Boot is not available", "This computer starts in BIOS mode, which does not support it.", None, None
+    try:
+        on = bool(var) and open(var[0], "rb").read()[-1] == 1
+    except OSError:
+        on = False
+    if on:
+        return GOOD, "Secure Boot is on", "Only trusted software can run while the computer starts.", None, None
+    return WARN, "Secure Boot is off", "You can turn it on in your computer’s firmware (UEFI) settings.", None, None
+
+
+def check_isolation():
+    if read("/sys/module/apparmor/parameters/enabled").strip() == "Y":
+        return GOOD, "App protection is on", "AppArmor limits what key apps and services can reach if they are attacked.", None, None
+    return WARN, "App protection is off", "AppArmor is not running. Restart the computer, then check again.", None, None
+
+
+def check_malware():
+    files = [f for p in ("daily.*", "main.*") for f in glob.glob("/var/lib/clamav/" + p)]
+    if not files:
+        return INFO, "Virus list is not downloaded yet", "It downloads by itself when you are online. You can scan after that.", None, None
+    day = datetime.date.fromtimestamp(max(map(os.path.getmtime, files)))
+    old = (datetime.date.today() - day).days > 14
+    return (WARN if old else GOOD), "Virus scanner is " + ("out of date" if old else "ready"), \
+        f"Virus list updated {day:%d %B %Y}. Scan files you are not sure about.", "Scan Downloads", "scan"
+
+
+def check_restore():
+    if LIVE:
+        return INFO, "Restore points", "Available after you install.", None, None
+    conf = read("/etc/timeshift/timeshift.json")
+    if re.search(r'"schedule_(monthly|weekly|daily|hourly|boot)"\s*:\s*"true"', conf):
+        return GOOD, "Restore points are on", "You can undo system changes if something breaks. Back up personal files separately.", "Open", ["timeshift-launcher"]
+    return INFO, "Restore points are not set up", "They let you undo system changes if an update or app breaks something.", "Set up", ["timeshift-launcher"]
+
+
+CHECKS = [check_firewall, check_updates, check_isolation, check_secure_boot, check_malware, check_encryption, check_restore]
+
+
+class Checker(QThread):
+    result = pyqtSignal(int, tuple)
+
+    def run(self):
+        for i, check in enumerate(CHECKS):
+            self.result.emit(i, check())
+
+
+class Card(QFrame):
+    def __init__(self, launch):
+        super().__init__()
+        self.launch, self.command = launch, None
+        self.setFrameShape(QFrame.StyledPanel)
+        self.icon, self.title, self.text, self.button = QLabel(), QLabel(), QLabel(), QPushButton()
+        self.icon.setFixedSize(32, 32)
+        font = self.title.font(); font.setBold(True); self.title.setFont(font)
+        self.text.setWordWrap(True)
+        self.button.clicked.connect(lambda: self.launch(self.command))
+        words = QVBoxLayout(); words.addWidget(self.title); words.addWidget(self.text)
+        row = QHBoxLayout(self); row.setContentsMargins(14, 10, 14, 10); row.setSpacing(14)
+        row.addWidget(self.icon); row.addLayout(words, 1); row.addWidget(self.button)
+        self.show_result("view-refresh", "Checking…", "", None, None)
+
+    def show_result(self, icon, title, text, label, command):
+        self.icon.setPixmap(QIcon.fromTheme(icon).pixmap(32, 32))
+        self.title.setText(title); self.text.setText(text); self.command = command
+        self.button.setVisible(bool(label)); self.button.setText(label or "")
+        self.button.setAccessibleName(f"{label}: {title}")
+
+
+class Center(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.settings = QSettings(OS_ID, "center")
+        self.checker = self.scan = None
+        self.setWindowTitle(f"{OS_NAME} Center"); self.resize(820, 640)
+        self.tabs = QTabWidget()
+        self.tabs.addTab(self.welcome_page(), QIcon.fromTheme("go-home"), "Welcome")
+        self.tabs.addTab(self.security_page(), QIcon.fromTheme("security-high"), "Security")
+        QVBoxLayout(self).addWidget(self.tabs)
+        self.refresh()
+
+    def launch(self, command):
+        if command == "scan":
+            return self.start_scan()
+        if not shutil.which(command[0]):
+            return QMessageBox.warning(self, OS_NAME, f"{command[0]} is not installed. You can get it from Discover.")
+        if command[0] == "pkexec":
+            process = QProcess(self); process.finished.connect(self.refresh); process.start(command[0], command[1:])
+        else:
+            QProcess.startDetached(command[0], command[1:])
+
+    def welcome_page(self):
+        page = QWidget(); box = QVBoxLayout(page); box.setContentsMargins(24, 20, 24, 16); box.setSpacing(14)
+        head = QHBoxLayout(); logo = QLabel(); logo.setPixmap(QIcon(f"/usr/share/{OS_ID}/logo.svg").pixmap(56, 56))
+        title = QLabel(f"Welcome to {OS_NAME}"); font = title.font(); font.setPointSize(20); font.setBold(True); title.setFont(font)
+        head.addWidget(logo); head.addSpacing(8); head.addWidget(title, 1); box.addLayout(head)
+        tiles = [
+            ("firefox", "Browse the web", ["firefox"]), ("evolution", "Email and calendar", ["evolution"]),
+            ("plasmadiscover", "Get apps", ["plasma-discover"]), ("libreoffice-writer", "Write a document", ["libreoffice", "--writer"]),
+            ("kdeconnect", "Connect your phone", ["kdeconnect-app"]), ("printer", "Add a printer", ["systemsettings", "kcm_printer_manager"]),
+            ("preferences-desktop-theme-global", "Light or dark theme", ["systemsettings", "kcm_lookandfeel"]),
+            ("jockey", "Hardware drivers", ["software-properties-qt", "--open-tab=4"]), ("keepassxc", "Store passwords", ["keepassxc"]),
+        ]
+        if LIVE:
+            tiles[-2] = (f"/usr/share/{OS_ID}/logo.svg", f"Install {OS_NAME}", ["sudo", "-E", "calamares"])
+        grid = QGridLayout(); grid.setSpacing(10)
+        for i, (icon, text, command) in enumerate(tiles):
+            tile = QToolButton(); tile.setText(text); tile.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
+            tile.setIcon(QIcon(icon) if icon.startswith("/") else QIcon.fromTheme(icon, QIcon.fromTheme("applications-other")))
+            tile.setIconSize(tile.iconSize() * 2); tile.setMinimumSize(230, 104)
+            tile.setSizePolicy(tile.sizePolicy().Expanding, tile.sizePolicy().Expanding)
+            tile.clicked.connect(lambda _, c=command: self.launch(c)); grid.addWidget(tile, i // 3, i % 3)
+        box.addLayout(grid, 1)
+        again = QCheckBox("Show this window when I log in"); again.setChecked(self.settings.value("autostart", True, bool))
+        again.toggled.connect(lambda on: self.settings.setValue("autostart", on)); box.addWidget(again)
+        return page
+
+    def security_page(self):
+        page = QWidget(); box = QVBoxLayout(page); box.setContentsMargins(24, 20, 24, 16); box.setSpacing(10)
+        head = QHBoxLayout(); self.summary = QLabel("Checking your computer…")
+        font = self.summary.font(); font.setPointSize(16); font.setBold(True); self.summary.setFont(font)
+        again = QPushButton(QIcon.fromTheme("view-refresh"), "Check again"); again.clicked.connect(self.refresh)
+        head.addWidget(self.summary, 1); head.addWidget(again); box.addLayout(head)
+        inner = QWidget(); cards = QVBoxLayout(inner); cards.setContentsMargins(0, 0, 0, 0)
+        self.cards = [Card(self.launch) for _ in CHECKS]
+        for card in self.cards: cards.addWidget(card)
+        cards.addStretch(1)
+        area = QScrollArea(); area.setWidgetResizable(True); area.setFrameShape(QFrame.NoFrame); area.setWidget(inner); box.addWidget(area, 1)
+        self.log = QPlainTextEdit(); self.log.setReadOnly(True); self.log.setMaximumHeight(130); self.log.hide(); box.addWidget(self.log)
+        return page
+
+    def refresh(self, *_):
+        if self.checker and self.checker.isRunning(): return
+        self.warnings = 0; self.checker = Checker(self)
+        self.checker.result.connect(self.show_check); self.checker.finished.connect(self.show_summary); self.checker.start()
+
+    def show_check(self, i, result):
+        self.cards[i].show_result(*result); self.warnings += result[0] == WARN
+
+    def show_summary(self):
+        n = self.warnings
+        self.summary.setText("No problems found" if not n else f"{n} item{'s need' if n > 1 else ' needs'} attention")
+
+    def start_scan(self):
+        if self.scan and self.scan.state() != QProcess.NotRunning: return
+        folder = run("xdg-user-dir", "DOWNLOAD").strip() or os.path.expanduser("~")
+        self.log.show(); self.log.setPlainText(f"Scanning {folder}. This can take a few minutes…")
+        self.scan = QProcess(self); self.scan.setProcessChannelMode(QProcess.MergedChannels)
+        self.scan.finished.connect(self.scan_done); self.scan.start("clamscan", ["-r", "-i", "--no-summary", folder])
+
+    def scan_done(self, code, _status):
+        found = bytes(self.scan.readAll()).decode(errors="replace").strip()
+        if code == 0: self.log.setPlainText("Scan finished. No known viruses found.")
+        elif code == 1: self.log.setPlainText("These files may be harmful. Don’t open them, and delete any you don’t recognise:\n\n" + found)
+        else: self.log.setPlainText("The scan could not finish:\n\n" + found)
+
+
+def main():
+    app = QApplication(sys.argv[:1])
+    app.setApplicationName(f"{OS_ID}-center"); app.setDesktopFileName(f"{OS_ID}-center"); app.setWindowIcon(QIcon(f"/usr/share/{OS_ID}/logo.svg"))
+    if "--autostart" in sys.argv and not QSettings(OS_ID, "center").value("autostart", True, bool):
+        return 0
+    window = Center()
+    if "--security" in sys.argv: window.tabs.setCurrentIndex(1)
+    window.show()
+    return app.exec_()
+
+
+sys.exit(main())

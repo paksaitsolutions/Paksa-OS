@@ -1,0 +1,9 @@
+Name: Lock the account for a while after too many wrong passwords (check)
+Default: yes
+Priority: 1024
+Auth-Type: Primary
+Auth:
+	requisite pam_faillock.so preauth
+Account-Type: Primary
+Account:
+	required pam_faillock.so
