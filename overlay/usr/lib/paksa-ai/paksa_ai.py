@@ -4097,7 +4097,7 @@ class MainWindow(QMainWindow):
             self.append('You', prompt)
             self.append('Paksa AI — Free local assistant', local_answer)
             self.prompt.clear()
-            self.status.setText('Local task completed')
+            self.status.setText('Local action ' + outcome if action_request and outcome in ('verified', 'unverified', 'failed') else 'Local task completed')
             self.persist_current_session()
             return
         auth_type = None
