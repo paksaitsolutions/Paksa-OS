@@ -100,13 +100,19 @@ def _file_history_path():
     return os.path.join(directory, 'file-actions.jsonl')
 
 
-def _record_file_action(operation, source=None, destination=None, undoable=False):
+def _record_file_action(operation, source=None, destination=None, undoable=False, undo_of=None):
     entry = {'timestamp': time.strftime('%Y-%m-%dT%H:%M:%S%z'), 'operation': operation,
              'source': source, 'destination': destination, 'undoable': bool(undoable)}
-    path = _file_history_path()
-    with open(path, 'a', encoding='utf-8') as history:
-        os.chmod(path, 0o600)
-        history.write(json.dumps(entry, ensure_ascii=False) + '\n')
+    if undo_of:
+        entry['undo_of'] = undo_of
+    try:
+        path = _file_history_path()
+        with open(path, 'a', encoding='utf-8') as history:
+            os.chmod(path, 0o600)
+            history.write(json.dumps(entry, ensure_ascii=False) + '\\n')
+        return True
+    except OSError:
+        return False
 
 
 def _read_file_history(limit=100):
@@ -126,14 +132,17 @@ def _read_file_history(limit=100):
 
 
 def _undo_last_file_action():
-    entries = _read_file_history()
-    candidate = next((item for item in reversed(entries) if item.get('undoable')), None)
+    entries = _read_file_history(limit=10000)
+    undone = {item.get('undo_of') for item in entries if item.get('undo_of')}
+    candidate = next((item for item in reversed(entries)
+                      if item.get('undoable') and item.get('timestamp') not in undone), None)
     if candidate is None:
         raise ValueError('There is no supported file operation available to undo.')
-    source, destination = candidate.get('source'), candidate.get('destination')
-    if not isinstance(source, str) or not isinstance(destination, str):
+    destination = candidate.get('destination')
+    source = candidate.get('source')
+    if not isinstance(destination, str):
         raise ValueError('The saved undo record is incomplete.')
-    source, destination = _safe_home_path(source), _safe_home_path(destination)
+    destination = _safe_home_path(destination)
     operation = candidate.get('operation')
     if operation == 'create_folder':
         if not os.path.isdir(destination) or os.path.islink(destination):
@@ -143,6 +152,9 @@ def _undo_last_file_action():
         except OSError as exc:
             raise ValueError('The created folder is not empty or cannot be removed. Nothing was changed.') from exc
     elif operation in ('rename_file', 'move_file'):
+        if not isinstance(source, str):
+            raise ValueError('The saved undo record is incomplete.')
+        source = _safe_home_path(source)
         if not os.path.isfile(destination) or os.path.islink(destination):
             raise ValueError('The file is no longer at the expected destination.')
         if os.path.lexists(source):
@@ -150,7 +162,7 @@ def _undo_last_file_action():
         os.rename(destination, source)
     else:
         raise ValueError('This operation cannot be undone from Paksa AI.')
-    _record_file_action('undo_' + operation, destination, source, False)
+    _record_file_action('undo_' + operation, destination, source, False, candidate.get('timestamp'))
     return operation
 
 
