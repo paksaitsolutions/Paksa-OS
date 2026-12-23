@@ -2630,10 +2630,10 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(
                 self, 'Window capture unavailable',
                 'The desktop portal rejected the selected-window request.'
-                + ( '\\n' + error[:1200] if error else ''),
+                + ( '\n' + error[:1200] if error else ''),
             )
             return
-        match = re.search(r"\\('(/org/freedesktop/portal/desktop/request/[^']+)'", output)
+        match = re.search(r"\('(/org/freedesktop/portal/desktop/request/[^']+)'", output)
         if not match:
             self._finish_window_capture_request(close_request=True)
             QMessageBox.warning(self, 'Window capture failed', 'The portal did not return a valid request handle.')
