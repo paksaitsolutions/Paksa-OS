@@ -22,7 +22,7 @@ class AnchorTests(unittest.TestCase):
     def setUp(self):
         self.key = Ed25519PrivateKey.generate()
         self.public = self.key.public_key()
-        self.config = {"collector_id": "collector-a", "device_id": "device-a"}
+        self.config = {"collector_id": "collector-a", "device_id": "device-a", "receipt_key_id": "key-1"}
 
     def signed(self, **changes):
         fields = {"version": 1, "collector_id": "collector-a", "device_id": "device-a",
@@ -48,6 +48,11 @@ class AnchorTests(unittest.TestCase):
     def test_receipt_rollback_rejected(self):
         with self.assertRaises(MODULE.AnchorError):
             MODULE.verify_receipt(self.signed(event_id=2), self.public, self.config, 2)
+
+    def test_wrong_pinned_key_id_rejected(self):
+        config = {**self.config, "receipt_key_id": "rotated-key"}
+        with self.assertRaises(MODULE.AnchorError):
+            MODULE.verify_receipt(self.signed(), self.public, config, 2)
 
     def test_local_event_chain_and_batch(self):
         with tempfile.TemporaryDirectory() as folder:
