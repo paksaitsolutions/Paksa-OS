@@ -10,10 +10,15 @@ curl -fsSL https://packages.mozilla.org/apt/repo-signing-key.gpg -o "$key"
 want=35BAA0B33E9EB396F59CA838C0BA5CE6DC6315A3
 gpg --show-keys --with-colons "$key" | grep -q "^fpr:*$want:" || { rm "$key"; echo "Mozilla signing key does not match, stopping." >&2; exit 1; }
 echo "deb [signed-by=/etc/apt/keyrings/packages.mozilla.org.asc] https://packages.mozilla.org/apt mozilla main" > "$FS/etc/apt/sources.list.d/mozilla.list"
+# Firefox and its languages only: this source must never replace a system package.
 cat > "$FS/etc/apt/preferences.d/mozilla" <<'P'
-Package: *
+Package: firefox*
 Pin: origin packages.mozilla.org
 Pin-Priority: 1000
+
+Package: *
+Pin: origin packages.mozilla.org
+Pin-Priority: -1
 P
 cat > "$FS/etc/apt/apt.conf.d/52mozilla-upgrades" <<'P'
 Unattended-Upgrade::Origins-Pattern { "site=packages.mozilla.org"; };

@@ -4,6 +4,7 @@ set -eu
 PATH=/usr/sbin:/usr/bin:/sbin:/bin; export PATH
 dns=/etc/systemd/resolved.conf.d/50-@OS_ID@-safe-dns.conf
 phone=/var/lib/@OS_ID@/phone-allowed
+camera=/etc/modprobe.d/@OS_ID@-camera-off.conf
 # Ports KDE Connect uses, opened only to devices on the same local network
 phone_rules() {
   for net in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16; do
@@ -20,6 +21,12 @@ case "${1:-}" in
   safe-dns-off) rm -f "$dns"; exec systemctl restart systemd-resolved ;;
   phone-on) phone_rules; install -D -m 644 /dev/null "$phone" ;;
   phone-off) phone_rules delete; rm -f "$phone" ;;
+  usb-lock-on) exec systemctl enable --now @OS_ID@-usb-lock.service ;;
+  usb-lock-off) exec systemctl disable --now @OS_ID@-usb-lock.service ;;
+  camera-off)
+    echo 'install uvcvideo /bin/false' > "$camera"; chmod 644 "$camera"
+    modprobe -r uvcvideo || true ;;   # still in use: takes effect after a restart
+  camera-on) rm -f "$camera"; modprobe uvcvideo ;;
   clean-up)
     apt-get clean
     apt-get -y autoremove

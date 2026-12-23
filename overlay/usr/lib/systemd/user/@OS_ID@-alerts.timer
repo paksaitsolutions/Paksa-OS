@@ -1,0 +1,13 @@
+[Unit]
+Description=Check once a day that protections are still on
+ConditionUser=!@system
+ConditionKernelCommandLine=!boot=casper
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Timer]
+OnActiveSec=5min
+OnUnitActiveSec=1d
+
+[Install]
+WantedBy=graphical-session.target

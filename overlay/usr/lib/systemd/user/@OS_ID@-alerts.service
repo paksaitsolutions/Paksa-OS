@@ -1,0 +1,6 @@
+[Unit]
+Description=Tell the user if a protection is off
+
+[Service]
+ExecStart=/usr/bin/@OS_ID@-center --alerts
+Nice=19

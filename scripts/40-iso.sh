@@ -45,7 +45,7 @@ set color_highlight=white/dark-gray
 set menu_color_normal=light-gray/black
 set menu_color_highlight=black/light-gray
 menuentry "Try or install $OS_NAME" {
-  linux /casper/vmlinuz boot=casper quiet splash ---
+  linux /casper/vmlinuz boot=casper quiet splash slab_nomerge page_alloc.shuffle=1 vsyscall=none ---
   initrd /casper/initrd
 }
 menuentry "Try or install $OS_NAME (safe graphics)" {

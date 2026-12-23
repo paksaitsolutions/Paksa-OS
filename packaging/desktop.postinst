@@ -5,13 +5,20 @@ set -e
 t=/usr/share/plymouth/themes/@OS_ID@/@OS_ID@.plymouth
 update-alternatives --install /usr/share/plymouth/themes/default.plymouth default.plymouth "$t" 200
 pam-auth-update --package   # lock accounts for a while after repeated wrong passwords
+# These can run as root for any user, but nothing here needs that.
+for f in /usr/bin/ntfs-3g /usr/bin/chfn /usr/bin/chsh /usr/lib/openssh/ssh-keysign; do
+  dpkg-statoverride --list "$f" >/dev/null || dpkg-statoverride --update --add root root 0755 "$f"
+done
+systemctl --global enable @OS_ID@-alerts.timer @OS_ID@-usb-blocked.path
 if [ -z "${2:-}" ]; then
   systemctl enable @OS_ID@-app-store.timer clamav-freshclam-once.timer
 else
   update-initramfs -u
+  if [ -e /boot/grub/grub.cfg ]; then update-grub; fi
 fi
 if [ -d /run/systemd/system ]; then
   systemctl daemon-reload || true
   sysctl -q --system || true
+  systemctl try-restart @OS_ID@-usb-lock.service || true
   udevadm control --reload || true
 fi

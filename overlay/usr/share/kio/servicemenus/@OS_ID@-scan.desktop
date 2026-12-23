@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Service
+MimeType=all/all;
+Actions=scan;
+
+[Desktop Action scan]
+Name=Scan for viruses
+Icon=security-high
+Exec=@OS_ID@-center --scan %F

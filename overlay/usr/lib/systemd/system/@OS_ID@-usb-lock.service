@@ -1,0 +1,34 @@
+[Unit]
+Description=Block new USB devices while the screen is locked
+After=dbus.service systemd-logind.service
+
+[Service]
+ExecStart=/usr/libexec/@OS_ID@-usb-lock
+ExecStopPost=/usr/libexec/@OS_ID@-usb-lock --allow
+Restart=on-failure
+RuntimeDirectory=@OS_ID@-usb-lock
+RuntimeDirectoryPreserve=yes
+# It needs to change USB settings and ask who is logged in, nothing else.
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+IPAddressDeny=any
+
+[Install]
+WantedBy=multi-user.target

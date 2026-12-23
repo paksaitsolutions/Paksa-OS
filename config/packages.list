@@ -220,6 +220,8 @@ unrar
 # --- Security, passwords, backup ---
 clamav
 clamav-freshclam
+mat2                      # right-click a file in Dolphin to remove hidden details such as location
+kdialog                   # asks for confirmation when removing them
 keepassxc
 plasma-vault
 gocryptfs

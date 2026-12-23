@@ -85,9 +85,15 @@ Get more from the Discover app store, which connects to [Flathub](https://flathu
 | App protection (AppArmor) | Limits what key apps and services can reach if they are attacked |
 | Safer browsing | Firefox blocks trackers, prefers encrypted sites and installs the uBlock Origin ad blocker |
 | Login lockout | Pauses sign-in for 5 minutes after 8 wrong passwords |
-| Hardened kernel settings | Turns off or restricts features that attacks often use |
-| Virus scanner (ClamAV) | Scans downloads when you ask, with virus lists that update themselves |
+| Hardened kernel settings | Turns off or restricts features that attacks often use, and blocks over 40 old drivers |
+| Fewer root rights | Removes full system rights from programs that don't need them |
+| Limited software sources | Mozilla's source can only update Firefox, never the rest of the system |
+| Security alerts | Checks every day and tells you if a protection is off or a restart is needed |
+| Virus scanner (ClamAV) | Right-click any file or folder and choose **Scan for viruses**. Virus lists update themselves |
+| Private sharing | Right-click a photo or document and choose **Clean metadata** to make a copy without hidden details, such as where it was taken |
 | Dangerous site blocking | Optional. Uses Quad9 to block known harmful sites in every app. Turn it on in Paksa OS Center |
+| USB blocking | Optional. New USB devices don't work while the screen is locked. Turn it on in Paksa OS Center |
+| Camera switch | Turns USB and most built-in cameras off for every app |
 | Phone connection | Closed until you choose **Connect your phone**, then open only to your local network |
 | Thunderbolt protection | Asks before a new Thunderbolt device can connect to your computer |
 | Full-disk encryption | Protects your files if the computer is stolen. Choose it in the installer |

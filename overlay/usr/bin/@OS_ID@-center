@@ -9,6 +9,8 @@ from PyQt6.QtWidgets import (QApplication, QCheckBox, QFrame, QGridLayout, QHBox
 OS_NAME, OS_ID = "@OS_NAME@", "@OS_ID@"
 HELPER = f"/usr/libexec/{OS_ID}-helper"
 PHONE = f"/var/lib/{OS_ID}/phone-allowed"
+CAMERA_OFF = f"/etc/modprobe.d/{OS_ID}-camera-off.conf"
+USB_BLOCKED = f"/run/{OS_ID}-usb-lock/blocked"
 LIVE = "boot=casper" in open("/proc/cmdline").read()
 GOOD, WARN, INFO = "security-high", "security-medium", "dialog-information"
 
@@ -70,7 +72,8 @@ def check_secure_boot():
 
 
 def check_isolation():
-    if read("/sys/module/apparmor/parameters/enabled").strip() == "Y":
+    # The kernel can support it without any rules being loaded, so check both.
+    if read("/sys/module/apparmor/parameters/enabled").strip() == "Y" and run("systemctl", "is-active", "apparmor").strip() == "active":
         return GOOD, "App protection is on", "AppArmor limits what key apps and services can reach if they are attacked.", None, None
     return WARN, "App protection is off", "AppArmor is not running. Restart the computer, then check again.", None, None
 
@@ -85,6 +88,21 @@ def check_phone():
     if os.path.exists(PHONE):
         return INFO, "Phone connection is allowed", "Devices on your local network can ask to pair with this computer. You approve each one.", "Block", ["pkexec", HELPER, "phone-off"]
     return GOOD, "Phone connection is blocked", "The firewall keeps KDE Connect closed until you want to connect a phone.", "Allow", ["pkexec", HELPER, "phone-on"]
+
+
+def check_usb():
+    if run("systemctl", "is-active", f"{OS_ID}-usb-lock.service").strip() == "active":
+        return GOOD, "New USB devices are blocked while locked", "Devices that were already connected keep working. Reconnect a blocked device after you unlock.", "Turn off", ["pkexec", HELPER, "usb-lock-off"]
+    return INFO, "Block USB devices while locked", "Stops someone from connecting a harmful USB device while you are away. Lock the screen when you leave.", "Turn on", ["pkexec", HELPER, "usb-lock-on"]
+
+
+def check_camera():
+    loaded = os.path.isdir("/sys/module/uvcvideo")
+    if os.path.exists(CAMERA_OFF):
+        return GOOD, "Camera is off", "It turns off after you restart, because an app is using it." if loaded else "No app can use the camera.", "Turn on", ["pkexec", HELPER, "camera-on"]
+    if not loaded:
+        return INFO, "No USB camera found", "Most built-in cameras also count as USB cameras.", None, None
+    return INFO, "Camera is on", "Turn it off when you don’t need it, so no app can use it.", "Turn off", ["pkexec", HELPER, "camera-off"]
 
 
 def check_malware():
@@ -145,7 +163,8 @@ def check_boot():
     return INFO, f"Last startup took {match.group(1)}", "Time from switching on until the system was ready.", None, None
 
 
-SECURITY = [check_firewall, check_updates, check_isolation, check_secure_boot, check_malware, check_safe_dns, check_phone, check_encryption, check_restore]
+SECURITY = [check_firewall, check_updates, check_isolation, check_secure_boot, check_malware, check_safe_dns, check_phone, check_usb, check_camera, check_encryption, check_restore]
+ALERTS = [check_firewall, check_updates, check_isolation, check_malware]  # worth interrupting someone for
 SPEED = [check_power, check_memory, check_space, check_startup, check_boot]
 CHECKS = SECURITY + SPEED
 
@@ -270,12 +289,13 @@ class Center(QWidget):
         for n, summary in zip(self.warnings, self.summaries):
             summary.setText("No problems found" if not n else f"{n} item{'s need' if n > 1 else ' needs'} attention")
 
-    def start_scan(self):
+    def start_scan(self, paths=None):
         if self.scan and self.scan.state() != QProcess.ProcessState.NotRunning: return
-        folder = run("xdg-user-dir", "DOWNLOAD").strip() or os.path.expanduser("~")
-        self.log.show(); self.log.setPlainText(f"Scanning {folder}. This can take a few minutes…")
+        paths = paths or [run("xdg-user-dir", "DOWNLOAD").strip() or os.path.expanduser("~")]
+        what = paths[0] if len(paths) == 1 else f"{len(paths)} items"
+        self.log.show(); self.log.setPlainText(f"Scanning {what}. This can take a few minutes…")
         self.scan = QProcess(self); self.scan.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
-        self.scan.finished.connect(self.scan_done); self.scan.start("clamscan", ["-r", "-i", "--no-summary", folder])
+        self.scan.finished.connect(self.scan_done); self.scan.start("clamscan", ["-r", "-i", "--no-summary", "--", *paths])
 
     def scan_done(self, code, _status):
         found = bytes(self.scan.readAll()).decode(errors="replace").strip()
@@ -284,7 +304,38 @@ class Center(QWidget):
         else: self.log.setPlainText("The scan could not finish:\n\n" + found)
 
 
+def notify(title, text):
+    """Shows a notification and opens the Security page if the user clicks it."""
+    from gi.repository import Gio, GLib
+    name, path = "org.freedesktop.Notifications", "/org/freedesktop/Notifications"
+    bus, loop = Gio.bus_get_sync(Gio.BusType.SESSION), GLib.MainLoop()
+    text = text.replace("&", "&amp;").replace("<", "&lt;")
+    ours = bus.call_sync(name, path, name, "Notify", GLib.Variant("(susssasa{sv}i)", (f"{OS_NAME} Center", 0, "security-medium",
+        title, text, ["default", "Open", "open", "Open Security"], {"desktop-entry": GLib.Variant("s", f"{OS_ID}-center")}, 0)), None, 0, 30000).unpack()[0]
+
+    def answered(_bus, _sender, _path, _interface, signal, values):
+        if values.unpack()[0] != ours: return
+        if signal == "ActionInvoked": subprocess.Popen([f"/usr/bin/{OS_ID}-center", "--security"], start_new_session=True)
+        loop.quit()
+    bus.signal_subscribe(name, name, None, path, None, 0, answered)
+    GLib.timeout_add_seconds(3600, loop.quit); loop.run()
+
+
+def alerts():
+    problems = [r for r in (check() for check in ALERTS) if r[0] == WARN]
+    titles = [r[1] for r in problems]
+    settings = QSettings(OS_ID, "center"); before = settings.value("alerted", "", str).split("\n")
+    settings.setValue("alerted", "\n".join(titles)); settings.sync()
+    new = [r for r in problems if r[1] not in before]  # say each thing once, until it is fixed and comes back
+    if len(new) == 1: notify(new[0][1], new[0][2])
+    elif new: notify(f"{len(new)} security items need attention", ". ".join(r[1] for r in new) + ".")
+
+
 def main():
+    if "--alerts" in sys.argv: return alerts()
+    if "--usb-blocked" in sys.argv:
+        names = read(USB_BLOCKED).split("\n")[0:3]
+        return notify("A USB device was blocked while you were away", f"{', '.join(n for n in names if n)}. If it is yours, unplug it and connect it again. If not, remove it.")
     app = QApplication(sys.argv[:1])
     app.setApplicationName(f"{OS_ID}-center"); app.setDesktopFileName(f"{OS_ID}-center"); app.setWindowIcon(QIcon(f"/usr/share/{OS_ID}/logo.svg"))
     if "--autostart" in sys.argv and not QSettings(OS_ID, "center").value("autostart", True, bool):
@@ -292,6 +343,9 @@ def main():
     window = Center()
     if "--security" in sys.argv: window.tabs.setCurrentIndex(1)
     window.show()
+    if "--scan" in sys.argv:
+        window.tabs.setCurrentIndex(1)
+        window.start_scan([os.path.abspath(p) for p in sys.argv[sys.argv.index("--scan") + 1:]])
     return app.exec()
 
 
