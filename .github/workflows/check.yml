@@ -15,5 +15,6 @@ jobs:
       - run: sudo apt-get update -q && sudo apt-get install -y -q shellcheck python3-yaml librsvg2-bin imagemagick fonts-inter python3-markdown
       - run: python3 tests/test_guard_log_integrity.py
       - run: python3 services/paksa-log-collector/tests/test_collector.py
+      - run: python3 services/paksa-log-collector/tests/test_endpoint_sender.py
       - run: scripts/check.sh --packages
       - run: scripts/package.sh
