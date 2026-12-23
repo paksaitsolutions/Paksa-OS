@@ -2081,7 +2081,8 @@ def handle_local_command(text):
     """Only explicit, allowlisted desktop actions; never execute user-provided shell text."""
     command = re.sub(r'\s+', ' ', text.strip().lower())
     if command in ('review security alerts', 'show paksa guard alerts', 'show security alerts', 'check paksa guard'):
-        return True, _format_paksa_guard_alerts()\n    if command in ('help', 'what can you do', 'what can paksa ai do', 'show local commands'):
+        return True, _format_paksa_guard_alerts()
+    if command in ('help', 'what can you do', 'what can paksa ai do', 'show local commands'):
         return True, (
             'Free Paksa OS assistant — available without an API key:\n'
             '• Open apps: browser, files, terminal, text editor, calculator, settings, system monitor, software center, screenshot, photos, video player, music player, office, writer, spreadsheet.\n'
