@@ -2750,9 +2750,8 @@ class MainWindow(QMainWindow):
                 self.status.setText('Application-window capture discarded')
                 return
 
-            encoded_buffer = QBuffer()
             encoded_data = QByteArray()
-            encoded_buffer.setBuffer(encoded_data)
+            encoded_buffer = QBuffer(encoded_data)
             if not encoded_buffer.open(QIODevice.OpenModeFlag.WriteOnly):
                 raise RuntimeError('Could not prepare the screenshot attachment.')
             saved = pixmap.save(encoded_buffer, 'PNG')
