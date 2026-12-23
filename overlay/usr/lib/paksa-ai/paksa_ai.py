@@ -2657,7 +2657,7 @@ class MainWindow(QMainWindow):
         prompt = self.prompt.toPlainText().strip()
         if not prompt or (self.worker and self.worker.isRunning()):
             return
-        local_handled, local_answer = handle_local_command(prompt)
+        local_handled, local_answer = (False, '') if planning else handle_local_command(prompt)
         if local_handled:
             self.messages.append({'role': 'user', 'content': prompt})
             self.messages.append({'role': 'assistant', 'content': local_answer})
