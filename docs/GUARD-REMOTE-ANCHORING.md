@@ -2,7 +2,7 @@
 
 ## Status
 
-**Protocol specification with a collector preview implementation; endpoint integration is not yet implemented.** The current Paksa Guard log checker verifies the local event schema and internal SHA-256 links. The existing company log sender forwards selected system-journal messages using syslog over TLS (RFC 5425), with optional mutual TLS. It does not receive authenticated acknowledgements, persist Guard chain checkpoints, or prove that the remote collector retained a complete sequence. Do not describe the current configuration as remote anchoring.
+**Protocol specification, standalone collector preview, and optional endpoint sender preview implemented; local receipt status integration and end-to-end deployment validation remain outstanding.** The current Paksa Guard log checker verifies the local event schema and internal SHA-256 links. The existing company log sender forwards selected system-journal messages using syslog over TLS (RFC 5425), with optional mutual TLS. It does not receive authenticated acknowledgements, persist Guard chain checkpoints, or prove that the remote collector retained a complete sequence. Do not describe the current configuration as remote anchoring.
 
 This specification defines the next protocol boundary. It is deliberately separate from ordinary company syslog forwarding so existing deployments and collectors continue to work unchanged.
 
