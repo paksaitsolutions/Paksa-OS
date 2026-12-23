@@ -23,7 +23,8 @@ import urllib.error
 import urllib.request
 
 import keyring
-from PyQt6.QtCore import QDesktopServices, QSettings, QThread, QTimer, Qt, QUrl, pyqtSignal
+from PyQt6.QtCore import QSettings, QThread, QTimer, Qt, QUrl, pyqtSignal
+from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import (
     QApplication, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout,
     QFileDialog, QLabel, QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit,
