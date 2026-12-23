@@ -28,7 +28,7 @@ RECEIPT = f"{STATE}/remote-anchor-receipt.json"
 CONFIG = "/etc/paksa-guard/remote-anchor.json"
 MAX_LOG = 64 * 1024 * 1024
 MAX_BATCH_EVENTS = 100
-MAX_BATCH_BYTES = 16_000_000
+MAX_BATCH_BYTES = 7_000_000
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 
 
@@ -95,7 +95,7 @@ def verify_receipt(receipt, public_key, config, min_event=0):
         signature = base64.b64decode(signature_text, validate=True)
     except (TypeError, ValueError):
         raise AnchorError("receipt signature encoding is invalid")
-    if (fields.get("version") != 1
+    if (type(fields.get("version")) is not int or fields.get("version") != 1
             or fields.get("collector_id") != config["collector_id"]
             or fields.get("device_id") != config["device_id"]
             or type(fields.get("event_id")) is not int
@@ -103,6 +103,7 @@ def verify_receipt(receipt, public_key, config, min_event=0):
             or not isinstance(fields.get("event_digest"), str)
             or not HEX64.fullmatch(fields["event_digest"])
             or type(fields.get("accepted_at")) is not int
+            or fields["accepted_at"] < 0
             or fields["accepted_at"] > int(time.time()) + 300
             or not isinstance(fields.get("receipt_id"), str)
             or not HEX64.fullmatch(fields["receipt_id"])
