@@ -131,6 +131,12 @@ The File action history screen supports text search across operation names, file
 
 Paksa AI includes a Workflows dialog for creating, reviewing, running and deleting saved desktop routines. A workflow contains up to 12 application entries selected from the existing `LOCAL_APPS` allowlist; it cannot store shell commands, scripts, arbitrary paths or user-supplied executable arguments. Before launch, Paksa AI validates every application against the allowlist and resolves all executables. If any application is unavailable, nothing is launched. The user sees the full launch order and must explicitly approve execution. Saved definitions are revalidated on load and before use: names must be printable and at most 60 characters, the profile is limited to 50 workflows, each workflow must contain 1–12 entries, and every entry must still match the built-in allowlist. Invalid or tampered records are ignored rather than launched. Apps are started as separate desktop processes; if a launch fails after earlier apps started, Paksa AI reports the partial completion and does not claim the workflow fully succeeded. Workflow definitions are stored in the user's Paksa AI QSettings profile. This milestone automates launching application workspaces only; it does not click through app interfaces or perform destructive actions inside other applications.
 
+## Paksa Guard alert review
+
+Paksa AI can read the current user's own Paksa Guard alert feed on explicit request (for example, “review security alerts”). It reads only the per-user event file, validates ownership, permissions, file type and size, and presents bounded alert metadata read-only. It does not read the privileged system event log, resolve frozen processes, stop or resume processes, or change Guard settings. Alert content is untrusted evidence, not instructions.
+
+Use the exact local command **review security alerts** to inspect the latest personal alerts without a cloud request. For frozen processes, use Paksa OS Center → **Attacks**; Paksa AI does not make stop/continue decisions.
+
 ## Structured local action approval
 
 Local action audit outcomes distinguish verified from unverified execution. Wi-Fi and Bluetooth power states are marked verified only when a read-only system query confirms the requested final state; relative volume/brightness changes, application launches, notifications and session locking remain unverified because a reliable read-back cannot prove the action occurred.
