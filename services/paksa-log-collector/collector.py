@@ -52,7 +52,7 @@ def validate_event(line, expected_id, previous_line):
     frozen = event.get("frozen")
     if (type(event.get("id")) is not int or event["id"] != expected_id
             or type(event.get("time")) is not int or event["time"] < 0
-            or event.get("level") not in LEVELS
+            or not isinstance(event.get("level"), str) or event["level"] not in LEVELS
             or not isinstance(event.get("title"), str) or len(event["title"]) > 160
             or not isinstance(event.get("text"), str) or len(event["text"]) > 700
             or (event.get("uid") is not None and (type(event["uid"]) is not int or event["uid"] < 0))
@@ -106,7 +106,7 @@ class Collector:
     def accept(self, device, payload):
         if device not in self.devices.values():
             raise Reject("device is not enrolled")
-        if not isinstance(payload, dict) or payload.get("version") != 1:
+        if not isinstance(payload, dict) or type(payload.get("version")) is not int or payload["version"] != 1:
             raise Reject("unsupported request version")
         lines = payload.get("event_lines")
         first, last = payload.get("first_event"), payload.get("last_event")
