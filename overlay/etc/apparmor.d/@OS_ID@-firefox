@@ -1,0 +1,9 @@
+# Lets Firefox use its full sandbox. Ubuntu's own rule for this does not match the path of
+# Firefox in AppArmor 5.0 beta. Like Ubuntu's, this adds a name and allows user namespaces.
+abi <abi/5.0>,
+include <tunables/global>
+
+profile @OS_ID@-firefox /usr/lib/firefox/firefox{,-bin} flags=(unconfined) {
+  userns,
+  @{exec_path} mr,
+}

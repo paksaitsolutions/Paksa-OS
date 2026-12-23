@@ -83,7 +83,7 @@ Get more from the Discover app store, which connects to [Flathub](https://flathu
 | Isolated apps (Wayland) | Apps can't read what you type in other apps or see your screen without asking. Older apps that need X11 have less protection |
 | Secure Boot support | Stops untrusted software from loading as the computer starts |
 | App protection (AppArmor) | Limits what key apps and services can reach if they are attacked |
-| Safer browsing | Firefox blocks trackers, prefers encrypted sites and installs the uBlock Origin ad blocker |
+| Safer browsing | Firefox runs each web page in full isolation, blocks trackers, prefers encrypted sites and installs the uBlock Origin ad blocker |
 | Login lockout | Pauses sign-in for 5 minutes after 8 wrong passwords |
 | Hardened kernel settings | Turns off or restricts features that attacks often use, and blocks over 40 old drivers |
 | Fewer root rights | Removes full system rights from programs that don't need them |
