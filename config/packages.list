@@ -154,6 +154,7 @@ fonts-hosny-amiri
 
 # --- Apps ---
 python3-pyqt6
+dbus-bin
 python3-keyring
 python3-pypdf
 python3-openpyxl
