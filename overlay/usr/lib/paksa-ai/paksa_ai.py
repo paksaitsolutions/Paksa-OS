@@ -26,7 +26,7 @@ import zipfile
 import xml.etree.ElementTree as ET
 
 import keyring
-from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, QProcess, QSettings, QThread, QTimer, Qt, QUrl, pyqtSignal, pyqtSlot, SLOT
+from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, QProcess, QSettings, QThread, QTimer, Qt, QUrl, pyqtSignal, pyqtSlot
 from PyQt6.QtDBus import QDBusConnection, QDBusInterface
 from PyQt6.QtGui import QDesktopServices, QImageReader, QPixmap
 from PyQt6.QtWidgets import (
@@ -2584,7 +2584,7 @@ class MainWindow(QMainWindow):
             'org.freedesktop.portal.Request',
             'Response',
             self,
-            SLOT('_on_window_capture_response(uint,QVariantMap)'),
+            self._on_window_capture_response,
         ):
             QMessageBox.warning(self, 'Window capture unavailable', 'Could not subscribe to the desktop permission response.')
             return
@@ -2645,13 +2645,13 @@ class MainWindow(QMainWindow):
             bus.disconnect(
                 'org.freedesktop.portal.Desktop', old_path,
                 'org.freedesktop.portal.Request', 'Response',
-                self, SLOT('_on_window_capture_response(uint,QVariantMap)'),
+                self._on_window_capture_response,
             )
             self.window_capture_request_path = returned_path
             if not bus.connect(
                 'org.freedesktop.portal.Desktop', returned_path,
                 'org.freedesktop.portal.Request', 'Response',
-                self, SLOT('_on_window_capture_response(uint,QVariantMap)'),
+                self._on_window_capture_response,
             ):
                 self._finish_window_capture_request(close_request=True)
                 QMessageBox.warning(self, 'Window capture failed', 'Could not subscribe to the portal response.')
@@ -2681,7 +2681,7 @@ class MainWindow(QMainWindow):
             bus.disconnect(
                 'org.freedesktop.portal.Desktop', path,
                 'org.freedesktop.portal.Request', 'Response',
-                self, SLOT('_on_window_capture_response(uint,QVariantMap)'),
+                self._on_window_capture_response,
             )
             if close_request:
                 request = QDBusInterface(
