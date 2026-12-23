@@ -2008,10 +2008,71 @@ def _system_status():
     ])
 
 
+
+def _load_paksa_guard_alerts(limit=20):
+    """Read only this user's Paksa Guard event feed; never access the root event log."""
+    path = f'/var/lib/paksa-guard/users/{os.getuid()}.json'
+    try:
+        info = os.lstat(path)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+            return None, 'The personal Guard alert file is not a safe, user-owned file.'
+        if info.st_size > 65536:
+            return None, 'The personal Guard alert file is larger than the permitted read limit.'
+        with open(path, 'r', encoding='utf-8') as source:
+            payload = json.load(source)
+    except FileNotFoundError:
+        return [], ''
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None, 'Paksa Guard alerts could not be read safely.'
+    if not isinstance(payload, list):
+        return None, 'The Paksa Guard alert file has an unexpected format.'
+    events = []
+    for item in payload[-max(1, min(int(limit), 50)):]:
+        if not isinstance(item, dict):
+            continue
+        event_id, timestamp = item.get('id'), item.get('time')
+        level, title, detail = item.get('level'), item.get('title'), item.get('text')
+        if (not isinstance(event_id, int) or event_id < 1
+                or not isinstance(timestamp, int) or timestamp < 0
+                or level not in ('critical', 'warning', 'notice')
+                or not isinstance(title, str) or not isinstance(detail, str)):
+            continue
+        frozen = item.get('frozen', [])
+        if not isinstance(frozen, list):
+            frozen = []
+        decided = item.get('decided')
+        if decided not in (None, 'stop', 'continue'):
+            decided = None
+        clean_title = ''.join(ch if ch.isprintable() else ' ' for ch in title)[:160]
+        clean_detail = ''.join(ch if ch.isprintable() else ' ' for ch in detail)[:700]
+        events.append({'id': event_id, 'time': timestamp, 'level': level,
+                       'title': clean_title, 'text': clean_detail,
+                       'frozen_count': min(len(frozen), 100), 'decided': decided})
+    return events, ''
+
+
+def _format_paksa_guard_alerts():
+    events, error = _load_paksa_guard_alerts()
+    if error:
+        return error
+    if not events:
+        return 'Paksa Guard has no personal alerts available to review.'
+    lines = ['Paksa Guard alerts (read-only; newest first):']
+    for event in reversed(events):
+        when = time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(event['time']))
+        status = ('; frozen processes: ' + str(event['frozen_count'])) if event['frozen_count'] else ''
+        if event['decided']:
+            status += '; user decision: ' + event['decided']
+        lines.append(f"#{event['id']} | {event['level'].upper()} | {when} | {event['title']}{status}")
+        lines.append(event['text'])
+    lines.append('These are Guard observations, not proof of compromise. Review frozen-process decisions in Paksa OS Center → Attacks.')
+    return '\\n'.join(lines)
+
+
 def handle_local_command(text):
     """Only explicit, allowlisted desktop actions; never execute user-provided shell text."""
     command = re.sub(r'\s+', ' ', text.strip().lower())
-    if command in ('help', 'what can you do', 'what can paksa ai do', 'show local commands'):
+    if command in ('review security alerts', 'show paksa guard alerts', 'show security alerts', 'check paksa guard'):\n        return True, _format_paksa_guard_alerts()\n    if command in ('help', 'what can you do', 'what can paksa ai do', 'show local commands'):
         return True, (
             'Free Paksa OS assistant — available without an API key:\n'
             '• Open apps: browser, files, terminal, text editor, calculator, settings, system monitor, software center, screenshot, photos, video player, music player, office, writer, spreadsheet.\n'
