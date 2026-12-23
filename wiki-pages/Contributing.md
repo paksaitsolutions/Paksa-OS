@@ -1,35 +1,45 @@
 # Contributing
 
-Contributions, issue reports and improvement proposals are welcome.
+Paksa OS welcomes reproducible bug reports, documentation improvements, design proposals and code contributions.
 
 ## Report a bug
 
-Use the repository issue tracker and include what you did, expected result, actual result, whether you used a VM or physical machine, computer/model and relevant hardware, live or installed status, Paksa OS version from **System Settings → About this System**, and relevant logs with secrets and personal data removed.
+Include:
+- What you did, what you expected and what happened.
+- Paksa OS version and the source commit/ISO build when known.
+- Whether you used a VM or physical machine.
+- Hardware model, firmware mode and relevant devices.
+- Whether the issue occurred in live mode or after installation.
+- Relevant logs with credentials and personal information removed.
 
 ## Propose a change
 
-The repository's `CONTRIBUTING.md` recommends:
-
-1. Fork the repository and create a topic branch.
-2. Make one focused change per pull request.
+1. Fork the repository and create a focused topic branch.
+2. Make one coherent change per pull request.
 3. Run `scripts/check.sh`.
-4. Build with `sudo FAST=1 ./build.sh` where practical.
-5. Boot and test the ISO with `./run-vm.sh`.
-6. Explain the change and tests in the pull request.
-7. Include screenshots for visual changes.
+4. Run `scripts/check.sh --packages` when package manifest or base configuration changes.
+5. Build with `sudo FAST=1 ./build.sh` where practical.
+6. Boot and test with `./run-vm.sh`.
+7. Describe what changed and exactly what you tested.
+8. Include screenshots for desktop or installer changes.
 
-Use placeholders such as `@OS_NAME@` and `@OS_ID@` in overlay files rather than embedding the Paksa identity into generic files.
+## Security-sensitive changes
 
-## Quality guidelines
+Changes to Paksa Guard, policy enforcement, privilege helpers, file operations, update signing, OAuth and credential storage require extra care.
 
-- Keep changes reproducible.
-- Prefer Ubuntu packages and trusted upstream sources.
-- Do not embed API keys, OAuth tokens, private signing keys or user data.
-- Keep local AI actions explicitly allowlisted and require confirmation for consequential operations.
-- Do not overstate security guarantees.
-- Keep user documentation aligned with implemented behavior.
-- Test changes in a disposable VM before recommending physical installation.
+- Preserve explicit user approval for consequential Paksa AI actions.
+- Do not add arbitrary shell execution or unbounded path access.
+- Keep Guard detection and response behavior documented, including false-positive and false-negative limitations.
+- Do not weaken TLS certificate verification or package-signature checks.
+- Never commit API keys, OAuth tokens, private signing keys or user data.
+- Test security-sensitive behavior in a disposable VM and include negative tests.
 
-## Security reports
+## Documentation
 
-Do not disclose vulnerabilities in public issues. Use the repository's **Security → Report a vulnerability** feature.
+Update the relevant `wiki-pages/*.md` page and README when behavior or user-facing claims change. The project website is built from `wiki-pages/` by `scripts/build-site.py`. Run `scripts/check.sh` to validate internal links when the Markdown dependency is available.
+
+Use `@OS_NAME@` and `@OS_ID@` placeholders in overlay files so downstream builds can customize the distribution.
+
+## License
+
+By contributing, you agree that your contribution is distributed under the repository's GPL-3.0 license, subject to applicable third-party rights.
