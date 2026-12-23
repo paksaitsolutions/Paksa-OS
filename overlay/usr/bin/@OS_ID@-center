@@ -45,8 +45,14 @@ def check_firewall():
 
 def guard_events():
     """What Guard noticed for this person, newest first."""
-    try: return json.loads(read(EVENTS))[::-1]
-    except ValueError: return []
+    try:
+        events = json.loads(read(EVENTS))
+        if not isinstance(events, list): return []
+        return [e for e in reversed(events) if isinstance(e, dict) and all(k in e for k in ("id", "time", "level", "title", "text", "frozen", "decided"))
+                and type(e["id"]) is int and type(e["time"]) is int and e["time"] >= 0
+                and isinstance(e["title"], str) and isinstance(e["text"], str) and isinstance(e["frozen"], list)
+                and e["level"] in ("critical", "warning", "notice") and e["decided"] in (None, "stop", "continue")]
+    except (OSError, ValueError): return []
 
 
 def check_guard():
@@ -62,6 +68,8 @@ def check_company():
     try: managed = json.loads(read(POLICY))
     except ValueError: managed = {}
     who = managed.get("company") or "a company or administrator"
+    if managed.get("application_error"):
+        return WARN, "Company settings could not be applied", managed["application_error"], None, None
     if managed.get("mistake"):
         return WARN, "The company settings have a mistake", f"{managed['mistake']}. Your administrator needs to correct it. The settings from before still apply.", None, None
     text = "; ".join(managed.get("words", []))
@@ -149,7 +157,7 @@ def check_usb():
 def check_camera():
     loaded = os.path.isdir("/sys/module/uvcvideo")
     if os.path.exists(CAMERA_OFF):
-        return GOOD, "Camera is off", "It turns off after you restart, because an app is using it." if loaded else "No app can use the camera.", "Turn on", ["pkexec", HELPER, "camera-on"]
+        return (WARN if loaded else GOOD), ("Camera restriction pending" if loaded else "Supported USB camera driver blocked"), ("The driver is still loaded. Close applications using it or restart." if loaded else "The uvcvideo driver is blocked. Other camera hardware may use different drivers."), "Turn on", ["pkexec", HELPER, "camera-on"]
     if not loaded:
         return INFO, "No USB camera found", "Most built-in cameras also count as USB cameras.", None, None
     return INFO, "Camera is on", "Turn it off when you don’t need it, so no app can use it.", "Turn off", ["pkexec", HELPER, "camera-off"]

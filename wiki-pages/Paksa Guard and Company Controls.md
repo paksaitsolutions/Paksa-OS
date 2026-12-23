@@ -35,13 +35,21 @@ A process can exit before it is frozen. Some process families cannot be identifi
 
 ## Local event records
 
-Guard writes events to `/var/lib/@OS_ID@-guard/events.jsonl` with restricted permissions. Each line contains a checksum of the preceding line. The checker can report a changed or missing line:
+Guard writes events to `/var/lib/@OS_ID@-guard/events.jsonl` with restricted permissions. Each line contains a checksum of the preceding line. The checker verifies the retained chain and its durable local head checkpoint, including loss of the tail after checkpointing:
 
 ```bash
 sudo /usr/libexec/paksa-guard --check-log
 ```
 
-The service also emits events to the system journal. The chain is tamper-evident against ordinary later edits, but it is not a digital signature or remote immutable archive. An attacker with sufficient privilege may be able to alter local evidence. Central forwarding is recommended for managed environments.
+The service also emits events to the system journal. The active file rotates at approximately 4 MiB; up to three sealed archives are retained under normal conditions. Retention is deferred when older evidence is needed for an unresolved containment decision in the current boot. The pruning boundary and the last durable head are recorded separately in root-owned checkpoint files. A legacy log has no historical head until the first upgraded monitoring start or append.
+
+Keep the printed `event-id:SHA-256` checkpoint in an independently secured system. Before the checkpoint is pruned, pass it back to verify the retained chain against that independently stored value:
+
+```bash
+sudo /usr/libexec/paksa-guard --check-log --expect EVENT_ID:HASH
+```
+
+The local chain and checkpoints are tamper-evident against ordinary edits but cannot protect against a privileged attacker rewriting all local evidence. A crash between writing an event and updating its head can leave an uncheckpointed suffix. Central forwarding and externally retained checkpoints are recommended. A freeze decision can only signal a matching process from the same recorded boot; older pre-upgrade records without boot identity require administrative review.
 
 Run a package integrity check:
 
@@ -91,7 +99,7 @@ sudo /usr/libexec/paksa-policy --check /etc/paksa/policy.conf
 sudo systemctl restart paksa-policy.service
 ```
 
-If the policy contains an error, it is rejected and the previously applied settings remain. The policy validator also refuses USB storage blocking if the OS is running from USB storage or a memory card.
+If validation fails, the previously applied settings remain. If an application step fails, the service reports failure and attempts to restore the previous configuration. An incomplete rollback is reported explicitly; administrators must confirm effective settings. Log-sender service activity does not prove that a remote collector received the events. The policy validator also refuses USB storage blocking if the OS is running from USB storage or a memory card.
 
 ## Company logins (Active Directory)
 

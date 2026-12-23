@@ -14,6 +14,8 @@ VERSION="$OS_VERSION+$stamp"
 T=$(mktemp -d); trap 'rm -rf "${T:?}"' EXIT; D="$T/desktop"; I="$T/installer"
 
 cp -a "$ROOT/overlay" "$D"; mkdir -p "$I/DEBIAN" "$D/DEBIAN"
+find "$D" -type d -name __pycache__ -prune -exec rm -rf {} +
+find "$D" -type f -name "*.py[co]" -delete
 install -m755 "$ROOT/packaging/theme.sh" "$D/usr/libexec/@OS_ID@-theme"
 for f in preinst postinst prerm postrm; do install -m755 "$ROOT/packaging/desktop.$f" "$D/DEBIAN/$f"; done
 install -m644 "$ROOT/packaging/desktop.triggers" "$D/DEBIAN/triggers"

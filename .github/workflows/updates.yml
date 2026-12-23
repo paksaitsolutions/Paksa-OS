@@ -23,6 +23,7 @@ jobs:
       - run: sudo apt-get update -q && sudo apt-get install -y -q shellcheck python3-yaml librsvg2-bin imagemagick fonts-inter python3-markdown
       - run: scripts/check.sh --packages
       - run: scripts/package.sh packages
+      - run: scripts/check-packages.sh packages
       - uses: actions/upload-artifact@v7
         with:
           name: packages

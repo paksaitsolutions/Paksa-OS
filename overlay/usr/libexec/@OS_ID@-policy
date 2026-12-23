@@ -6,7 +6,7 @@
   --blocked PATH  used by udev: tell the user that this device was blocked
   --sd PATH       used by udev: disconnect a memory card
 If the file has a mistake, nothing changes and the settings applied before stay."""
-import configparser, fcntl, json, os, re, stat, subprocess, sys
+import configparser, contextlib, fcntl, json, os, re, stat, subprocess, sys, tempfile
 
 FILE = "/etc/@OS_ID@/policy.conf"
 STATE = "/var/lib/@OS_ID@/policy"      # flag files that udev and the desktop read
@@ -71,15 +71,28 @@ def load(path, trusted=True):
 def sites(p): return [n.strip() for n in p["BlockedSites"].split(",") if n.strip()]
 
 
-def run(*cmd):
-    return subprocess.run(cmd, capture_output=True, text=True, env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}).stdout
+def run(*cmd, text=None, check=True):
+    try:
+        result = subprocess.run(cmd, input=text, capture_output=True, text=True, timeout=120,
+                                env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"})
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise Mistake(f"{cmd[0]} failed: {e}") from e
+    if check and result.returncode:
+        detail = (result.stderr or result.stdout).strip().splitlines()
+        raise Mistake(f"{cmd[0]} failed (exit {result.returncode}): {detail[-1][:200] if detail else 'no diagnostic'}")
+    return result.stdout
 
 
 def write(path, text, mode=0o644):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path + ".new", "w") as f:
-        os.fchmod(f.fileno(), mode); f.write(text); f.flush(); os.fsync(f.fileno())
-    os.rename(path + ".new", path)
+    directory = os.path.dirname(path)
+    os.makedirs(directory, exist_ok=True)
+    fd, new = tempfile.mkstemp(dir=directory)
+    try:
+        with os.fdopen(fd, "w") as f:
+            os.fchmod(f.fileno(), mode); f.write(text); f.flush(); os.fsync(f.fileno())
+        os.replace(new, path)
+    finally:
+        if os.path.exists(new): os.unlink(new)
 
 
 def flag(name, on):
@@ -95,26 +108,45 @@ def hosts(names):
     if new != old: write("/etc/hosts", new)
 
 
-def apply(p, before):
+def log_config(p):
+    server, _, port = p["SendLogsTo"].partition(":")
+    if not server: return {}
+    new = {"config": json.dumps({"server": server, "port": int(port or 6514), "what": p["SendLogs"]})}
+    for name, key in (("ca", "LogServerCA"), ("cert", "LogClientCertificate"), ("key", "LogClientKey")):
+        if p[key]:
+            with open(p[key]) as f: new[name] = f.read()
+            if not new[name].strip(): raise Mistake(f"{key} is empty")
+    # Validate certificate/key pair and CA before changing the running configuration.
+    import ssl
+    try:
+        context = ssl.create_default_context(cadata=new.get("ca"))
+        if "cert" in new: context.load_cert_chain(p["LogClientCertificate"], p["LogClientKey"])
+    except (OSError, ssl.SSLError) as e: raise Mistake(f"Log TLS credentials could not be validated: {e}") from e
+    return new
+
+
+def apply(p, before, new=None):
+    if new is None: new = log_config(p)
     usb, was = p["UsbStorage"], before.get("settings", {})
     flag("usb-block", usb == "block"); flag("usb-read-only", usb == "read-only")
     if p["UsbLock"] == "on": run("systemctl", "enable", "--now", "@OS_ID@-usb-lock.service")
     elif was.get("UsbLock") == "on": run("systemctl", "disable", "--now", "@OS_ID@-usb-lock.service")
     if p["Camera"] == "off":
-        write(CAMERA, "install uvcvideo /bin/false\n"); run("modprobe", "-r", "uvcvideo")
+        write(CAMERA, "install uvcvideo /bin/false\n")
+        if os.path.isdir("/sys/module/uvcvideo"): run("modprobe", "-r", "uvcvideo")
+        if os.path.isdir("/sys/module/uvcvideo"): raise Mistake("Camera driver remains loaded; close applications using it and retry.")
     elif was.get("Camera") == "off" and os.path.exists(CAMERA): os.unlink(CAMERA)
     names = sites(p) + (AI_SITES if p["CloudAI"] == "block" else [])
     hosts(sorted({x for n in names for x in (n, n if n.startswith("www.") else f"www.{n}")}))
     lock = f"{STATE}/xdg/kscreenlockerrc"  # [$i]: the desktop does not let anyone change it
     if p["ScreenLockMinutes"]: write(lock, f"[Daemon]\nAutolock[$i]=true\nTimeout[$i]={p['ScreenLockMinutes']}\nLockOnResume[$i]=true\nLockGrace[$i]=0\n")
     elif os.path.exists(lock): os.unlink(lock)
-    server, _, port = p["SendLogsTo"].partition(":")
-    new = {"config": json.dumps({"server": server, "port": int(port or 6514), "what": p["SendLogs"]})} if server else {}
-    if server: new |= {name: read(p[key]) for name, key in (("ca", "LogServerCA"), ("cert", "LogClientCertificate"), ("key", "LogClientKey")) if p[key]}
     old = {n: read(f"{STATE}/log/{n}") for n in ("config", "ca", "cert", "key") if os.path.exists(f"{STATE}/log/{n}")}
     for name in old.keys() - new.keys(): os.unlink(f"{STATE}/log/{name}")
     for name, text in new.items(): write(f"{STATE}/log/{name}", text, 0o600)
     if new != old: run("systemctl", "restart" if new else "stop", "@OS_ID@-log-sender.service")
+    if p["UsbLock"] == "on": run("systemctl", "is-active", "@OS_ID@-usb-lock.service")
+    if new: run("systemctl", "is-active", "@OS_ID@-log-sender.service")
 
 
 def read(path):
@@ -139,25 +171,99 @@ def words(p):
     return out
 
 
-def logins():
-    """Rules for company logins. It changes nothing when they are the same, and does nothing on computers without company logins."""
-    if os.path.exists("/var/lib/@OS_ID@/company-login.json"): run("/usr/libexec/@OS_ID@-company-login", "--apply")
+def logins(settings):
+    """Apply independent login rules without prematurely publishing successful status."""
+    if os.path.exists("/var/lib/@OS_ID@/company-login.json"):
+        run("/usr/libexec/@OS_ID@-company-login", "--apply-settings", text=json.dumps(settings))
+
+
+def snapshot_files():
+    paths = [f"{STATE}/usb-block", f"{STATE}/usb-read-only", CAMERA, "/etc/hosts",
+             f"{STATE}/xdg/kscreenlockerrc", *(f"{STATE}/log/{n}" for n in ("config", "ca", "cert", "key"))]
+    result = {}
+    for path in paths:
+        try:
+            with open(path) as f: result[path] = (f.read(), stat.S_IMODE(os.fstat(f.fileno()).st_mode))
+        except FileNotFoundError: result[path] = None
+    return result
+
+
+def restore_files(snapshot):
+    errors = []
+    for path, old in snapshot.items():
+        try:
+            if old is None:
+                if os.path.exists(path): os.unlink(path)
+            else: write(path, *old)
+        except OSError as e: errors.append(f"{path}: {e}")
+    return errors
+
+
+def unit_state(unit):
+    return (run("systemctl", "is-enabled", unit, check=False).strip(),
+            run("systemctl", "is-active", unit, check=False).strip())
+
+
+def restore_units(states):
+    errors = []
+    for unit, (enabled, active) in states.items():
+        try:
+            if enabled in ("enabled", "disabled"):
+                run("systemctl", "enable" if enabled == "enabled" else "disable", unit)
+            if active in ("active", "inactive", "failed"):
+                run("systemctl", "restart" if active == "active" else "stop", unit)
+        except Mistake as e: errors.append(str(e))
+    return errors
+
+
+def apply_transaction(p, before):
+    """Preflight, apply checked operations, and restore prior files/services on failure."""
+    new = log_config(p)
+    snapshot = snapshot_files()
+    units = {u: unit_state(u) for u in ("@OS_ID@-usb-lock.service", "@OS_ID@-log-sender.service")}
+    camera_loaded = os.path.isdir("/sys/module/uvcvideo")
+    login_attempted = False
+    try:
+        apply(p, before, new)
+        login_attempted = True; logins(p)
+    except (Mistake, OSError) as e:
+        errors = restore_files(snapshot) + restore_units(units)
+        if camera_loaded and not os.path.isdir("/sys/module/uvcvideo"):
+            try: run("modprobe", "uvcvideo")
+            except Mistake as err: errors.append(str(err))
+        if login_attempted:
+            try: logins(before.get("settings", {}))
+            except Mistake as err: errors.append(str(err))
+        message = f"Could not apply company settings: {e}."
+        if errors: message += " Rollback incomplete: " + "; ".join(errors)
+        else: message += " Previous configuration restored; verify the effective settings."
+        raise Mistake(message) from e
 
 
 def main():
-    lock = open("/run/@OS_ID@-policy.lock", "w"); fcntl.flock(lock, fcntl.LOCK_EX)  # saving the file starts this too
+    with open("/run/@OS_ID@-policy.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        return apply_policy()
+
+
+def apply_policy():
     try: before = json.loads(read(STATUS))
     except ValueError: before = {}
+    if not isinstance(before, dict): before = {}
     try: p = load(FILE)
-    except Mistake as e:
+    except (Mistake, OSError) as e:
         print(f"<3>Company settings were not applied: {e}. The settings from before stay.", flush=True)
         write(STATUS, json.dumps({**before, "mistake": str(e)})); return 1
+    if p is None and not before: return 0
+    target = p if p is not None else {k: usual for k, (_, usual) in RULES.items()}
+    try: apply_transaction(target, before)
+    except (Mistake, OSError) as e:
+        print(f"<3>{e}", flush=True)
+        write(STATUS, json.dumps({**before, "application_error": str(e)})); return 1
     if p is None:
-        if not before: return 0
-        usual = {k: usual for k, (_, usual) in RULES.items()}; apply(usual, before)
-        os.unlink(STATUS); logins(); print("<5>Company settings were removed.", flush=True); return 0
-    apply(p, before)
-    write(STATUS, json.dumps({"company": p["Company"], "words": words(p), "settings": p})); logins()
+        if os.path.exists(STATUS): os.unlink(STATUS)
+        print("<5>Company settings were removed.", flush=True); return 0
+    write(STATUS, json.dumps({"company": p["Company"], "words": words(p), "settings": p}))
     print("<5>Company settings applied: " + ("; ".join(words(p)) or "nothing to change"), flush=True)
     return 0
 

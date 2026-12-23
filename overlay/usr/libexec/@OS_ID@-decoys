@@ -1,9 +1,9 @@
 #!/bin/sh
-# Places small hidden files that only ransomware would change. @OS_NAME@ Guard watches them.
+# Places small hidden files used as signals for possible ransomware. @OS_NAME@ Guard watches them.
 set -eu
 for d in "$HOME" "$(xdg-user-dir DOCUMENTS)" "$(xdg-user-dir DESKTOP)" "$(xdg-user-dir PICTURES)" "$(xdg-user-dir DOWNLOAD)"; do
   [ -d "$d" ] || continue
   for f in .000-accounts.xlsx .zzz-payroll.docx; do
-    [ -e "$d/$f" ] || printf '%s\n' "This is a decoy file from @OS_NAME@ Guard. If a program changes it, the program is frozen, because only ransomware would do that. You can ignore this file." > "$d/$f"
+    [ -e "$d/$f" ] || printf '%s\n' "This is a decoy file from @OS_NAME@ Guard. If a program changes it, Guard may temporarily freeze it for review; legitimate changes can cause alerts. You can ignore this file." > "$d/$f"
   done
 done

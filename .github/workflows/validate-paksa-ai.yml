@@ -17,4 +17,4 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Compile Paksa AI Python source
-        run: python3 -m py_compile overlay/usr/lib/paksa-ai/paksa_ai.py
+        run: python3 -m py_compile overlay/usr/lib/paksa-ai/*.py
