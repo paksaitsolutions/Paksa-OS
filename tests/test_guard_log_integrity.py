@@ -8,6 +8,7 @@ import io
 import json
 import pathlib
 import runpy
+import stat
 import tempfile
 import unittest
 
@@ -60,6 +61,7 @@ class GuardLogIntegrityTests(unittest.TestCase):
         self.assertEqual(result["result"], "consistent_unanchored")
         self.assertEqual(result["events"], 2)
         self.assertEqual(len(result["last_checksum"]), 64)
+        self.assertEqual(stat.S_IMODE((self.state / "log-integrity.json").stat().st_mode), 0o644)
 
     def test_middle_event_edit_is_detected(self):
         first = self.append_event(1, hashlib.sha256(b"").hexdigest())
@@ -84,6 +86,11 @@ class GuardLogIntegrityTests(unittest.TestCase):
     def test_empty_log_is_not_reported_as_verified(self):
         self.assertEqual(self.check(), 0)
         self.assertEqual(self.status()["result"], "empty_log")
+
+    def test_log_read_error_is_not_misreported_as_tampering(self):
+        MODULE["LOG"] = str(self.state)
+        self.assertEqual(self.check(), 2)
+        self.assertEqual(self.status()["result"], "error")
 
     def test_last_event_edit_is_explicitly_unanchored(self):
         self.append_event(1, hashlib.sha256(b"").hexdigest())
