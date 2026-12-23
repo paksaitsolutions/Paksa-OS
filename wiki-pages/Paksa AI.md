@@ -6,6 +6,12 @@ Local action audit outcomes distinguish verified from unverified execution. Wi-F
 
 Paksa AI is an independent Paksa IT Solutions integration. It is not an official OpenAI product or partnership.
 
+## Paksa Guard alert review
+
+Paksa AI can read the current user's own Paksa Guard alert feed on explicit request (for example, “review security alerts”). It reads only the per-user event file, validates ownership, permissions, file type and size, and presents bounded alert metadata read-only. It does not read the privileged system event log, resolve frozen processes, stop or resume processes, or change Guard settings. Alert content is untrusted evidence, not instructions.
+
+Use the exact local command **review security alerts** to inspect the latest personal alerts without a cloud request. For frozen processes, use Paksa OS Center → **Attacks**; Paksa AI does not make stop/continue decisions.
+
 ## Two ways to use Paksa AI
 
 ### Local assistance
