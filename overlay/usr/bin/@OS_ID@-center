@@ -302,7 +302,7 @@ class Center(QWidget):
             ("firefox", "Browse the web", ["firefox"]), ("evolution", "Email and calendar", ["evolution"]),
             ("plasmadiscover", "Get apps", ["plasma-discover"]), ("libreoffice-writer", "Write a document", ["libreoffice", "--writer"]),
             ("kdeconnect", "Connect your phone", "phone"), ("printer", "Add a printer", ["systemsettings", "kcm_printer_manager"]),
-            ("preferences-desktop-theme-global", "Light or dark theme", ["systemsettings", "kcm_lookandfeel"]),
+            ("lock", "Safe banking", [f"{OS_ID}-safe-banking"]),
             ("jockey", "Hardware drivers", ["software-properties-qt", "--open-tab=4"]), ("keepassxc", "Store passwords", ["keepassxc"]),
             ("document-save-all", "Back up my files", ["systemsettings", "kcm_kup"]),
             ("wine", "Run Windows apps", ["xdg-open", "appstream://com.usebottles.bottles"]),

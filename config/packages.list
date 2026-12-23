@@ -83,6 +83,7 @@ system-config-printer
 ufw
 nftables
 dnsmasq-base
+publicsuffix
 plasma-firewall
 plasma-thunderbolt
 kde-config-flatpak

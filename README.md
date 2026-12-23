@@ -35,6 +35,7 @@ Most desktop distributions focus on the desktop environment, package selection a
 | **Paksa Guard visibility** | On explicit request, Paksa AI can display the current user's personal Guard alerts read-only. It cannot decide frozen-process actions or change Guard settings. |
 | **Explicit AI security analysis** | Cloud analysis of personal Guard alerts is sent only after the user explicitly requests it; without a cloud connection, no alert data is transmitted. Analysis cannot perform containment. |
 | **Cross-application help without surveillance** | Users can review copied text, attach supported documents, or explicitly select and approve a screenshot/window context. Paksa AI does not continuously watch or control other applications. |
+| **Safe banking** | Opens a bank in a locked browser window of its own, and refuses while a remote-control program or screen sharing is active, as in phone scams. |
 | **Family** | Parents can give a child an account with screen time, a filter for adult websites, and no new apps without a parent. |
 | **Company logins** | A computer can join Active Directory, so staff log in with their company account, also without a connection for a set number of days. |
 | **Company console** | IT staff see the state of all their computers in one window, choose settings for each group, and can cut a computer off from the network when it is attacked. Every order is signed with a key that the network-facing service never holds. |
@@ -146,6 +147,18 @@ Paksa AI supports:
 - A read-only local security posture review.
 
 It does not continuously monitor the clipboard, enumerate windows, read open documents in the background, or automate clicks inside other applications. See [Paksa AI integration](docs/CHATGPT-INTEGRATION.md) and the [Paksa AI wiki](https://paksaitsolutions.github.io/Paksa-OS/Paksa-AI).
+
+### Safe banking
+
+Open **Safe banking**, choose **Add a bank** once, and from then on open your bank from there.
+
+- The bank opens in its own locked browser window: no add-ons, no saved passwords or history, and none of your files. Only the bank's own site opens, so a fake site from a message or a search can't take its place. Certificate warnings can't be skipped.
+- It does not open while someone else could see or control the screen: a remote-control program such as AnyDesk, TeamViewer or RustDesk is running, or another app can see the screen, as in a video call or a screen recording. If that starts later, the bank's window is closed within seconds. This stops a common phone scam.
+- It also waits if Guard has frozen a suspicious program and you have not decided about it yet.
+- When you add a bank, addresses with look-alike letters are refused, and an address that is almost the same as a bank you already saved gives a warning.
+- Statements that you download are kept in **Bank documents** inside your Documents folder.
+
+Because nothing is remembered, some banks ask for a code at each login. If a page that belongs to your bank or card is blocked, add its site under **Change**. Safe banking lowers the risk, but can't protect a computer that an attacker already controls, and it only recognises remote-control programs that it knows.
 
 ### Family: a safe account for a child
 

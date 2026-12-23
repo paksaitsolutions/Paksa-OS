@@ -1,0 +1,278 @@
+#!/usr/bin/python3 -I
+"""Safe banking: opens a bank in a locked browser window of its own.
+
+That window has no add-ons, remembers nothing, sees none of your files, and opens only the bank's own site.
+It does not open while someone else could see or control this screen, and closes if that starts."""
+import ipaddress, json, os, re, subprocess, sys, tempfile
+from urllib.parse import urlsplit
+from PyQt6.QtCore import QProcess, Qt, QTimer
+from PyQt6.QtGui import QIcon
+from PyQt6.QtWidgets import (QApplication, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QToolButton, QVBoxLayout, QWidget)
+
+OS_NAME, OS_ID = "@OS_NAME@", "@OS_ID@"
+SAVED = os.path.expanduser(f"~/.config/{OS_ID}/safe-banking.json")
+SUFFIXES = "/usr/share/publicsuffix/public_suffix_list.dat"
+# Checks that you are not a robot, which many banks show inside their own page.
+HELPERS = ["https://www.google.com/recaptcha/*", "https://www.recaptcha.net/recaptcha/*", "https://*.hcaptcha.com/*", "https://challenges.cloudflare.com/*"]
+# Programs that let someone else see or control this computer, by the name of their process
+REMOTE = {"anydesk": "AnyDesk", "teamviewer": "TeamViewer", "teamviewerd": "TeamViewer", "teamviewer_desktop": "TeamViewer", "teamviewer_service": "TeamViewer", "rustdesk": "RustDesk", "hoptodesk": "HopToDesk", "ultraviewer": "UltraViewer",
+          "ultraviewer_desktop": "UltraViewer", "supremo": "Supremo", "dwagsvc": "DWService", "dwagent": "DWService", "dwagent.py": "DWService", "agent.py": "DWService", "splashtop-streamer": "Splashtop", "srserver": "Splashtop", "aeroadmin": "AeroAdmin",
+          "aa_v3": "Ammyy Admin", "getscreen": "Getscreen", "chrome-remote-desktop-host": "Chrome Remote Desktop", "remoting_host": "Chrome Remote Desktop", "zohomeeting": "Zoho Assist", "zohoassist": "Zoho Assist", "nxserver.bin": "NoMachine", "nxd": "NoMachine",
+          "sunshine": "Sunshine", "krfb": "Desktop sharing", "krdpserver": "Remote desktop", "gnome-remote-desktop-daemon": "Remote desktop", "xrdp": "Remote desktop", "x11vnc": "VNC", "x0vncserver": "VNC", "xvnc": "VNC", "wayvnc": "VNC", "winvnc": "VNC", "tvnserver": "VNC", "winvnc4": "VNC"}
+INTERPRETERS = ("python", "bash", "sh", "dash", "perl", "java", "wine", "wine64")
+
+
+class Mistake(Exception): pass
+
+
+# ---------- Addresses ----------
+def registered(host):
+    """The part of a site name that one owner has registered: online.bank.com.pk gives bank.com.pk. None for com.pk itself."""
+    labels, best = host.split("."), 1
+    with open(SUFFIXES, encoding="utf-8") as f: rules = {line.split()[0] for line in f if line.strip() and not line.startswith("//")}
+    for n in range(1, len(labels) + 1):
+        end = labels[-n:]
+        if "!" + ".".join(end) in rules: best = n - 1; break
+        if ".".join(end) in rules or ".".join(["*", *end[1:]]) in rules: best = max(best, n)
+    return ".".join(labels[-best - 1:]) if len(labels) > best else None
+
+
+def site(text):
+    """Checks an address that someone typed. Returns (address, registered name)."""
+    text = text.strip(); wrong = Mistake(f"“{text[:80]}” is not a web address, such as www.mybank.com.")
+    if text.lower().startswith("http://"): raise Mistake("This address starts with http://, which is not protected. Banks use https://.")
+    try: url = urlsplit(text if "://" in text else "https://" + text); port = url.port
+    except ValueError: raise wrong from None
+    host = (url.hostname or "").rstrip(".")
+    if url.scheme != "https" or not host or url.username is not None or port not in (None, 443) or re.search(r"[\s\\\x00-\x1f]", text): raise wrong
+    if not host.isascii() or "xn--" in host: raise Mistake("This address has letters from another alphabet that can look like normal ones. Fake sites use them. Check the address with your bank.")
+    try: ipaddress.ip_address(host)
+    except ValueError: pass
+    else: raise wrong
+    if len(host) > 253 or not re.fullmatch(r"([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z]", host): raise wrong
+    if not (name := registered(host)): raise wrong
+    return f"https://{host}{url.path or '/'}" + (f"?{url.query}" if url.query else ""), name
+
+
+def distance(a, b):
+    row = list(range(len(b) + 1))
+    for i, x in enumerate(a, 1):
+        last, row[0] = row[0], i
+        for j, y in enumerate(b, 1): last, row[j] = row[j], min(row[j] + 1, row[j - 1] + 1, last + (x != y))
+    return row[-1]
+
+
+def alike(name, others):
+    """A saved bank whose site name looks almost the same, as a fake site would choose."""
+    plain = lambda s: s.replace("rn", "m").replace("vv", "w").translate(str.maketrans("01l35", "oiies")).replace("-", "")
+    return next((o for o in others if o != name and (plain(o) == plain(name) or o.split(".")[0] == name.split(".")[0] or len(name) > 7 and distance(plain(o), plain(name)) <= 1)), None)
+
+
+def saved():
+    """The saved banks. The file is checked like typed text, because any program of this user can write to it."""
+    try:
+        with open(SAVED) as f: found = json.load(f)
+        banks = []
+        for b in found: address, name = site(b["address"]); banks.append({"name": str(b["name"])[:40], "address": address, "site": name, "more": [site(m)[1] for m in b["more"]]})
+        return banks
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, Mistake): return []
+
+
+def save(banks):
+    os.makedirs(os.path.dirname(SAVED), 0o700, exist_ok=True)
+    with tempfile.NamedTemporaryFile("w", dir=os.path.dirname(SAVED), delete=False) as f: json.dump([{k: b[k] for k in ("name", "address", "more")} for b in banks], f, indent=1)
+    os.replace(f.name, SAVED)
+
+
+# ---------- Is it safe now? ----------
+def remote_programs():
+    found = set()
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            with open(f"/proc/{pid}/cmdline", "rb") as f: words = f.read(4096).decode(errors="replace").split("\0")
+        except OSError: continue
+        names = [re.split(r"[/\\]", w)[-1].lower().removesuffix(".exe") for w in words[:3]]
+        if not names[0].startswith(INTERPRETERS): names = names[:1]
+        if "agent.py" in names and "dwagent" not in " ".join(words[:3]).lower(): names.remove("agent.py")
+        found |= {REMOTE[n] for n in names if n in REMOTE}
+    return sorted(found)
+
+
+def screen_shared():
+    """Whether an app sees the screen or a window, for example in a video call. The desktop's own previews do not count."""
+    try: things = json.loads(subprocess.run(["/usr/bin/pw-dump"], capture_output=True, timeout=10).stdout)
+    except subprocess.TimeoutExpired: return True  # cannot tell, so do not say it is safe
+    except (OSError, ValueError): return False  # without PipeWire no app gets a picture
+    info = {t.get("id"): (t.get("type", ""), t.get("info") or {}) for t in things}
+    props = lambda n: info.get(n, ("", {}))[1].get("props") or {}
+    if any(kind == "PipeWire:Interface:Client" and "pipewire.access.portal.media_roles" in props(n) and "camera" not in str(props(n)["pipewire.access.portal.media_roles"]).lower() for n, (kind, _) in info.items()): return True
+    # Who gets a picture from KWin, also without asking the portal. A stream that nobody receives can be left over from a cancelled share.
+    return any(kind == "PipeWire:Interface:Link" and str(props(i.get("output-node-id")).get("media.name", "")).startswith("kwin-screencast-")
+               and props(i.get("input-node-id")).get("node.name") not in ("plasmashell", "xdg-desktop-portal-kde") for kind, i in info.values())
+
+
+def danger():
+    """Why a bank must not be open now, or None."""
+    if programs := remote_programs():
+        return (f"{' and '.join(programs)} is running. It can let someone else see and control this computer.\n\nDid somebody on the phone ask you to install it? Hang up. Banks, the police and computer companies never ask for this; it is a common way to empty bank accounts.\n\n"
+                f"Close or remove {' and '.join(programs)} first.")
+    if screen_shared(): return "Another app can see this screen, for example a video call or a screen recording.\n\nIf somebody asked you to share your screen for your bank, hang up. Your bank never asks for this.\n\nStop sharing or recording the screen first."
+    try:
+        with open(f"/var/lib/{OS_ID}-guard/users/{os.getuid()}.json") as f: waiting = any(e["frozen"] and not e["decided"] for e in json.load(f))
+    except (OSError, ValueError, KeyError, TypeError): waiting = False
+    if waiting: return f"Guard stopped a program on this computer that behaved like an attack. Decide about it first: open {OS_NAME} Center and choose Attacks."
+    return None
+
+
+def notes():
+    """Things to know that don't stop anyone."""
+    found = []
+    if subprocess.run(["systemctl", "is-active", "--quiet", f"{OS_ID}-guard.service"]).returncode: found.append(f"Attack detection is off. Turn it on in {OS_NAME} Center.")
+    if os.path.exists("/run/reboot-required"): found.append("Restart the computer soon, to finish its updates.")
+    return found
+
+
+# ---------- The locked window ----------
+def rules(bank):
+    """Firefox's rules for this window. Only the network settings of the computer's own rules are kept."""
+    try:
+        with open("/etc/firefox/policies/policies.json") as f: own = json.load(f)["policies"]
+    except (OSError, ValueError, KeyError): own = {}
+    names = [bank["site"], *bank["more"]]; ask = {"BlockNewRequests": True, "Locked": True}
+    return {"policies": {**{k: own[k] for k in ("Proxy", "DNSOverHTTPS") if k in own},
+        "WebsiteFilter": {"Block": ["<all_urls>"], "Exceptions": [f"*://*.{n}/*" for n in names] + HELPERS + ["file:///home/safe/Bank*"]},
+        "HttpsOnlyMode": "force_enabled",  # makes https of every http address
+         "SSLVersionMin": "tls1.2", "DisableSecurityBypass": {"InvalidCertificate": True, "SafeBrowsing": True},
+        "ExtensionSettings": {"*": {"installation_mode": "blocked"}}, "InstallAddonsPermission": {"Default": False}, "BlockAboutConfig": True, "BlockAboutAddons": True, "BlockAboutProfiles": True, "DisableDeveloperTools": True,
+        "OfferToSaveLogins": False, "PasswordManagerEnabled": False, "DisableFormHistory": True, "AutofillAddressEnabled": False, "AutofillCreditCardEnabled": False, "DisableMasterPasswordCreation": True, "DisableProfileImport": True, "DisablePrivateBrowsing": True,
+        "Permissions": {"Camera": ask, "Microphone": ask, "Location": ask, "Notifications": ask, "VirtualReality": ask, "ScreenShare": ask}, "PopupBlocking": {"Allow": [f"https://{n}" for n in names], "Default": True},
+        "DisableFirefoxAccounts": True, "DisableFirefoxScreenshots": True, "DisableFirefoxStudies": True, "DisableTelemetry": True, "DisableFeedbackCommands": True, "DisableSetDesktopBackground": True, "DisableAppUpdate": True, "DontCheckDefaultBrowser": True,
+        "SkipTermsOfUse": True, "UserMessaging": {k: False for k in ("ExtensionRecommendations", "FeatureRecommendations", "UrlbarInterventions", "MoreFromMozilla", "FirefoxLabs")} | {"SkipOnboarding": True, "Locked": True}, "GenerativeAI": {"Enabled": False, "Locked": True},
+        "TranslateEnabled": False, "PictureInPicture": {"Enabled": False, "Locked": True}, "SearchSuggestEnabled": False, "NewTabPage": False, "NoDefaultBookmarks": True, "DisplayBookmarksToolbar": "never", "OverrideFirstRunPage": "", "OverridePostUpdatePage": "",
+        "Homepage": {"URL": bank["address"], "Locked": True, "StartPage": "homepage"}, "DownloadDirectory": "/home/safe/Bank documents", "PromptForDownloadLocation": False}}
+
+
+def look(bank):
+    """A green bar with the bank's site name, which no web page can draw there."""
+    text = f"Safe banking  ·  {bank['site']}"
+    return ('#nav-bar::before { content: "%s"; background: #1b7f5c; color: white; font-weight: bold; padding: 6px 14px; margin-inline-end: 8px; border-radius: 6px; align-self: center; white-space: nowrap; }\n#navigator-toolbox { border-bottom: 3px solid #1b7f5c !important; }\n' % text)
+
+
+def blocked(bank):
+    """Words of our own on Firefox's page for a blocked site, which speaks of an organisation. And no button to go on without protection."""
+    text = f"This site is not part of {bank['site']}, so Safe banking did not open it. If a message or a caller sent you here, it may be a trick. If it belongs to your bank or card, add it in Safe banking: Change, Other sites it needs."
+    return '@-moz-document url-prefix("about:neterror?e=blockedByPolicy") { body::before { content: "%s"; position: fixed; top: 0; left: 0; right: 0; padding: 18px 24px; background: #1b7f5c; color: white; font: 600 16px sans-serif; z-index: 9; } }\n@-moz-document url-prefix("about:httpsonlyerror") { #openInsecure { display: none !important; } }\n' % text
+
+
+def documents():
+    """The one folder that is shared with the bank's window."""
+    folder = subprocess.run(["xdg-user-dir", "DOCUMENTS"], capture_output=True, text=True).stdout.strip() or os.path.expanduser("~")
+    path = os.path.join(folder, "Bank documents"); os.makedirs(path, exist_ok=True)
+    if os.path.realpath(path) != os.path.join(os.path.realpath(folder), "Bank documents"): raise Mistake(f"“{path}” is a link to another place. Remove it first.")
+    return path
+
+
+def command(bank, give):
+    """The locked browser. give(text) returns the number of a file that holds the text."""
+    runtime, home = f"/run/user/{os.getuid()}", "/home/safe"; screen = os.path.join(runtime, os.path.basename(os.environ.get("WAYLAND_DISPLAY") or "wayland-0"))
+    if not os.path.exists(screen): raise Mistake("Safe banking needs the normal desktop (Wayland). On the older X11 desktop, any program can read what you type.")
+    prefs = {"toolkit.legacyUserProfileCustomizations.stylesheets": True, "browser.tabs.inTitlebar": 0, "browser.aboutwelcome.enabled": False, "datareporting.policy.dataSubmissionEnabled": False, "browser.toolbars.bookmarks.visibility": "never",
+             "media.peerconnection.enabled": False, "network.captive-portal-service.enabled": False, "network.connectivity-service.enabled": False, "browser.sessionstore.resume_from_crash": False, "browser.cache.disk.enable": False,
+             "extensions.pocket.enabled": False, "browser.urlbar.suggest.searches": False, "browser.fixup.alternate.enabled": False, "keyword.enabled": False, "sidebar.revamp": False, "sidebar.verticalTabs": False}
+    cmd = ["bwrap", "--unshare-all", "--share-net", "--die-with-parent", "--new-session", "--cap-drop", "ALL", "--hostname", "safe", "--clearenv", "--ro-bind", "/usr", "/usr", "--ro-bind", "/etc", "/etc", "--proc", "/proc", "--dev", "/dev", "--ro-bind", "/sys", "/sys",
+           "--tmpfs", "/tmp", "--tmpfs", "/home", "--dir", home, "--perms", "0700", "--dir", runtime, "--ro-bind", screen, f"{runtime}/wayland-0"]
+    for link in ("/bin", "/sbin", "/lib", "/lib64"):
+        if os.path.islink(link): cmd += ["--symlink", os.readlink(link), link]
+    for path in ("/var/cache/fontconfig", "/run/systemd/resolve", "/run/cups/cups.sock", "/run/udev"): cmd += ["--ro-bind-try", path, path]
+    for path in ("/dev/dri", *(f"/dev/{d}" for d in os.listdir("/dev") if re.fullmatch(r"hidraw\d+|nvidia.*", d))): cmd += ["--dev-bind-try", path, path]  # the graphics card and security keys
+    cmd += ["--bind", documents(), f"{home}/Bank documents", "--ro-bind-data", str(give(json.dumps(rules(bank)))), "/etc/firefox/policies/policies.json",
+            "--file", str(give("".join(f"user_pref({json.dumps(k)}, {json.dumps(v)});\n" for k, v in prefs.items()))), f"{home}/profile/user.js", "--file", str(give(look(bank))), f"{home}/profile/chrome/userChrome.css", "--file", str(give(blocked(bank))), f"{home}/profile/chrome/userContent.css", "--chdir", home]
+    env = {"HOME": home, "PATH": "/usr/bin", "XDG_RUNTIME_DIR": runtime, "WAYLAND_DISPLAY": "wayland-0", "MOZ_ENABLE_WAYLAND": "1", "GDK_BACKEND": "wayland", "XDG_SESSION_TYPE": "wayland", "XDG_CURRENT_DESKTOP": "KDE", "MOZ_CRASHREPORTER_DISABLE": "1", "LANG": "C.UTF-8"}
+    for name in ("LANG", "LANGUAGE", "TZ", "https_proxy", "http_proxy", "no_proxy", "XDG_ACTIVATION_TOKEN"):
+        if name in os.environ: env[name] = os.environ[name]
+    for name, value in env.items(): cmd += ["--setenv", name, value]
+    return cmd + ["/usr/lib/firefox/firefox", "--no-remote", "--name", f"{OS_ID}-safe-banking", "--profile", f"{home}/profile", bank["address"]]
+
+
+# ---------- Window ----------
+def plain(text):
+    label = QLabel(text); label.setTextFormat(Qt.TextFormat.PlainText); label.setWordWrap(True); return label
+
+
+def big(text):
+    label = plain(text); font = label.font(); font.setPointSize(16); font.setBold(True); label.setFont(font); return label
+
+
+def say(parent, text, title="Safe banking"):
+    box = QMessageBox(QMessageBox.Icon.Warning, title, "", QMessageBox.StandardButton.Ok, parent); box.setTextFormat(Qt.TextFormat.PlainText); box.setText(text); box.exec()
+
+
+def sure(parent, text):
+    box = QMessageBox(QMessageBox.Icon.Question, "Safe banking", "", QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel, parent); box.setDefaultButton(QMessageBox.StandardButton.Cancel); box.setTextFormat(Qt.TextFormat.PlainText); box.setText(text)
+    return box.exec() == QMessageBox.StandardButton.Yes
+
+
+class Window(QWidget):
+    def __init__(self):
+        super().__init__(); self.setWindowTitle("Safe banking"); self.resize(620, 560); self.process = self.form = None; self.closed_for = None; self.files = []
+        box = QVBoxLayout(self); box.setContentsMargins(24, 20, 24, 16); box.setSpacing(12); box.addWidget(big("Safe banking")); self.state = plain(""); box.addWidget(self.state)
+        self.area = QScrollArea(); self.area.setWidgetResizable(True); self.area.setFrameShape(QScrollArea.Shape.NoFrame); box.addWidget(self.area, 1)
+        row = QHBoxLayout(); add = QPushButton(QIcon.fromTheme("list-add"), "Add a bank…"); add.clicked.connect(lambda: self.edit(None)); row.addWidget(add); row.addStretch(1); box.addLayout(row)
+        box.addWidget(plain("Your bank never asks you to share your screen, install a program, move money to a “safe account”, or tell anyone a password or code. If someone does, hang up and call the number on your bank card."))
+        self.timer = QTimer(self); self.timer.timeout.connect(self.watch); self.show_banks()
+
+    def show_banks(self):
+        self.banks = saved(); page = QWidget(); box = QVBoxLayout(page); box.setContentsMargins(0, 0, 0, 0)
+        for bank in self.banks:
+            row = QHBoxLayout(); b = QPushButton(QIcon.fromTheme("lock"), f"{bank['name']}\n{bank['site']}".replace("&", "&&")); b.setMinimumHeight(60); b.clicked.connect(lambda _=False, x=bank: self.open(x)); b.setEnabled(not self.process); row.addWidget(b, 1)
+            change = QToolButton(); change.setIcon(QIcon.fromTheme("configure")); change.setToolTip("Change"); change.setAccessibleName(f"Change {bank['name']}"); change.clicked.connect(lambda _=False, x=bank: self.edit(x)); row.addWidget(change); box.addLayout(row)
+        if not self.banks: box.addWidget(plain("Add your bank once. After that, always open it from here: you then can’t end up on a fake site from a message or a search.\n\nTake the address from your bank card or a letter from the bank, not from an email."))
+        box.addStretch(1); self.area.setWidget(page)
+        self.state.setText("The bank is open in its own window. Close that window when you are done." if self.process else "\n".join(["Opens your bank in a locked window: no add-ons, nothing is remembered, and only your bank’s site opens.", *notes()]))
+
+    def edit(self, bank):
+        d = self.form = QDialog(self); d.setWindowTitle("Change the bank" if bank else "Add a bank"); d.setMinimumWidth(480); box = QVBoxLayout(d); form = QFormLayout(); name, address, more = QLineEdit(bank["name"] if bank else ""), QLineEdit(bank["address"] if bank else ""), QPlainTextEdit("\n".join(bank["more"]) if bank else "")
+        name.setPlaceholderText("My bank"); address.setPlaceholderText("www.mybank.com"); more.setMaximumHeight(80); more.setTabChangesFocus(True); form.addRow("Name", name); form.addRow("Address", address); form.addRow("Other sites it needs", more); box.addLayout(form)
+        box.addWidget(plain("Most banks need no other sites. If Firefox says that a page was blocked while you use the bank, and the site belongs to your bank or your card, add its name here.")); b = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel); b.rejected.connect(d.reject); box.addWidget(b)
+        if bank: gone = b.addButton("Remove", QDialogButtonBox.ButtonRole.DestructiveRole); gone.setAutoDefault(False); gone.clicked.connect(lambda: d.done(2))
+
+        def check():
+            try: found, where = site(address.text()); others = sorted({site(x)[1] for x in re.split(r"[\s,;]+", more.toPlainText()) if x} - {where})
+            except Mistake as e: return say(d, str(e))
+            near = alike(where, [x["site"] for x in self.banks if x is not bank])
+            if near and not sure(d, f"“{where}” looks almost like “{near}”, which you already saved. Fake sites do this.\n\nAre you sure that both are real?"): return
+            d.new = {"name": name.text().strip()[:40] or where, "address": found, "more": others}; d.accept()
+        b.accepted.connect(check); result = d.exec(); rest = [x for x in self.banks if x is not bank]
+        if result == 1: at = self.banks.index(bank) if bank else len(rest); rest.insert(at, d.new)
+        if result: save(rest); self.show_banks()
+
+    def open(self, bank):
+        if self.process: return
+        if why := danger(): return say(self, why, "Your bank was not opened")
+        self.files = []
+
+        def give(text):
+            f = tempfile.TemporaryFile("w+"); f.write(text); f.flush(); f.seek(0); os.set_inheritable(f.fileno(), True); self.files.append(f); return f.fileno()
+        try: cmd = command(bank, give)
+        except (Mistake, OSError) as e: return say(self, str(e))
+        self.closed_for = None; p = self.process = QProcess(self); p.finished.connect(self.done); p.start("/usr/bin/bwrap", cmd[1:]); self.timer.start(4000); self.show_banks()
+
+    def watch(self):
+        """Closes the bank when someone else can see or control the screen."""
+        if self.process and not self.closed_for and (why := danger()): self.closed_for = why; self.process.kill()
+
+    def done(self, code, _status):
+        wrong = bytes(self.process.readAllStandardError()).decode(errors="replace"); self.process = None; self.timer.stop(); [f.close() for f in self.files]; self.show_banks()
+        if self.closed_for: self.showNormal(); self.raise_(); self.activateWindow(); say(self, self.closed_for, "Your bank was closed")
+        elif code and wrong.startswith("bwrap:"): print(wrong, file=sys.stderr); say(self, "The locked window does not work on this computer.")
+
+    def closeEvent(self, event):
+        if self.process and not sure(self, "This also closes your bank. Close both?"): return event.ignore()
+        if self.process: self.process.finished.disconnect(); self.process.kill(); self.process.waitForFinished(3000)
+        event.accept()
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1: sys.exit(__doc__)
+    app = QApplication(sys.argv[:1]); app.setApplicationName(f"{OS_ID}-safe-banking"); app.setDesktopFileName(f"{OS_ID}-safe-banking"); app.setWindowIcon(QIcon.fromTheme("lock"))
+    window = Window(); window.show(); sys.exit(app.exec())
