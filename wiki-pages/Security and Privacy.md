@@ -87,3 +87,7 @@ When cloud AI is used, the user's submitted text and approved attachments are se
 ## Vulnerability reporting
 
 Do not publish exploitable vulnerabilities in public issues. Use GitHub's private **Security → Report a vulnerability** feature. Include affected version, reproducible steps and impact. See [SECURITY.md](https://github.com/paksaitsolutions/Paksa-OS/blob/main/SECURITY.md).
+
+## Guard event-log verification
+
+Paksa Guard performs a scheduled, local check of event structure and hash links. Paksa AI can read the root-owned status file through a read-only interface and does not need root privileges. The check distinguishes mismatch, unavailable, stale and internally consistent results. Internal consistency is not proof of tamper-proof integrity: the final event is not independently anchored, and privileged attackers can alter local logs. For higher assurance, forward events to an independently administered log collector.
