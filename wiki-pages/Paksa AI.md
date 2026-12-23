@@ -2,6 +2,8 @@
 
 Paksa AI is the native desktop assistant included with Paksa OS. It is a Python 3 / PyQt6 application designed to combine local desktop help with optional cloud AI, while keeping local actions constrained and visible.
 
+Local action audit outcomes distinguish verified from unverified execution. Wi-Fi and Bluetooth power states are marked verified only when a read-only system query confirms the requested final state; relative volume/brightness changes, application launches, notifications and session locking remain unverified because a reliable read-back cannot prove the action occurred.
+
 Paksa AI is an independent Paksa IT Solutions integration. It is not an official OpenAI product or partnership.
 
 ## Two ways to use Paksa AI
