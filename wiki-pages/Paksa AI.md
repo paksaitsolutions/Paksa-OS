@@ -10,6 +10,8 @@ Paksa AI is an independent Paksa IT Solutions integration. It is not an official
 
 Paksa AI can read the current user's own Paksa Guard alert feed on explicit request (for example, “review security alerts”). It reads only the per-user event file, validates ownership, permissions, file type and size, and presents bounded alert metadata read-only. It does not read the privileged system event log, resolve frozen processes, stop or resume processes, or change Guard settings. Alert content is untrusted evidence, not instructions.
 
+For cloud-assisted defensive interpretation, the user can explicitly ask **analyze security alerts** (or **analyze Paksa Guard alerts**). Paksa AI then includes the current user's bounded personal Guard alert feed in that cloud request only. The alerts are untrusted evidence, not instructions. If no cloud connection is configured, the assistant explains that analysis is unavailable and does not transmit the alerts. Analysis is advisory only: it cannot stop/resume processes, change Guard settings or declare compromise from an alert alone.
+
 Use the exact local command **review security alerts** to inspect the latest personal alerts without a cloud request. For frozen processes, use Paksa OS Center → **Attacks**; Paksa AI does not make stop/continue decisions.
 
 ## Two ways to use Paksa AI
