@@ -160,3 +160,7 @@ For exact supported local state-changing requests, Paksa AI records the request,
 ## Reviewing local action history
 
 The **Action history** button opens a read-only viewer for the local action audit. It lists newest entries first and supports text search by action title or ID, filtering by requested, approved, declined, completed or failed event, and manual refresh. It reads both the current audit and the single rotated file, skipping malformed or oversized records. The viewer does not provide controls to replay, approve, undo or execute an action. The reported completed/failed status is based on the local handler's response, not independent device-state verification.
+
+## Local Paksa Guard incident report
+
+The exact local commands **incident report**, **review security incident** and **show security incident report** build a deterministic incident review from the current user's personal Paksa Guard alert feed. The report includes the observed time window, severity totals, repeated alert titles and a chronological event timeline with recorded frozen-process counts and user decisions. It is limited to the feed's available last 50 events. Chronological order and repeated titles are presented as observations only; they do not establish causality or prove compromise. The report is generated locally and has no process-control capability. It does not stop or resume frozen processes and does not access the privileged Guard event log.
