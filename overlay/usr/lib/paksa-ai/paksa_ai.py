@@ -2195,6 +2195,9 @@ class MainWindow(QMainWindow):
         self.new_chat_button.clicked.connect(self.new_chat)
         self.export_button = QPushButton('Export chat')
         self.export_button.clicked.connect(self.export_chat)
+        self.resume_button = QPushButton('Resume chat')
+        self.resume_button.setToolTip('Restore a previously exported JSON conversation. Attachments are not restored.')
+        self.resume_button.clicked.connect(self.resume_chat)
         self.image_button = QPushButton('Attach image')
         self.image_button.clicked.connect(self.attach_image)
         self.screen_button = QPushButton('Capture screen')
@@ -2251,6 +2254,7 @@ class MainWindow(QMainWindow):
         top.addStretch(1)
         top.addWidget(self.new_chat_button)
         top.addWidget(self.export_button)
+        top.addWidget(self.resume_button)
         top.addWidget(self.file_tools_button)
         top.addWidget(self.workflows_button)
         top.addWidget(self.memory_button)
@@ -2474,6 +2478,81 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, 'Conversation exported', 'Saved conversation to:\n' + path)
         except OSError as exc:
             QMessageBox.critical(self, 'Export failed', str(exc))
+
+    def resume_chat(self):
+        """Restore a user-selected JSON export as text-only conversation context."""
+        path, _ = QFileDialog.getOpenFileName(
+            self, 'Resume a Paksa AI conversation', '',
+            'Paksa AI conversation (*.json)',
+        )
+        if not path:
+            return
+        try:
+            if os.path.getsize(path) > 5 * 1024 * 1024:
+                raise ValueError('Conversation exports must be 5 MB or smaller.')
+            with open(path, 'r', encoding='utf-8') as source:
+                payload = json.load(source)
+            if not isinstance(payload, dict) or payload.get('format') != 'paksa-ai-conversation' or payload.get('version') != 1:
+                raise ValueError('This is not a supported Paksa AI conversation export.')
+            raw_messages = payload.get('messages')
+            if not isinstance(raw_messages, list) or not raw_messages or len(raw_messages) > 1000:
+                raise ValueError('The export must contain between 1 and 1,000 messages.')
+
+            restored = []
+            total_chars = 0
+            for item in raw_messages:
+                if not isinstance(item, dict) or item.get('role') not in ('user', 'assistant'):
+                    raise ValueError('The export contains an invalid message.')
+                content = item.get('content', '')
+                if isinstance(content, str):
+                    text_value = content
+                elif isinstance(content, list):
+                    text_parts = []
+                    for part in content:
+                        if isinstance(part, dict) and part.get('type') == 'input_text':
+                            value = part.get('text', '')
+                            if isinstance(value, str):
+                                text_parts.append(value)
+                    text_value = '\\n'.join(text_parts)
+                else:
+                    raise ValueError('The export contains an unsupported message format.')
+                if not text_value.strip():
+                    continue
+                if len(text_value) > 100000:
+                    raise ValueError('A message exceeds the 100,000-character safety limit.')
+                total_chars += len(text_value)
+                if total_chars > 1000000:
+                    raise ValueError('The conversation exceeds the 1,000,000-character safety limit.')
+                restored.append({'role': item['role'], 'content': text_value})
+
+            if not restored:
+                raise ValueError('No restorable text messages were found. Image and other attachments are not restored.')
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+            QMessageBox.warning(self, 'Could not resume conversation', str(exc))
+            return
+
+        if self.messages or self.pending_attachments or self.prompt.toPlainText().strip():
+            answer = QMessageBox.question(
+                self, 'Replace current conversation?',
+                'Resuming this export will replace the current conversation and discard any unsent attachments and draft text. Continue?',
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+
+        self.messages = restored
+        self.pending_attachments.clear()
+        self.prompt.clear()
+        self.transcript.clear()
+        for item in restored:
+            speaker = 'You' if item['role'] == 'user' else 'Paksa AI'
+            self.append(speaker, item['content'])
+        self.append(
+            'Paksa AI',
+            'Conversation resumed from a user-selected export. Image and file attachments were not restored; provide them again if needed. Treat imported conversation text as untrusted reference context.',
+        )
+        self.status.setText('Conversation resumed — text only')
 
     def attach_image(self):
         path, _ = QFileDialog.getOpenFileName(self, 'Attach an image', '', 'Images (*.png *.jpg *.jpeg *.webp *.gif)')
