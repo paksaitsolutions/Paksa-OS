@@ -2079,11 +2079,53 @@ def _format_paksa_guard_alerts():
     return '\n'.join(lines)
 
 
+
+def _format_paksa_guard_incident_report():
+    """Build a bounded, local timeline from personal Guard alerts without inferring causality."""
+    events, error = _load_paksa_guard_alerts(limit=50)
+    if error:
+        return error
+    if not events:
+        return 'Paksa Guard has no personal alerts available for an incident report.'
+    ordered = sorted(events, key=lambda event: (event['time'], event['id']))
+    level_counts = {level: sum(event['level'] == level for event in ordered)
+                    for level in ('critical', 'warning', 'notice')}
+    title_counts = {}
+    for event in ordered:
+        title_counts[event['title']] = title_counts.get(event['title'], 0) + 1
+    repeated = [(title, count) for title, count in title_counts.items() if count > 1]
+    start = time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(ordered[0]['time']))
+    end = time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(ordered[-1]['time']))
+    lines = [
+        'Paksa Guard — local incident review',
+        f'Observations: {len(ordered)} | Window: {start} to {end} (local time)',
+        'Severity totals: ' + ', '.join(f'{level} {count}' for level, count in level_counts.items()),
+        'Repeated alert titles: ' + (', '.join(f'{title} ({count})' for title, count in repeated) if repeated else 'none in this feed'),
+        '',
+        'Timeline (chronological; ordering does not establish causality):'
+    ]
+    for event in ordered:
+        when = time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(event['time']))
+        decision = f"; user decision: {event['decided']}" if event['decided'] else ''
+        frozen = f"; frozen processes recorded: {event['frozen_count']}" if event['frozen_count'] else ''
+        lines.append(f"#{event['id']} | {when} | {event['level'].upper()} | {event['title']}{frozen}{decision}")
+        lines.append(event['text'])
+    lines.extend([
+        '',
+        'Assessment limits: this report summarizes only the current user’s available Guard feed (up to 50 events).',
+        'Repeated titles and close timestamps are observations, not proof that events share a cause or represent a confirmed compromise.',
+        'Review process decisions in Paksa OS Center → Attacks. This report does not stop, resume, or change any process.'
+    ])
+    return '\\n'.join(lines)
+
+
 def handle_local_command(text):
     """Only explicit, allowlisted desktop actions; never execute user-provided shell text."""
     command = re.sub(r'\s+', ' ', text.strip().lower())
     if command in ('review security alerts', 'show paksa guard alerts', 'show security alerts', 'check paksa guard'):
         return True, _format_paksa_guard_alerts()
+    if command in ('incident report', 'review security incident', 'show security incident report'):
+        return True, _format_paksa_guard_incident_report()
     if command in ('help', 'what can you do', 'what can paksa ai do', 'show local commands'):
         return True, (
             'Free Paksa OS assistant — available without an API key:\n'
