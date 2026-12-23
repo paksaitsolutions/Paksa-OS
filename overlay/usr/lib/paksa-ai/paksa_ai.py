@@ -32,7 +32,7 @@ from PyQt6.QtGui import QDesktopServices, QImageReader, QPixmap
 from PyQt6.QtWidgets import (
     QApplication, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout,
     QFileDialog, QLabel, QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit,
-    QPushButton, QVBoxLayout, QWidget, QComboBox, QInputDialog, QProgressDialog,
+    QPushButton, QVBoxLayout, QWidget, QComboBox, QTextEdit, QInputDialog, QProgressDialog,
     QListWidget, QListWidgetItem
 )
 import websocket
