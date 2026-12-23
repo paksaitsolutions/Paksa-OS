@@ -96,3 +96,6 @@ Official resources:
 12. Next: add an undoable trash workflow and audit-friendly action history.
 
 File deletion uses the desktop Trash through the `gio trash` utility rather than permanent removal. Paksa AI also provides an Open Trash action so users can review or restore items using their desktop file manager. If `gio` is unavailable, the operation stops without deleting the file.
+
+
+Paksa AI also keeps a local file-action history at `$XDG_STATE_HOME/paksa-ai/file-actions.jsonl` (or `~/.local/state/paksa-ai/file-actions.jsonl`). The directory is restricted to owner access and the log file uses mode `0600`. It records operation metadata and paths, not file contents or credentials. The File action history / Undo screen displays recent actions. Undo supports created empty folders and file rename/move operations only, and refuses to overwrite an occupied original location. Moving a file to desktop Trash is logged but is not undone by this control; restore it through the desktop Trash. History logging failures do not reverse or conceal a completed filesystem operation.
