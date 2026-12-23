@@ -90,6 +90,7 @@ Get more from the Discover app store, which connects to [Flathub](https://flathu
 | Limited software sources | Mozilla's source can only update Firefox, never the rest of the system |
 | Security alerts | Checks every day and tells you if a protection is off or a restart is needed |
 | Virus scanner (ClamAV) | Right-click any file or folder and choose **Scan for viruses**. Virus lists update themselves |
+| Open safely | Right-click a document or picture you don't trust and choose **Open safely**. It opens without internet, macros or access to your other files |
 | Private sharing | Right-click a photo or document and choose **Clean metadata** to make a copy without hidden details, such as where it was taken |
 | Dangerous site blocking | Optional. Uses Quad9 to block known harmful sites in every app. Turn it on in Paksa OS Center |
 | USB blocking | Optional. New USB devices don't work while the screen is locked. Turn it on in Paksa OS Center |

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Service
+X-KDE-Priority=TopLevel
+MimeType=application/pdf;application/postscript;application/epub+zip;image/*;text/plain;text/csv;text/html;application/rtf;application/msword;application/vnd.ms-excel;application/vnd.ms-powerpoint;application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.openxmlformats-officedocument.presentationml.presentation;application/vnd.ms-word.document.macroEnabled.12;application/vnd.ms-excel.sheet.macroEnabled.12;application/vnd.oasis.opendocument.text;application/vnd.oasis.opendocument.spreadsheet;application/vnd.oasis.opendocument.presentation;
+Actions=opensafely;
+
+[Desktop Action opensafely]
+Name=Open safely
+Icon=security-high
+Exec=@OS_ID@-open-safely %F
