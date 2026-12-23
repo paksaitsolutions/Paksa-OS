@@ -89,6 +89,71 @@ def _safe_regular_file(path):
     return resolved
 
 
+def _file_history_path():
+    state_home = os.environ.get('XDG_STATE_HOME') or os.path.join(os.path.expanduser('~'), '.local', 'state')
+    directory = os.path.join(state_home, 'paksa-ai')
+    os.makedirs(directory, mode=0o700, exist_ok=True)
+    try:
+        os.chmod(directory, 0o700)
+    except OSError:
+        pass
+    return os.path.join(directory, 'file-actions.jsonl')
+
+
+def _record_file_action(operation, source=None, destination=None, undoable=False):
+    entry = {'timestamp': time.strftime('%Y-%m-%dT%H:%M:%S%z'), 'operation': operation,
+             'source': source, 'destination': destination, 'undoable': bool(undoable)}
+    path = _file_history_path()
+    with open(path, 'a', encoding='utf-8') as history:
+        os.chmod(path, 0o600)
+        history.write(json.dumps(entry, ensure_ascii=False) + '\n')
+
+
+def _read_file_history(limit=100):
+    path = _file_history_path()
+    if not os.path.isfile(path):
+        return []
+    entries = []
+    with open(path, 'r', encoding='utf-8') as history:
+        for line in history:
+            try:
+                item = json.loads(line)
+                if isinstance(item, dict):
+                    entries.append(item)
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                continue
+    return entries[-limit:]
+
+
+def _undo_last_file_action():
+    entries = _read_file_history()
+    candidate = next((item for item in reversed(entries) if item.get('undoable')), None)
+    if candidate is None:
+        raise ValueError('There is no supported file operation available to undo.')
+    source, destination = candidate.get('source'), candidate.get('destination')
+    if not isinstance(source, str) or not isinstance(destination, str):
+        raise ValueError('The saved undo record is incomplete.')
+    source, destination = _safe_home_path(source), _safe_home_path(destination)
+    operation = candidate.get('operation')
+    if operation == 'create_folder':
+        if not os.path.isdir(destination) or os.path.islink(destination):
+            raise ValueError('The created folder no longer exists or is not a safe folder.')
+        try:
+            os.rmdir(destination)
+        except OSError as exc:
+            raise ValueError('The created folder is not empty or cannot be removed. Nothing was changed.') from exc
+    elif operation in ('rename_file', 'move_file'):
+        if not os.path.isfile(destination) or os.path.islink(destination):
+            raise ValueError('The file is no longer at the expected destination.')
+        if os.path.lexists(source):
+            raise FileExistsError('The original location is occupied. Nothing was overwritten.')
+        os.rename(destination, source)
+    else:
+        raise ValueError('This operation cannot be undone from Paksa AI.')
+    _record_file_action('undo_' + operation, destination, source, False)
+    return operation
+
+
 class FileToolsDialog(QDialog):
     """User-driven file operations; every path is chosen in a native file dialog."""
     def __init__(self, parent=None):
@@ -105,16 +170,18 @@ class FileToolsDialog(QDialog):
         move_button = QPushButton('Move a file')
         delete_button = QPushButton('Move a file to Trash')
         open_trash_button = QPushButton('Open Trash')
+        history_button = QPushButton('File action history / Undo')
         open_button = QPushButton('Open home folder')
         create_button.clicked.connect(self.create_folder)
         rename_button.clicked.connect(self.rename_file)
         move_button.clicked.connect(self.move_file)
         delete_button.clicked.connect(self.delete_file)
         open_trash_button.clicked.connect(self.open_trash)
+        history_button.clicked.connect(self.show_history)
         open_button.clicked.connect(self.open_home)
         layout = QVBoxLayout(self)
         layout.addWidget(note)
-        for button in (create_button, rename_button, move_button, delete_button, open_trash_button, open_button):
+        for button in (create_button, rename_button, move_button, delete_button, open_trash_button, history_button, open_button):
             layout.addWidget(button)
         close_button = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         close_button.rejected.connect(self.reject)
@@ -141,6 +208,7 @@ class FileToolsDialog(QDialog):
             if os.path.lexists(target):
                 raise FileExistsError('A file or folder with that name already exists.')
             os.mkdir(target, 0o755)
+            _record_file_action('create_folder', None, target, True)
             QMessageBox.information(self, 'Folder created', 'Created folder:\n' + target)
         except (OSError, ValueError) as exc:
             self.report_error('Could not create folder', exc)
@@ -171,6 +239,7 @@ class FileToolsDialog(QDialog):
             ) != QMessageBox.StandardButton.Yes:
                 return
             os.rename(source, target)
+            _record_file_action('rename_file', source, target, True)
             QMessageBox.information(self, 'File renamed', 'Renamed file to:\n' + target)
         except (OSError, ValueError) as exc:
             self.report_error('Could not rename file', exc)
@@ -201,6 +270,7 @@ class FileToolsDialog(QDialog):
             ) != QMessageBox.StandardButton.Yes:
                 return
             shutil.move(source, target)
+            _record_file_action('move_file', source, target, True)
             QMessageBox.information(self, 'File moved', 'Moved file to:\n' + target)
         except (OSError, ValueError) as exc:
             self.report_error('Could not move file', exc)
@@ -226,6 +296,7 @@ class FileToolsDialog(QDialog):
             subprocess.run([gio, 'trash', source], check=True, timeout=30,
                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                            stderr=subprocess.PIPE, text=True)
+            _record_file_action('trash_file', source, None, False)
             QMessageBox.information(self, 'Moved to Trash', 'Moved file to Trash:\n' + os.path.basename(source))
         except (OSError, subprocess.SubprocessError, ValueError, RuntimeError) as exc:
             self.report_error('Could not move file to Trash', exc)
@@ -241,6 +312,48 @@ class FileToolsDialog(QDialog):
                            stderr=subprocess.PIPE, text=True)
         except (OSError, subprocess.SubprocessError) as exc:
             self.report_error('Could not open Trash', exc)
+
+    def show_history(self):
+        entries = _read_file_history()
+        dialog = QDialog(self)
+        dialog.setWindowTitle('Paksa AI — File action history')
+        dialog.setMinimumSize(620, 360)
+        view = QPlainTextEdit()
+        view.setReadOnly(True)
+        lines = []
+        for item in reversed(entries):
+            operation = str(item.get('operation', 'unknown')).replace('_', ' ').title()
+            stamp = str(item.get('timestamp', ''))
+            target = item.get('destination') or item.get('source') or ''
+            lines.append(stamp + ' — ' + operation + (' — ' + os.path.basename(target) if target else ''))
+        view.setPlainText('\n'.join(lines) if lines else 'No file actions have been recorded yet.')
+        undo_button = QPushButton('Undo last supported action')
+        close_button = QPushButton('Close')
+        buttons = QHBoxLayout()
+        buttons.addWidget(undo_button)
+        buttons.addWidget(close_button)
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(QLabel('History is stored locally with restricted file permissions. File contents are never logged.'))
+        layout.addWidget(view)
+        layout.addLayout(buttons)
+        undo_button.clicked.connect(lambda: self.undo_from_history(dialog))
+        close_button.clicked.connect(dialog.accept)
+        dialog.exec()
+
+    def undo_from_history(self, dialog):
+        if QMessageBox.question(
+            dialog, 'Confirm undo',
+            'Undo the most recent supported folder, rename, or move operation? The original location must still be available.',
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        ) != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            operation = _undo_last_file_action()
+            QMessageBox.information(dialog, 'Action undone', 'Undid: ' + operation.replace('_', ' '))
+            dialog.accept()
+        except (OSError, ValueError) as exc:
+            self.report_error('Could not undo action', exc)
 
     def open_home(self):
         QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.expanduser('~')))
