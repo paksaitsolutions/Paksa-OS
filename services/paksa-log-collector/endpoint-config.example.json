@@ -1,0 +1,7 @@
+{
+  "schema": 1,
+  "enabled": false,
+  "url": "https://collector.example.com:8443/v1/events",
+  "collector_id": "company-primary",
+  "device_id": "replace-with-enrolled-device-id"
+}
