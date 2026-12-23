@@ -94,3 +94,5 @@ Official resources:
 10. Delivered: expanded free local controls for network connection status, read-only package update checks, opening Software Center for user-reviewed maintenance, and desktop notifications. All commands remain allowlisted and run locally.
 11. Delivered: home-folder-only file tools for creating folders, renaming and moving files, and permanently deleting individual files after explicit confirmation. No recursive or directory deletion.
 12. Next: add an undoable trash workflow and audit-friendly action history.
+
+File deletion uses the desktop Trash through the `gio trash` utility rather than permanent removal. Paksa AI also provides an Open Trash action so users can review or restore items using their desktop file manager. If `gio` is unavailable, the operation stops without deleting the file.
