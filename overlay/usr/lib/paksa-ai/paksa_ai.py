@@ -869,6 +869,26 @@ class FileToolsDialog(QDialog):
         QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.expanduser('~')))
 
 
+def _validated_desktop_workflows(value):
+    """Return only bounded workflow records that match the built-in app allowlist."""
+    if not isinstance(value, dict):
+        return {}
+    valid = {}
+    for name, apps in value.items():
+        if not isinstance(name, str) or not name.strip() or len(name) > 60:
+            continue
+        if any(ord(char) < 32 or ord(char) == 127 for char in name):
+            continue
+        if not isinstance(apps, list) or not 1 <= len(apps) <= 12:
+            continue
+        if any(not isinstance(app, str) or app not in LOCAL_APPS for app in apps):
+            continue
+        valid[name] = list(apps)
+        if len(valid) >= 50:
+            break
+    return valid
+
+
 class DesktopWorkflowDialog(QDialog):
     """Saved, user-approved workflows composed only of allowlisted desktop apps."""
     SETTINGS_KEY = 'desktop_workflows'
@@ -878,9 +898,9 @@ class DesktopWorkflowDialog(QDialog):
         self.setWindowTitle('Paksa AI — Desktop workflows')
         self.setMinimumWidth(520)
         self.settings = QSettings('PaksaIT', 'PaksaAI')
-        self.workflows = self.settings.value(self.SETTINGS_KEY, {})
-        if not isinstance(self.workflows, dict):
-            self.workflows = {}
+        self.workflows = _validated_desktop_workflows(
+            self.settings.value(self.SETTINGS_KEY, {})
+        )
         self.summary = QLabel()
         self.summary.setWordWrap(True)
         create_button = QPushButton('Create workflow')
@@ -909,6 +929,7 @@ class DesktopWorkflowDialog(QDialog):
         self.summary.setText('\n'.join(lines) if lines else 'No valid saved workflows.')
 
     def save_workflows(self):
+        self.workflows = _validated_desktop_workflows(self.workflows)
         self.settings.setValue(self.SETTINGS_KEY, self.workflows)
         self.settings.sync()
 
@@ -922,6 +943,9 @@ class DesktopWorkflowDialog(QDialog):
             return
         if name in self.workflows:
             QMessageBox.warning(self, 'Name already exists', 'Choose a different workflow name.')
+            return
+        if len(self.workflows) >= 50:
+            QMessageBox.warning(self, 'Workflow limit reached', 'Delete an existing workflow before creating another. The maximum is 50.')
             return
         apps = []
         choices = sorted(LOCAL_APPS)
@@ -947,7 +971,8 @@ class DesktopWorkflowDialog(QDialog):
         QMessageBox.information(self, 'Workflow saved', 'Saved workflow "' + name + '" with ' + str(len(apps)) + ' application(s).')
 
     def selected_workflow(self):
-        names = sorted(name for name, apps in self.workflows.items() if isinstance(apps, list) and apps)
+        self.workflows = _validated_desktop_workflows(self.workflows)
+        names = sorted(self.workflows)
         if not names:
             QMessageBox.information(self, 'No workflows', 'Create a workflow first.')
             return None
