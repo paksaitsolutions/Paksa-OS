@@ -116,3 +116,7 @@ Chat history is not saved automatically unless local Auto-save is enabled. Expor
 - **Voice unavailable:** check microphone/output device and cloud service access.
 
 For protocol, OAuth, limits and implementation detail, read [docs/CHATGPT-INTEGRATION.md](https://github.com/paksaitsolutions/Paksa-OS/blob/main/docs/CHATGPT-INTEGRATION.md).
+
+## Reviewing local action history
+
+Use **Action history** in the Paksa AI toolbar to inspect local action events. The viewer shows newest entries first and supports search by action title or ID, event filtering and manual refresh. It is read-only: it cannot replay actions, approve requests or change system state. It reads the active and one rotated audit file and ignores malformed records.
