@@ -1042,16 +1042,20 @@ class DesktopWorkflowDialog(QDialog):
 
 
 class TaskChecklistDialog(QDialog):
-    """User-authored, persistent task steps; checklist text is never executable."""
+    """User-authored active-task context and checklist; notes are never executable."""
     SETTINGS_KEY = 'task_checklist'
+    TASK_TITLE_KEY = 'active_task_title'
+    TASK_OBJECTIVE_KEY = 'active_task_objective'
+    TASK_NEXT_ACTION_KEY = 'active_task_next_action'
+    TASK_STATUS_KEY = 'active_task_status'
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle('Paksa AI — Task checklist')
-        self.setMinimumSize(560, 420)
+        self.setWindowTitle('Paksa AI — Task workspace')
+        self.setMinimumSize(600, 520)
         self.settings = QSettings('PaksaIT', 'PaksaAI')
-        stored = self.settings.value(self.SETTINGS_KEY, [])
         self.tasks = []
+        stored = self.settings.value(self.SETTINGS_KEY, [])
         if isinstance(stored, list):
             for item in stored[:50]:
                 if isinstance(item, dict):
@@ -1059,21 +1063,43 @@ class TaskChecklistDialog(QDialog):
                     done = item.get('done', False)
                     if isinstance(title, str) and title.strip() and len(title) <= 300:
                         self.tasks.append({'title': title.strip(), 'done': bool(done)})
+
+        self.task_title = QLineEdit(str(self.settings.value(self.TASK_TITLE_KEY, ''))[:160])
+        self.task_title.setPlaceholderText('Short task name')
+        self.objective = QTextEdit()
+        self.objective.setMaximumHeight(72)
+        self.objective.setPlaceholderText('What outcome are you trying to achieve?')
+        self.objective.setPlainText(str(self.settings.value(self.TASK_OBJECTIVE_KEY, ''))[:2000])
+        self.next_action = QLineEdit(str(self.settings.value(self.TASK_NEXT_ACTION_KEY, ''))[:300])
+        self.next_action.setPlaceholderText('Next action (a note, not an automatic command)')
+        self.status_choice = QComboBox()
+        self.status_choice.addItems(['Active', 'Blocked', 'Paused', 'Completed'])
+        saved_status = self.settings.value(self.TASK_STATUS_KEY, 'Active')
+        if saved_status in ('Active', 'Blocked', 'Paused', 'Completed'):
+            self.status_choice.setCurrentText(saved_status)
+
         self.list = QListWidget()
         self.progress = QLabel()
         add_button = QPushButton('Add step')
         remove_button = QPushButton('Remove selected')
-        save_button = QPushButton('Save checklist')
+        save_button = QPushButton('Save task')
         close_button = QPushButton('Close')
         add_button.clicked.connect(self.add_step)
         remove_button.clicked.connect(self.remove_step)
         save_button.clicked.connect(self.save_tasks)
         close_button.clicked.connect(self.accept)
+
+        form = QFormLayout()
+        form.addRow('Task name', self.task_title)
+        form.addRow('Objective', self.objective)
+        form.addRow('Next action', self.next_action)
+        form.addRow('Status', self.status_choice)
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel(
-            'Turn a plan into a reviewable checklist by adding steps yourself. '
-            'Checklist entries are notes only; they do not launch apps, run commands or change files.'
+            'Keep one active task objective, its next action and a reviewable checklist. '
+            'These are user-authored notes only; they never launch apps, run commands or change files.'
         ))
+        layout.addLayout(form)
         layout.addWidget(self.progress)
         layout.addWidget(self.list, 1)
         controls = QHBoxLayout()
@@ -1097,9 +1123,9 @@ class TaskChecklistDialog(QDialog):
             QMessageBox.information(self, 'Checklist full', 'A checklist can contain up to 50 steps.')
             return
         title, accepted = QInputDialog.getText(self, 'Add task step', 'Step description:')
-        title = title.strip()
         if not accepted:
             return
+        title = title.strip()
         if not title or len(title) > 300 or any(ord(char) < 32 for char in title):
             QMessageBox.warning(self, 'Invalid step', 'Enter 1–300 printable characters.')
             return
@@ -1115,15 +1141,25 @@ class TaskChecklistDialog(QDialog):
         self.refresh()
 
     def save_tasks(self):
+        title = self.task_title.text().strip()
+        objective = self.objective.toPlainText().strip()
+        next_action = self.next_action.text().strip()
+        if len(title) > 160 or len(objective) > 2000 or len(next_action) > 300:
+            QMessageBox.warning(self, 'Task details too long', 'Task name, objective or next action exceeds its limit.')
+            return
         self.tasks = [
             {'title': self.list.item(index).text(),
              'done': self.list.item(index).checkState() == Qt.CheckState.Checked}
             for index in range(self.list.count())
         ]
         self.settings.setValue(self.SETTINGS_KEY, self.tasks)
+        self.settings.setValue(self.TASK_TITLE_KEY, title)
+        self.settings.setValue(self.TASK_OBJECTIVE_KEY, objective)
+        self.settings.setValue(self.TASK_NEXT_ACTION_KEY, next_action)
+        self.settings.setValue(self.TASK_STATUS_KEY, self.status_choice.currentText())
         self.settings.sync()
         completed = sum(1 for task in self.tasks if task['done'])
-        self.progress.setText(str(completed) + ' of ' + str(len(self.tasks)) + ' steps completed — saved')
+        self.progress.setText(str(completed) + ' of ' + str(len(self.tasks)) + ' steps completed — task saved')
 
 
 class SettingsDialog(QDialog):
