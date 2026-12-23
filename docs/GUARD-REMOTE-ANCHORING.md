@@ -2,7 +2,7 @@
 
 ## Status
 
-**Design specification — not yet implemented.** The current Paksa Guard log checker verifies the local event schema and internal SHA-256 links. The existing company log sender forwards selected system-journal messages using syslog over TLS (RFC 5425), with optional mutual TLS. It does not receive authenticated acknowledgements, persist Guard chain checkpoints, or prove that the remote collector retained a complete sequence. Do not describe the current configuration as remote anchoring.
+**Protocol specification with a collector preview implementation; endpoint integration is not yet implemented.** The current Paksa Guard log checker verifies the local event schema and internal SHA-256 links. The existing company log sender forwards selected system-journal messages using syslog over TLS (RFC 5425), with optional mutual TLS. It does not receive authenticated acknowledgements, persist Guard chain checkpoints, or prove that the remote collector retained a complete sequence. Do not describe the current configuration as remote anchoring.
 
 This specification defines the next protocol boundary. It is deliberately separate from ordinary company syslog forwarding so existing deployments and collectors continue to work unchanged.
 
@@ -120,4 +120,4 @@ A receipt is evidence only through its stated sequence. Never label unacknowledg
 
 ## Current implementation boundary
 
-The repository currently contains the local Guard hash chain, scheduled local verifier, and optional TLS syslog forwarding. It does **not** yet contain a remote anchor collector API/server, receipt-signing implementation, endpoint receipt verifier, or an end-to-end test against a separately administered collector. The feature remains a design target until those components are implemented and tested.
+The repository now contains a preview standalone collector at `services/paksa-log-collector/`. It requires mutual TLS, explicit certificate-fingerprint enrollment, validates bounded ordered batches, stores events and receipts transactionally in SQLite, and signs receipts with an Ed25519 key held by the collector. Its unit tests exercise signed receipts, idempotent retries, sequence gaps, chain validation and request conflicts. It is not yet wired to Paksa OS endpoints: the endpoint sender, pinned public-key distribution, local receipt verifier/status projection, and end-to-end tests against a separately administered collector remain outstanding. The existing company syslog sender remains unchanged.
