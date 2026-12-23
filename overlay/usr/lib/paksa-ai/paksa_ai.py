@@ -560,6 +560,50 @@ def _record_file_action(operation, source=None, destination=None, undoable=False
         return False
 
 
+def _local_action_audit_path():
+    state_home = os.environ.get('XDG_STATE_HOME') or os.path.join(os.path.expanduser('~'), '.local', 'state')
+    directory = os.path.join(state_home, 'paksa-ai')
+    os.makedirs(directory, mode=0o700, exist_ok=True)
+    try:
+        os.chmod(directory, 0o700)
+    except OSError:
+        pass
+    return os.path.join(directory, 'local-action-audit.jsonl')
+
+
+def _record_local_action_event(request, event):
+    """Append minimal metadata for a locally approved action; never store prompt contents."""
+    if not isinstance(request, dict) or event not in ('requested', 'approved', 'declined', 'completed', 'failed'):
+        return False
+    action_id = request.get('action_id')
+    title = request.get('title')
+    if not isinstance(action_id, str) or not re.fullmatch(r'[a-z0-9_.-]{1,80}', action_id):
+        return False
+    if not isinstance(title, str) or not title or len(title) > 160 or any(ord(ch) < 32 for ch in title):
+        return False
+    entry = {'id': uuid.uuid4().hex, 'timestamp': time.strftime('%Y-%m-%dT%H:%M:%S%z'),
+             'event': event, 'action_id': action_id, 'title': title}
+    try:
+        path = _local_action_audit_path()
+        if os.path.exists(path) and os.path.getsize(path) > 1024 * 1024:
+            rotated = path + '.1'
+            if os.path.exists(rotated):
+                os.remove(rotated)
+            os.replace(path, rotated)
+        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        try:
+            os.fchmod(descriptor, 0o600)
+            with os.fdopen(descriptor, 'a', encoding='utf-8') as history:
+                descriptor = -1
+                history.write(json.dumps(entry, ensure_ascii=True) + '\\n')
+        finally:
+            if descriptor >= 0:
+                os.close(descriptor)
+        return True
+    except OSError:
+        return False
+
+
 def _read_file_history(limit=100):
     path = _file_history_path()
     if not os.path.isfile(path):
@@ -3901,14 +3945,22 @@ class MainWindow(QMainWindow):
         if not prompt or (self.worker and self.worker.isRunning()):
             return
         action_request = None if planning else build_local_action_request(prompt)
-        if action_request and not approve_local_action_request(self, action_request):
-            self.append('You', prompt)
-            self.append('Paksa AI — Action not approved', 'No changes were made. You can submit the request again if you want to review it.')
-            self.prompt.clear()
-            self.status.setText('Action cancelled — no changes made')
-            return
+        if action_request:
+            _record_local_action_event(action_request, 'requested')
+            if not approve_local_action_request(self, action_request):
+                _record_local_action_event(action_request, 'declined')
+                self.append('You', prompt)
+                self.append('Paksa AI — Action not approved', 'No changes were made. You can submit the request again if you want to review it.')
+                self.prompt.clear()
+                self.status.setText('Action cancelled — no changes made')
+                return
+            _record_local_action_event(action_request, 'approved')
         local_handled, local_answer = (False, '') if planning else handle_local_command(prompt)
         if local_handled:
+            if action_request:
+                failure_markers = ('could not ', 'not installed', 'unavailable', 'please include', 'limited to ')
+                outcome = 'failed' if local_answer.lower().startswith(failure_markers) else 'completed'
+                _record_local_action_event(action_request, outcome)
             self.messages.append({'role': 'user', 'content': prompt})
             self.messages.append({'role': 'assistant', 'content': local_answer})
             self.append('You', prompt)
