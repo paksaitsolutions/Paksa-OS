@@ -211,3 +211,6 @@ Bug reports, ideas and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBU
 The build scripts, configuration and artwork in this repository are licensed under the [GNU General Public License v3.0](LICENSE). Software included in the ISO keeps its own licenses.
 
 Paksa OS is an independent project by Paksa IT Solutions. It is not affiliated with or endorsed by Canonical, KDE or Mozilla. Ubuntu is a trademark of Canonical Ltd., and other names belong to their owners.
+
+
+Paksa AI file tools include a private local action history and guarded undo for supported folder creation, file rename and file move operations.
