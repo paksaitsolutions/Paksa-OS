@@ -1,20 +1,41 @@
 # Desktop and Applications
 
-Paksa OS uses KDE Plasma and a curated set of Linux desktop applications.
+Paksa OS uses KDE Plasma as its desktop environment and supplies a curated set of applications for common personal and professional work.
 
 ## Desktop experience
 
-The project includes a taskbar and application launcher, desktop icons, window snapping, light and dark themes, custom wallpapers, login and boot branding, KDE System Settings, and a live desktop session with graphical installer.
+The repository provides:
+
+- Taskbar, application launcher, desktop icons and window snapping.
+- Coordinated light and dark Plasma themes.
+- Paksa wallpapers, login screen, boot splash and installer artwork.
+- KDE System Settings, Discover and desktop utilities.
+- Live session for evaluation and a Calamares installer.
+
+![Paksa OS desktop](images/desktop.png)
 
 ## Paksa OS Center
 
-Paksa OS Center is the first-run desktop hub. The README describes shortcuts for browsing, email, installing applications, connecting a phone, backing up files and running Windows applications. It also presents security and performance information in plain language.
+Paksa OS Center is the main status and guided-control interface. Its tabs are:
 
-Its checks and controls are diagnostics and guided actions, not a guarantee that the system is secure or fast on every configuration. Review any proposed change before applying it.
+- **Welcome:** shortcuts to common desktop tasks.
+- **Security:** firewall, updates, AppArmor, Secure Boot, Guard, malware signatures, safe DNS, phone access, USB, camera, encryption and backup checks.
+- **Speed:** power profile, memory, disk space, startup time and startup applications.
+- **Attacks:** recent Guard events and decisions for processes that Guard has frozen.
+
+The Center explains findings in plain language. It is a diagnostic and guided-control interface, not a certification that the computer is secure.
+
+![Paksa OS Center](images/center.png)
+
+## Daily Jobs
+
+Daily Jobs provides optional, user-session chores. Every job starts disabled. Users can enable sorting of Downloads, moving old files to Trash, converting selected files to PDF in a restricted environment, generating a weekly DOCX report and scheduling reminders.
+
+The History tab records work. File sorting avoids overwriting names and supports undo when paths remain available. Old downloads go to desktop Trash rather than permanent deletion. See [Daily Jobs](Daily-Jobs).
 
 ## Included application categories
 
-| Category | Examples |
+| Category | Examples from the package manifest |
 |---|---|
 | Web and communication | Firefox, Evolution |
 | Office and productivity | LibreOffice Writer, Calc, Impress, Draw, Math |
@@ -25,33 +46,19 @@ Its checks and controls are diagnostics and guided actions, not a guarantee that
 | Remote access and downloads | KRDC, qBittorrent |
 | Passwords and encrypted files | KeePassXC, Plasma Vault |
 | Backup and recovery | Kup, Timeshift |
-| Security | ClamAV, UFW and system security tooling |
+| Security | ClamAV, UFW, AppArmor and Paksa Guard |
 | Games | KPatience, KMines |
 
-The exact installed set is controlled by `config/packages.list`. Dependencies may add supporting packages not listed as end-user applications.
+The exact installed packages are controlled by `config/packages.list`. Dependencies may add supporting packages.
 
 ## Install more software
 
-Use KDE Discover / Software Center. The package list includes Flatpak and Discover's Flatpak backend; Flathub is available after setup according to the README.
-
-Prefer official distribution repositories or trusted application publishers. Review permissions and publisher identity before installing third-party software.
+Use KDE Discover / Software Center. The package manifest includes Flatpak and Discover's Flatpak backend. Flathub availability depends on setup and repository configuration. Prefer trusted publishers and review application permissions before installing third-party software.
 
 ## Language and accessibility
 
-The package list includes fonts for multiple scripts, Chinese/Japanese/Korean input method support, spell-check dictionaries, Orca screen reader, and speech-dispatcher components. Exact availability depends on package installation and user configuration.
+The package manifest includes fonts for multiple scripts, Chinese/Japanese/Korean input methods, spell-check dictionaries, Orca screen reader and speech-dispatcher components. Actual language and accessibility behavior depends on installed packages and user configuration.
 
-## Daily jobs
+## Hardware controls
 
-**Daily jobs** does small chores by itself. Every job is off until you turn it on, nothing is overwritten, and **History** shows what was done.
-
-| Job | What it does |
-|---|---|
-| Sort Downloads | Moves files into folders such as Documents, Pictures and Installers once a day. You can undo it |
-| Move old downloads to Trash | Moves files older than the time you choose. You can restore them from Trash |
-| Make PDFs | Turns documents, spreadsheets, presentations and pictures in the folder “Make PDF” into PDFs. Each is opened locked in, without internet, other files or macros |
-| Weekly report | Writes a Word document about security, updates, disk space and what the jobs did |
-| Reminders | Shows a notification once, every day, on workdays or every week |
-
-- Files are sorted by their name ending. Hidden files, folders, links and downloads that are still running are left alone.
-- If the computer was off, a reminder still appears up to 12 hours later.
-- Everything stays on the computer. The settings are in `~/.config/paksa/jobs.json` and the history is in `~/.local/state/paksa/`.
+Paksa OS Center exposes supported actions for phone connectivity, camera control, USB restrictions and other desktop settings. Some changes require administrator authentication. Company policy may override user-level choices on managed computers.
