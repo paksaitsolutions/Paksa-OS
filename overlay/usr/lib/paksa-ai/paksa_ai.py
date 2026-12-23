@@ -2080,6 +2080,30 @@ def _format_paksa_guard_alerts():
 
 
 
+
+def _paksa_guard_triage_guidance(events):
+    """Return conservative, deterministic review guidance for known Guard alert families."""
+    guidance = []
+    titles = {event['title'].lower() for event in events}
+    if any('ransomware' in title for title in titles):
+        guidance.append('Possible ransomware: do not resume an unfamiliar frozen program. Follow the decision prompt in Paksa OS Center → Attacks; if the activity is not recognized, disconnect the computer from the network and inspect files before reconnecting.')
+    if any('controlling this computer from the network' in title for title in titles):
+        guidance.append('Remote command session: if you do not recognize the activity, keep the Guard containment decision in place, disconnect from the network and seek trusted technical help.')
+    if any('password' in title for title in titles):
+        guidance.append('Password guessing: if the attempts were not yours, change the affected account password using trusted system settings and review who can access the computer.')
+    if any('administrator' in title or 'administrators or passwords' in title for title in titles):
+        guidance.append('Privilege or account-policy change: verify that the administrator or policy change was authorized. If not, disconnect from the network and get trusted technical help.')
+    if any('new key' in title for title in titles):
+        guidance.append('Login key change: verify the new SSH login key belongs to you. If not, remove the unknown key using trusted account administration and review account access.')
+    if any('turned off' in title for title in titles):
+        guidance.append('Protection setting changed: check the firewall, AppArmor or automatic-update setting in Paksa OS Center and restore it if the change was not intentional.')
+    if any('set to start' in title or 'software sources changed' in title or 'remote login settings changed' in title for title in titles):
+        guidance.append('Startup or remote-access configuration changed: confirm the change came from an application or administrator you trust; investigate unknown changes before allowing them to persist.')
+    if not guidance and events:
+        guidance.append('Review the event details and decide whether each change matches an action you or trusted software performed. Escalate unexplained critical alerts.')
+    return guidance
+
+
 def _format_paksa_guard_incident_report():
     """Build a bounded, local timeline from personal Guard alerts without inferring causality."""
     events, error = _load_paksa_guard_alerts(limit=50)
@@ -2110,6 +2134,8 @@ def _format_paksa_guard_incident_report():
         frozen = f"; frozen processes recorded: {event['frozen_count']}" if event['frozen_count'] else ''
         lines.append(f"#{event['id']} | {when} | {event['level'].upper()} | {event['title']}{frozen}{decision}")
         lines.append(event['text'])
+    lines.extend(['', 'Triage guidance (rule-based; verify before acting):'])
+    lines.extend('• ' + item for item in _paksa_guard_triage_guidance(ordered))
     lines.extend([
         '',
         'Assessment limits: this report summarizes only the current user’s available Guard feed (up to 50 events).',
