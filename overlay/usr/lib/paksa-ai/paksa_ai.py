@@ -1058,9 +1058,12 @@ class MainWindow(QMainWindow):
             self.chatgpt_signin_button.setText('Disconnect ChatGPT')
             self.chatgpt_account_label.setText(('ChatGPT plan connected: ' if self.chatgpt_profile.get('sharing') else 'ChatGPT signed in: ') + self.chatgpt_profile.get('email', 'account'))
             self.manage_usage_button.setVisible(bool(self.chatgpt_profile.get('sharing')))
-        top.addWidget(self.chatgpt_signin_button)
-        top.addWidget(self.chatgpt_account_label)
-        top.addWidget(self.manage_usage_button)
+        account_row = QHBoxLayout()
+        account_row.addWidget(self.chatgpt_signin_button)
+        account_row.addWidget(self.chatgpt_account_label)
+        account_row.addWidget(self.manage_usage_button)
+        account_row.addStretch(1)
+        layout.insertLayout(1, account_row)
         self.append('Paksa AI', 'Welcome to Paksa AI Free. Basic OS assistance works locally without an API key. Type “help” to see what I can do. Connect ChatGPT or add your own API key for general cloud AI chat.')
 
     def append(self, speaker, text):
@@ -1674,6 +1677,9 @@ class MainWindow(QMainWindow):
             except Exception:
                 api_key = None
         if not auth_type:
+            self.messages.append({'role': 'user', 'content': prompt})
+            self.messages.append({'role': 'assistant', 'content': 'Free local mode can handle basic Paksa OS tasks. Type help to see commands.'})
+            self.append('You', prompt)
             self.append('Paksa AI — Free local assistant',
                 'I can handle basic Paksa OS tasks locally without an API key. Type “help” to see available commands. For general AI chat, connect an eligible ChatGPT plan or add your own OpenAI API key in Settings.')
             self.status.setText('Free local mode — no cloud AI connection')
