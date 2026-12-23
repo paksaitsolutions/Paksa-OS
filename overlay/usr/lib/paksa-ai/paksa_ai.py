@@ -2232,7 +2232,7 @@ def handle_local_command(text):
             '• Maintenance: check for available system updates (read-only); open the software center to install updates.\n'
             '• Workflows: create and run saved desktop routines from allowlisted apps using the Workflows button.\n'
             '• Notifications: say “notify me <message>” to show a desktop notification.\n'
-            '• Security: “review security alerts” reads your personal Paksa Guard alerts (read-only).\n'
+            '• Security: “review security alerts” reads your personal Guard alerts; “review guard integrity” shows the scheduled log-link check (read-only).\n'
             'These are local, allowlisted actions. Paksa AI never runs arbitrary shell commands.'
         )
     if command in ('system status', 'show system status', 'check system status', 'system info', 'computer status', 'device status', 'battery status', 'what is my battery level', 'how much disk space', 'how much ram', 'how is my computer'):
