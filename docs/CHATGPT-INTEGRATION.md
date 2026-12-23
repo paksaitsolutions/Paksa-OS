@@ -24,7 +24,7 @@ Paksa AI is the native desktop assistant included with Paksa OS. Its free local 
 1. Build and boot or install Paksa OS.
 2. Open the application launcher and search for **Paksa AI**.
 3. Use the free local assistant immediately; type **help** to see supported local commands. These tasks do not require sign-in, an API key, or internet access.
-4. Select **Continue with ChatGPT** to sign in through OpenAI in your browser. The app requests identity and optional ChatGPT-plan usage permission. Credentials are stored in the desktop keyring. Make sure KDE Wallet or a Secret Service-compatible keyring is available and unlocked.
+4. Select **Open ChatGPT Free** to use the official ChatGPT Free website in your browser, or select **Continue with ChatGPT** to connect an account to Paksa AI through OpenAI's secure sign-in flow. The app requests identity and optional ChatGPT-plan usage permission. Credentials are stored in the desktop keyring. Make sure KDE Wallet or a Secret Service-compatible keyring is available and unlocked.
 5. Eligible ChatGPT Plus and Pro accounts can authorize plan usage for cloud AI requests in this open-source integration. ChatGPT Free accounts can sign in, but Free-plan inference is not currently available through this plan-sharing flow. Alternatively, add your own OpenAI API key in **Settings**; API usage is billed separately.
 6. Start an eligible cloud chat. Press **Ctrl+Enter** or click **Send** to submit a message. Local OS commands are handled locally and do not consume cloud usage.
 7. Use **Attach image** to include an image with your next message, or **Attach PDF** to extract selectable PDF text into the next message.
@@ -59,7 +59,7 @@ Free local OS commands run on the device and are not sent to OpenAI. When connec
 
 ## Free access and ChatGPT plan eligibility
 
-Paksa AI Free's local assistant is available to everyone and does not require sign-in or cloud credits. ChatGPT identity sign-in is available through OpenAI's open-source integration. However, current ChatGPT-plan inference eligibility for this flow is limited to eligible Plus and Pro accounts; a ChatGPT Free account can sign in but will remain in free local mode unless it adds its own API key. Go/Business eligibility and any later OpenAI changes must be confirmed against the current OpenAI integration documentation. Paksa OS does not represent its local assistant as the ChatGPT Free model.
+Paksa AI Free's local assistant is available to everyone and does not require sign-in or cloud credits. The **Open ChatGPT Free** action opens the official ChatGPT website, where users can sign in and use the ChatGPT Free experience directly in their browser. ChatGPT identity sign-in is available through OpenAI's open-source integration. However, current ChatGPT-plan inference eligibility for this flow is limited to eligible Plus and Pro accounts; a ChatGPT Free account can sign in but will remain in free local mode unless it adds its own API key. Go/Business eligibility and any later OpenAI changes must be confirmed against the current OpenAI integration documentation. Paksa OS does not represent its local assistant as the ChatGPT Free model.
 
 ## Known limitations
 
