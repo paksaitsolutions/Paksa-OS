@@ -70,20 +70,79 @@ class Log:
         os.rename(path + ".new", path)
 
 
-def check_log():
-    before, n = b"", 0
+def write_check_status(result, events=0, checksum="", failure_line=None, detail=""):
+    """Publish a small root-owned status record for unprivileged read-only consumers."""
+    path = f"{STATE}/log-integrity.json"
+    temporary = path + ".new"
+    record = {"schema": 1, "checked_at": int(time.time()), "result": result,
+              "events": events, "last_checksum": checksum,
+              "failure_line": failure_line, "detail": clean(detail, 240)}
+    fd = -1
     try:
-        with open(LOG, "rb") as f:
-            for n, line in enumerate(f, 1):
-                try: event = json.loads(line)
-                except ValueError: event = {}
-                if event.get("id") != n or event.get("previous") != hashlib.sha256(before).hexdigest():
-                    print(f"The log was changed at or just before line {n}."); return 1
+        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC |
+                     getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0), 0o644)
+        os.fchmod(fd, 0o644)
+        with os.fdopen(fd, "w", encoding="utf-8") as target:
+            fd = -1
+            json.dump(record, target, ensure_ascii=True, separators=(",", ":"))
+            target.write("\\n")
+            target.flush()
+            os.fsync(target.fileno())
+        os.replace(temporary, path)
+        directory = os.open(STATE, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        try: os.fsync(directory)
+        finally: os.close(directory)
+    finally:
+        if fd >= 0: os.close(fd)
+
+
+def check_log():
+    """Check internal hash links; report honestly that the final record has no external anchor."""
+    before, n, failure_line = b"", 0, None
+    mismatch = ""
+    try:
+        with open(LOG, "rb") as source:
+            for n, line in enumerate(source, 1):
+                try:
+                    event = json.loads(line)
+                except (ValueError, UnicodeDecodeError):
+                    event = {}
+                valid = (isinstance(event, dict)
+                         and type(event.get("id")) is int and event["id"] == n
+                         and type(event.get("time")) is int and event["time"] >= 0
+                         and event.get("level") in LEVELS
+                         and isinstance(event.get("title"), str)
+                         and isinstance(event.get("text"), str)
+                         and isinstance(event.get("frozen", []), list)
+                         and event.get("previous") == hashlib.sha256(before).hexdigest())
+                if not valid:
+                    failure_line, mismatch = n, f"invalid event or hash link at line {n}"
+                    break
                 before = line
     except FileNotFoundError:
-        pass
-    print(f"{n} events, no changes found. Last checksum: {hashlib.sha256(before).hexdigest()}")
-    return 0
+        n = 0
+    except OSError as error:
+        mismatch = f"could not read the event log: {error}"
+    checksum = hashlib.sha256(before).hexdigest() if n and not mismatch else ""
+    if mismatch:
+        result = "mismatch"
+        print(f"Guard log integrity check failed: {mismatch}.")
+        code = 1
+    elif n == 0:
+        result = "empty_log"
+        print("No Guard events are recorded; there is no event chain to verify.")
+        code = 0
+    else:
+        result = "consistent_unanchored"
+        print(f"{n} events; internal hash links are consistent. Last checksum: {checksum}")
+        print("LIMITATION: the final record has no independent trusted checksum; a tail edit or truncation cannot be ruled out.")
+        code = 0
+    try:
+        write_check_status(result, n, checksum, failure_line, mismatch)
+    except OSError as error:
+        print(f"Could not publish the read-only verification status: {error}.")
+        return 2
+    return code
 
 
 # ---------- Programs ----------
