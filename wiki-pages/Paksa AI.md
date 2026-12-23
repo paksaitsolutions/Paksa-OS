@@ -116,6 +116,10 @@ Paksa AI's Security check is a read-only local posture review of UFW firewall st
 
 The report is advisory. It does not elevate privileges, change settings, install updates or prove that a machine is free of vulnerabilities. A listening socket is not by itself proof that a service is reachable from the internet.
 
+## Local conversation auto-save
+
+Local conversation auto-save is optional and disabled by default. When enabled, Paksa AI stores bounded text-only conversation sessions on the device under the user's state directory. The conversation directory and session files use owner-only permissions, and updates use atomic file replacement. At startup, Paksa AI asks before restoring the previous active session. Image and file attachments are not saved and must be attached again. Turning auto-save off stops future writes but leaves existing session files in place; remove them manually from `~/.local/state/paksa-ai/conversations/` or the equivalent `$XDG_STATE_HOME` location if you want to delete them.
+
 ## Export and privacy
 
 Chat export is explicit and supports JSON or Markdown. Paksa AI does not automatically save chat history. Memory notes and desktop settings are local, but content attached or entered into cloud requests is processed by the selected OpenAI service under the applicable account and service terms.
