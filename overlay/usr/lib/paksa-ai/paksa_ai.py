@@ -2958,7 +2958,7 @@ class MainWindow(QMainWindow):
         if not approved_text:
             QMessageBox.information(self, 'Nothing to attach', 'The reviewed clipboard text is empty.')
             return
-        if len(approved_text) > maximum_chars + 100:
+        if len(approved_text) > maximum_chars:
             QMessageBox.warning(
                 self, 'Clipboard text too long',
                 'Keep the reviewed text within 20,000 characters before attaching.',
