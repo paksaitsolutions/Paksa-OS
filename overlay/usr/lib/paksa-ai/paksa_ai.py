@@ -77,7 +77,7 @@ def _parse_kwin_window_context(output):
             except json.JSONDecodeError:
                 continue
             if isinstance(value, str):
-                value = re.sub(r'[\\x00-\\x1f\\x7f]+', ' ', value).strip()
+                value = re.sub(r'[\x00-\x1f\x7f]+', ' ', value).strip()
                 if value:
                     fields[key] = value[:256]
     if not fields.get('caption') and not fields.get('resourceClass') and not fields.get('resourceName'):
@@ -2551,10 +2551,10 @@ class MainWindow(QMainWindow):
             self, 'Select an application window',
             'KDE will show a targeting cursor. Click the application window you want Paksa AI to understand, or press Escape to cancel. '
             'Only its application class and window title will be read. You will review those details before attaching them; no screen image or document contents are captured.',
-            QMessageBox.StandardButton.Continue | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
             QMessageBox.StandardButton.Cancel,
         )
-        if answer != QMessageBox.StandardButton.Continue:
+        if answer != QMessageBox.StandardButton.Yes:
             return
         process = QProcess(self)
         process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
