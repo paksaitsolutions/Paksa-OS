@@ -3,6 +3,8 @@
 import base64
 import json
 import mimetypes
+import platform
+import re
 import queue
 import wave
 import os
@@ -16,7 +18,7 @@ import urllib.error
 import urllib.request
 
 import keyring
-from PyQt6.QtCore import QSettings, QThread, QTimer, Qt, pyqtSignal
+from PyQt6.QtCore import QDesktopServices, QSettings, QThread, QTimer, Qt, QUrl, pyqtSignal
 from PyQt6.QtWidgets import (
     QApplication, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout,
     QFileDialog, QLabel, QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit,
@@ -54,7 +56,7 @@ class SettingsDialog(QDialog):
         self.model = QLineEdit(QSettings('PaksaIT', 'PaksaAI').value('model', DEFAULT_MODEL))
         self.api_key = QLineEdit()
         self.api_key.setEchoMode(QLineEdit.EchoMode.Password)
-        self.api_key.setPlaceholderText('Paste your personal OpenAI API key')
+        self.api_key.setPlaceholderText('Optional: your personal OpenAI API key')
         try:
             secure_keyring()
             self.api_key.setText(keyring.get_password(KEYRING_SERVICE, KEYRING_USERNAME) or '')
@@ -64,8 +66,8 @@ class SettingsDialog(QDialog):
         form.addRow('OpenAI model', self.model)
         form.addRow('Personal API key', self.api_key)
         note = QLabel(
-            'Your API key is stored in the desktop keyring, not in a plain-text settings file. '
-            'API usage is billed separately by OpenAI. Do not use a shared key.'
+            'A personal API key is optional. It is stored in the desktop keyring, not in plain text. '
+            'API usage is billed separately. Free local OS tasks do not need a key.'
         )
         note.setWordWrap(True)
         buttons = QDialogButtonBox(
@@ -83,10 +85,9 @@ class SettingsDialog(QDialog):
         api_key = self.api_key.text().strip()
         if not model:
             raise ValueError('Enter an OpenAI model name.')
-        if not api_key:
-            raise ValueError('Enter your personal OpenAI API key.')
-        secure_keyring()
-        keyring.set_password(KEYRING_SERVICE, KEYRING_USERNAME, api_key)
+        if api_key:
+            secure_keyring()
+            keyring.set_password(KEYRING_SERVICE, KEYRING_USERNAME, api_key)
         settings = QSettings('PaksaIT', 'PaksaAI')
         settings.setValue('model', model)
 
@@ -563,6 +564,163 @@ class SpeechWorker(QThread):
 
 
 
+LOCAL_APPS = {
+    'browser': ['firefox'], 'firefox': ['firefox'],
+    'files': ['dolphin'], 'file manager': ['dolphin'],
+    'terminal': ['konsole'], 'console': ['konsole'],
+    'text editor': ['kate'], 'kate': ['kate'],
+    'calculator': ['kcalc'], 'settings': ['systemsettings'],
+    'system settings': ['systemsettings'], 'software center': ['plasma-discover'],
+    'software': ['plasma-discover'], 'screenshot': ['spectacle'],
+    'photos': ['gwenview'], 'video player': ['vlc'],
+    'music player': ['elisa'], 'office': ['libreoffice'],
+    'writer': ['libreoffice', '--writer'], 'spreadsheet': ['libreoffice', '--calc'],
+}
+
+
+def _run_local_command(arguments, timeout=8):
+    executable = shutil.which(arguments[0])
+    if not executable:
+        raise RuntimeError(arguments[0] + ' is not installed on this system.')
+    result = subprocess.run(
+        [executable] + arguments[1:],
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        text=True, timeout=timeout, check=False,
+    )
+    if result.returncode != 0:
+        raise RuntimeError((result.stderr or result.stdout or 'System command failed.').strip()[:400])
+    return result.stdout.strip()
+
+
+def _system_status():
+    disk = shutil.disk_usage('/')
+    memory_total = memory_available = 0
+    try:
+        with open('/proc/meminfo', 'r', encoding='utf-8') as source:
+            for line in source:
+                if line.startswith('MemTotal:'):
+                    memory_total = int(line.split()[1])
+                elif line.startswith('MemAvailable:'):
+                    memory_available = int(line.split()[1])
+    except (OSError, ValueError, IndexError):
+        pass
+    battery = 'Battery information unavailable'
+    try:
+        for entry in os.listdir('/sys/class/power_supply'):
+            base = '/sys/class/power_supply/' + entry
+            try:
+                with open(base + '/type', 'r', encoding='utf-8') as source:
+                    if source.read().strip() != 'Battery':
+                        continue
+                with open(base + '/capacity', 'r', encoding='utf-8') as source:
+                    percent = source.read().strip()
+                try:
+                    with open(base + '/status', 'r', encoding='utf-8') as source:
+                        state = source.read().strip().lower()
+                except OSError:
+                    state = 'unknown'
+                battery = 'Battery: ' + percent + '% (' + state + ')'
+                break
+            except (OSError, ValueError):
+                continue
+    except OSError:
+        pass
+    wifi = 'Wi-Fi status unavailable'
+    volume = 'Audio status unavailable'
+    try:
+        wifi = 'Wi-Fi: ' + _run_local_command(['nmcli', '-t', '-f', 'WIFI', 'radio'])
+    except (RuntimeError, OSError, subprocess.TimeoutExpired):
+        pass
+    try:
+        volume = 'Audio: ' + _run_local_command(['wpctl', 'get-volume', '@DEFAULT_AUDIO_SINK@'])
+    except (RuntimeError, OSError, subprocess.TimeoutExpired):
+        pass
+    return '\n'.join([
+        'Paksa OS system status',
+        'Operating system: ' + platform.platform(),
+        'Processor architecture: ' + platform.machine(),
+        'Disk free: ' + str(round(disk.free / (1024 ** 3), 1)) + ' GB of ' + str(round(disk.total / (1024 ** 3), 1)) + ' GB',
+        'Memory available: ' + (str(round(memory_available / 1024)) + ' MB of ' + str(round(memory_total / 1024)) + ' MB' if memory_total else 'unavailable'),
+        battery, wifi, volume,
+    ])
+
+
+def handle_local_command(text):
+    """Only explicit, allowlisted desktop actions; never execute user-provided shell text."""
+    command = re.sub(r'\s+', ' ', text.strip().lower())
+    if command in ('help', 'what can you do', 'what can paksa ai do', 'show local commands'):
+        return True, (
+            'Free Paksa OS assistant — available without an API key:\n'
+            '• Open apps: browser, files, terminal, text editor, calculator, settings, software center, screenshot, photos, video player, music player, office, writer, spreadsheet.\n'
+            '• System status: battery, memory, disk space, Wi-Fi and audio volume.\n'
+            '• Controls: volume up/down/mute/unmute; Wi-Fi on/off; Bluetooth on/off; lock screen.\n'
+            'These are local, allowlisted actions. Paksa AI never runs arbitrary shell commands.'
+        )
+    if command in ('system status', 'system info', 'computer status', 'device status', 'battery status', 'how is my computer'):
+        try:
+            return True, _system_status()
+        except Exception as exc:
+            return True, 'Could not read all system details: ' + str(exc)
+    action = None
+    response = ''
+    commands = {
+        'volume up': (['wpctl', 'set-volume', '@DEFAULT_AUDIO_SINK@', '5%+'], 'Volume increased by 5%.'),
+        'increase volume': (['wpctl', 'set-volume', '@DEFAULT_AUDIO_SINK@', '5%+'], 'Volume increased by 5%.'),
+        'volume down': (['wpctl', 'set-volume', '@DEFAULT_AUDIO_SINK@', '5%-'], 'Volume decreased by 5%.'),
+        'decrease volume': (['wpctl', 'set-volume', '@DEFAULT_AUDIO_SINK@', '5%-'], 'Volume decreased by 5%.'),
+        'mute': (['wpctl', 'set-mute', '@DEFAULT_AUDIO_SINK@', '1'], 'Audio muted.'),
+        'mute volume': (['wpctl', 'set-mute', '@DEFAULT_AUDIO_SINK@', '1'], 'Audio muted.'),
+        'unmute': (['wpctl', 'set-mute', '@DEFAULT_AUDIO_SINK@', '0'], 'Audio unmuted.'),
+        'unmute volume': (['wpctl', 'set-mute', '@DEFAULT_AUDIO_SINK@', '0'], 'Audio unmuted.'),
+        'wifi on': (['nmcli', 'radio', 'wifi', 'on'], 'Wi-Fi enabled.'),
+        'turn wifi on': (['nmcli', 'radio', 'wifi', 'on'], 'Wi-Fi enabled.'),
+        'wifi off': (['nmcli', 'radio', 'wifi', 'off'], 'Wi-Fi disabled.'),
+        'turn wifi off': (['nmcli', 'radio', 'wifi', 'off'], 'Wi-Fi disabled.'),
+        'bluetooth on': (['bluetoothctl', 'power', 'on'], 'Bluetooth enabled.'),
+        'bluetooth off': (['bluetoothctl', 'power', 'off'], 'Bluetooth disabled.'),
+        'lock screen': (['loginctl', 'lock-session'], 'Locking the screen.'),
+        'lock my computer': (['loginctl', 'lock-session'], 'Locking the screen.'),
+    }
+    if command in commands:
+        action, response = commands[command]
+    elif command in ('wifi status', 'check wifi'):
+        try:
+            return True, 'Wi-Fi: ' + _run_local_command(['nmcli', '-t', '-f', 'WIFI', 'radio'])
+        except Exception as exc:
+            return True, 'Could not read Wi-Fi status: ' + str(exc)
+    elif command in ('bluetooth status', 'check bluetooth'):
+        try:
+            output = _run_local_command(['bluetoothctl', 'show'])
+            state = next((line.strip() for line in output.splitlines() if 'Powered:' in line), 'Power state unavailable')
+            return True, 'Bluetooth: ' + state
+        except Exception as exc:
+            return True, 'Could not read Bluetooth status: ' + str(exc)
+    else:
+        match = re.fullmatch(r'(?:open|launch|start)\s+(.+)', command)
+        if not match:
+            return False, ''
+        app_name = match.group(1).strip()
+        if app_name not in LOCAL_APPS:
+            return True, 'I can open these installed apps: ' + ', '.join(sorted(LOCAL_APPS)) + '.'
+        action = LOCAL_APPS[app_name]
+        executable = shutil.which(action[0])
+        if not executable:
+            return True, 'The ' + app_name + ' application is not installed.'
+        try:
+            subprocess.Popen(
+                [executable] + action[1:], stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+            )
+            return True, 'Opened ' + app_name + '.'
+        except OSError as exc:
+            return True, 'Could not open ' + app_name + ': ' + str(exc)
+    try:
+        _run_local_command(action)
+        return True, response
+    except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
+        return True, 'Could not complete that local action: ' + str(exc)
+
+
 class PromptEdit(QPlainTextEdit):
     sendRequested = pyqtSignal()
 
@@ -663,7 +821,7 @@ class MainWindow(QMainWindow):
         root.setLayout(layout)
         self.setCentralWidget(root)
         self.prompt.sendRequested.connect(self.send_message)
-        self.append('Paksa AI', 'Welcome. Add your personal OpenAI API key in Settings to begin.')
+        self.append('Paksa AI', 'Welcome to Paksa AI Free. Basic OS assistance works locally without an API key. Type “help” to see what I can do. Connect ChatGPT or add your own API key for general cloud AI chat.')
 
     def append(self, speaker, text):
         self.transcript.appendPlainText(speaker + '\n' + text + '\n')
@@ -1178,6 +1336,48 @@ class MainWindow(QMainWindow):
         super().closeEvent(event)
 
     def send_message(self):
+        prompt = self.prompt.toPlainText().strip()
+        if not prompt or (self.worker and self.worker.isRunning()):
+            return
+        local_handled, local_answer = handle_local_command(prompt)
+        if local_handled:
+            self.messages.append({'role': 'user', 'content': prompt})
+            self.messages.append({'role': 'assistant', 'content': local_answer})
+            self.append('You', prompt)
+            self.append('Paksa AI — Free local assistant', local_answer)
+            self.prompt.clear()
+            self.status.setText('Local task completed')
+            return
+        try:
+            secure_keyring()
+            api_key = keyring.get_password(KEYRING_SERVICE, KEYRING_USERNAME)
+        except Exception as exc:
+            api_key = None
+            self.status.setText('Local assistant ready — secure keyring unavailable')
+        if not api_key:
+            self.append('Paksa AI — Free local assistant',
+                'I can handle basic Paksa OS tasks locally without an API key. Type “help” to see available commands. For general AI chat, connect an eligible ChatGPT plan or add your own OpenAI API key in Settings.')
+            self.status.setText('Free local mode — no cloud AI connection')
+            self.prompt.clear()
+            return
+        model = QSettings('PaksaIT', 'PaksaAI').value('model', DEFAULT_MODEL)
+        user_content = [{'type': 'input_text', 'text': prompt}]
+        user_content.extend(self.pending_attachments)
+        self.messages.append({'role': 'user', 'content': user_content})
+        self.append('You', prompt + (' [with ' + str(len(self.pending_attachments)) + ' attachment(s)]' if self.pending_attachments else ''))
+        self.pending_attachments.clear()
+        self.prompt.clear()
+        self.send_button.setEnabled(False)
+        self.status.setText('Thinking with OpenAI API…')
+        self.worker = ResponseWorker(api_key, model, list(self.messages))
+        self.transcript.appendPlainText('Paksa AI')
+        self.worker.chunk_received.connect(self.on_chunk)
+        self.worker.succeeded.connect(self.on_success)
+        self.worker.failed.connect(self.on_failure)
+        self.worker.finished.connect(lambda: self.send_button.setEnabled(True))
+        self.worker.start()
+
+
         prompt = self.prompt.toPlainText().strip()
         if not prompt or (self.worker and self.worker.isRunning()):
             return
