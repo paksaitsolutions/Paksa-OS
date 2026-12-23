@@ -820,7 +820,7 @@ def load_chatgpt_access_token(profile):
         headers={'Content-Type': 'application/x-www-form-urlencoded'}, method='POST',
     )
     try:
-        with urllib.request.urlopen(request, timeout=30) as response:
+        with oauth_urlopen(request, timeout=30) as response:
             refreshed = json.loads(response.read().decode('utf-8'))
     except urllib.error.HTTPError as exc:
         raise RuntimeError('ChatGPT sign-in expired or was revoked. Please sign in again.') from exc
@@ -924,7 +924,7 @@ class ChatGPTSignInWorker(QThread):
                 headers={'Content-Type': 'application/x-www-form-urlencoded'}, method='POST',
             )
             try:
-                with urllib.request.urlopen(request, timeout=30) as response:
+                with oauth_urlopen(request, timeout=30) as response:
                     credentials = json.loads(response.read().decode('utf-8'))
             except urllib.error.HTTPError as exc:
                 raise RuntimeError('ChatGPT could not complete the sign-in exchange. Please retry.') from exc
@@ -940,10 +940,11 @@ class ChatGPTSignInWorker(QThread):
             )
             if not secrets.compare_digest(str(claims.get('nonce', '')), nonce):
                 raise RuntimeError('ChatGPT identity nonce validation failed. Please retry sign-in.')
+            if callback.get('iss') and callback['iss'] != 'https://auth.openai.com':
+                raise RuntimeError('ChatGPT authorization issuer validation failed.')
             scopes = credentials.get('scope', callback.get('scope', '')).split()
             credentials['scopes'] = scopes
             credentials['expires_at'] = time.time() + int(credentials.get('expires_in', 3600))
-            keyring.set_password(KEYRING_SERVICE, _chatgpt_token_key(client_id), json.dumps(credentials))
             profile = {
                 'client_id': client_id,
                 'subject': claims.get('sub', ''),
@@ -954,6 +955,9 @@ class ChatGPTSignInWorker(QThread):
             }
             if not profile['subject']:
                 raise RuntimeError('ChatGPT returned no stable account identifier.')
+            if profile['sharing'] and not credentials.get('access_token'):
+                raise RuntimeError('ChatGPT granted plan usage but returned no access token.')
+            keyring.set_password(KEYRING_SERVICE, _chatgpt_token_key(client_id), json.dumps(credentials))
             self.succeeded.emit(profile)
         except Exception as exc:
             self.failed.emit(str(exc))
