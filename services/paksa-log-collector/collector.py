@@ -20,9 +20,9 @@ from pathlib import Path
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-MAX_BODY = 1_000_000
+MAX_BODY = 16_000_000
 MAX_EVENTS = 100
-MAX_LINE = 8192
+MAX_LINE = 131072
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 LEVELS = {"critical", "warning", "notice"}
 
