@@ -44,9 +44,9 @@ Choose a **Work mode** beside the message composer to tailor Paksa AI to the tas
 12. Use **Capture screen** to request a primary-display screenshot, review the image, and explicitly attach it to your next message. It is not sent until you send that message. Avoid capturing sensitive information.
 13. Use **Capture app window** to open the desktop portal's window chooser. Select one window, review the screenshot, and explicitly approve attaching it to your next message. If the portal does not support user-selected windows, the feature reports unavailable and does not capture the whole screen instead.
 14. Use **Select app window** to choose a window with KDE’s targeting cursor. Review the app class and title and approve attaching the text-only details; Escape cancels selection. The feature does not read or capture the app’s document contents.
-13. Use the **Workflows** dialog to save and run named routines of up to 12 allowlisted applications; each run is previewed and requires confirmation.
-14. Use **Security check** to run a read-only local review of common security controls. Review any WARN, REVIEW or UNKNOWN result; the report is advisory and is not a penetration test.
-15. Use **Export chat** to save the current conversation as JSON or Markdown. Paksa AI does not save chat history automatically.
+15. Use the **Workflows** dialog to save and run named routines of up to 12 allowlisted applications; each run is previewed and requires confirmation.
+16. Use **Security check** to run a read-only local review of common security controls. Review any WARN, REVIEW or UNKNOWN result; the report is advisory and is not a penetration test.
+17. Use **Export chat** to save the current conversation as JSON or Markdown. Paksa AI does not save chat history automatically.
 
 Create and manage API keys at https://platform.openai.com/api-keys. API usage is billed separately from ChatGPT subscriptions. The model must be enabled for the user's API project.
 
