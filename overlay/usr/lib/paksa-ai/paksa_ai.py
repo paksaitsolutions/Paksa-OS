@@ -109,7 +109,7 @@ def _record_file_action(operation, source=None, destination=None, undoable=False
         path = _file_history_path()
         with open(path, 'a', encoding='utf-8') as history:
             os.chmod(path, 0o600)
-            history.write(json.dumps(entry, ensure_ascii=False) + '\\n')
+            history.write(json.dumps(entry, ensure_ascii=False) + '\n')
         return True
     except OSError:
         return False
@@ -326,46 +326,99 @@ class FileToolsDialog(QDialog):
             self.report_error('Could not open Trash', exc)
 
     def show_history(self):
-        entries = _read_file_history()
         dialog = QDialog(self)
         dialog.setWindowTitle('Paksa AI — File action history')
-        dialog.setMinimumSize(620, 360)
+        dialog.setMinimumSize(700, 440)
+        search = QLineEdit()
+        search.setPlaceholderText('Search action, file name or path…')
+        period = QComboBox()
+        period.addItem('All dates', 0)
+        period.addItem('Today', 1)
+        period.addItem('Last 7 days', 7)
+        period.addItem('Last 30 days', 30)
         view = QPlainTextEdit()
         view.setReadOnly(True)
-        lines = []
-        for item in reversed(entries):
-            operation = str(item.get('operation', 'unknown')).replace('_', ' ').title()
-            stamp = str(item.get('timestamp', ''))
-            target = item.get('destination') or item.get('source') or ''
-            lines.append(stamp + ' — ' + operation + (' — ' + os.path.basename(target) if target else ''))
-        view.setPlainText('\n'.join(lines) if lines else 'No file actions have been recorded yet.')
-        undo_button = QPushButton('Undo last supported action')
+        undo_button = QPushButton('Undo multiple actions…')
         close_button = QPushButton('Close')
+        filters = QHBoxLayout()
+        filters.addWidget(search, 1)
+        filters.addWidget(period)
         buttons = QHBoxLayout()
         buttons.addWidget(undo_button)
         buttons.addWidget(close_button)
         layout = QVBoxLayout(dialog)
-        layout.addWidget(QLabel('History is stored locally with restricted file permissions. File contents are never logged.'))
+        layout.addWidget(QLabel('Local history stores operation metadata only. Search and date filters affect display, not the log.'))
+        layout.addLayout(filters)
         layout.addWidget(view)
         layout.addLayout(buttons)
-        undo_button.clicked.connect(lambda: self.undo_from_history(dialog))
+
+        def refresh():
+            entries = _read_file_history(limit=10000)
+            query = search.text().strip().casefold()
+            days = period.currentData()
+            now = time.time()
+            lines = []
+            for item in reversed(entries):
+                stamp = str(item.get('timestamp', ''))
+                try:
+                    parsed = time.strptime(stamp, '%Y-%m-%dT%H:%M:%S%z')
+                    epoch = time.mktime(parsed)
+                except (ValueError, OverflowError):
+                    epoch = None
+                if days:
+                    if epoch is None:
+                        continue
+                    if days == 1:
+                        if time.strftime('%Y-%m-%d', parsed) != time.strftime('%Y-%m-%d'):
+                            continue
+                    elif now - epoch > days * 86400:
+                        continue
+                operation = str(item.get('operation', 'unknown')).replace('_', ' ').title()
+                source = str(item.get('source') or '')
+                destination = str(item.get('destination') or '')
+                target = destination or source
+                searchable = ' '.join((operation, source, destination, stamp)).casefold()
+                if query and query not in searchable:
+                    continue
+                lines.append(stamp + ' — ' + operation + (' — ' + target if target else ''))
+            view.setPlainText('\n'.join(lines) if lines else 'No matching file actions.')
+
+        search.textChanged.connect(refresh)
+        period.currentIndexChanged.connect(refresh)
+        undo_button.clicked.connect(lambda: self.undo_multiple_from_history(dialog))
         close_button.clicked.connect(dialog.accept)
+        refresh()
         dialog.exec()
 
-    def undo_from_history(self, dialog):
+    def undo_multiple_from_history(self, dialog):
+        count, accepted = QInputDialog.getInt(
+            dialog, 'Undo multiple actions', 'Maximum number of supported actions to undo:',
+            2, 1, 20, 1
+        )
+        if not accepted:
+            return
         if QMessageBox.question(
-            dialog, 'Confirm undo',
-            'Undo the most recent supported folder, rename, or move operation? The original location must still be available.',
+            dialog, 'Confirm multi-step undo',
+            'Undo up to ' + str(count) + ' most recent supported file operations? Each step is checked independently. The process stops at the first unsafe or unavailable action.',
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         ) != QMessageBox.StandardButton.Yes:
             return
-        try:
-            operation = _undo_last_file_action()
-            QMessageBox.information(dialog, 'Action undone', 'Undid: ' + operation.replace('_', ' '))
-            dialog.accept()
-        except (OSError, ValueError) as exc:
-            self.report_error('Could not undo action', exc)
+        completed = []
+        failure = None
+        for _ in range(count):
+            try:
+                completed.append(_undo_last_file_action())
+            except (OSError, ValueError) as exc:
+                failure = str(exc)
+                break
+        summary = 'Successfully undid ' + str(len(completed)) + ' action(s).'
+        if completed:
+            summary += '\n' + '\n'.join('• ' + item.replace('_', ' ') for item in completed)
+        if failure:
+            summary += '\nStopped safely: ' + failure
+        QMessageBox.information(dialog, 'Undo results', summary)
+        dialog.accept()
 
     def open_home(self):
         QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.expanduser('~')))
