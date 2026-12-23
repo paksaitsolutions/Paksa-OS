@@ -1,0 +1,73 @@
+# Daily Jobs
+
+Daily Jobs is a built-in desktop utility for recurring personal computer chores. It runs in the user's session and keeps a local history of what it did.
+
+**Every job is off by default.** Users choose which jobs to enable and can change their options at any time.
+
+## Available jobs
+
+### Sort Downloads
+
+Once a day, Paksa OS can move recognized, finished files from the user's Downloads folder into type-based folders such as Documents, Pictures, Videos and music, Archives and Installers.
+
+- Users choose an age threshold.
+- Hidden files, folders, symbolic links and files that appear to still be downloading are skipped.
+- Existing destination names are not overwritten; a free name is selected.
+- Each batch of moves is recorded in History and can be undone if the original and destination paths are still available.
+
+### Move old downloads to Trash
+
+Once a day, move files older than the selected age to the desktop Trash. This is not permanent deletion. Users can restore items through the normal desktop Trash interface.
+
+The job checks the Downloads folder and the known type folders created by sorting. It skips hidden entries, folders, symbolic links and unfinished files.
+
+### Make PDFs
+
+Place supported files in the **Make PDF** folder under Documents. The job can convert supported text documents, spreadsheets, presentations and pictures into PDF files.
+
+- Conversion runs using Bubblewrap isolation with separate namespaces, dropped capabilities, no network and restricted file access.
+- Macros are disabled in the LibreOffice conversion settings.
+- The original file is kept.
+- Successful conversions are placed alongside the source in the Make PDF folder.
+- Failed or unsupported files are moved to a **Could not convert** folder for review.
+
+The feature is not a guarantee that every file format, encrypted document or malformed file can be converted. Review the resulting PDF before sharing it.
+
+### Weekly report
+
+Generate a DOCX report covering the previous seven days, including:
+- Security checks needing attention.
+- Non-notice Paksa Guard events.
+- Package updates recorded in APT history.
+- Daily Jobs activity.
+- Available disk space.
+
+The report is saved in a Reports folder under Documents. It is a convenience summary, not a formal audit or incident report.
+
+### Reminders
+
+Create one-time, daily, weekday or selected-weekday reminders. Notifications are delivered in the user's desktop session. If the computer was off at the scheduled time, the service can deliver a reminder up to 12 hours late.
+
+## History and undo
+
+The History tab displays recent job activity. The history is bounded to the latest 300 entries. Sorting records file moves and supports undo. Undo may be incomplete if a file was moved, renamed or a conflicting path was created after the original job.
+
+Files moved to Trash are restored using desktop Trash, not the sort undo mechanism.
+
+## Where settings are stored
+
+- User preferences: `$XDG_CONFIG_HOME/paksa/jobs.json`, or `~/.config/paksa/jobs.json`.
+- Job state and history: `$XDG_STATE_HOME/paksa/`, or `~/.local/state/paksa/`.
+
+The user service is managed by systemd in the desktop session. If all jobs/reminders are off, the service can exit instead of polling continuously.
+
+## Safe-use recommendations
+
+1. Enable one job at a time and inspect its behavior.
+2. Start with a conservative age threshold.
+3. Keep backups for important files.
+4. Review the PDF output before distributing it.
+5. Check History after automatic sorting or cleanup.
+6. Remember that Trash is recoverable only while the items remain there.
+
+Daily Jobs is intentionally a small, transparent automation tool. It does not overwrite existing files or permanently delete old downloads as part of its normal cleanup flow.
