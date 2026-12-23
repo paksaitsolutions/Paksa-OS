@@ -326,6 +326,102 @@ def _save_assistant_memory(items):
             pass
 
 
+def _chat_sessions_directory():
+    state_home = os.environ.get('XDG_STATE_HOME') or os.path.join(os.path.expanduser('~'), '.local', 'state')
+    directory = os.path.join(state_home, 'paksa-ai', 'conversations')
+    os.makedirs(directory, mode=0o700, exist_ok=True)
+    try:
+        os.chmod(directory, 0o700)
+    except OSError:
+        pass
+    return directory
+
+
+def _chat_session_path(session_id):
+    if not isinstance(session_id, str) or not re.fullmatch(r'[0-9a-f]{32}', session_id):
+        raise ValueError('Invalid local conversation identifier.')
+    return os.path.join(_chat_sessions_directory(), session_id + '.json')
+
+
+def _save_chat_session(session_id, messages):
+    """Atomically save bounded text-only conversation history with owner-only permissions."""
+    if not isinstance(messages, list) or len(messages) > 1000:
+        raise ValueError('A saved conversation may contain at most 1,000 messages.')
+    safe_messages, total_chars = [], 0
+    for item in messages:
+        if not isinstance(item, dict) or item.get('role') not in ('user', 'assistant'):
+            raise ValueError('Conversation contains an unsupported message.')
+        content = item.get('content', '')
+        if isinstance(content, str):
+            text_value = content
+        elif isinstance(content, list):
+            parts, omitted = [], 0
+            for part in content:
+                if not isinstance(part, dict):
+                    continue
+                if part.get('type') == 'input_text' and isinstance(part.get('text'), str):
+                    parts.append(part['text'])
+                elif part.get('type') == 'input_image':
+                    omitted += 1
+            if omitted:
+                parts.append('[{} image attachment(s) were not saved locally; attach them again if needed.]'.format(omitted))
+            text_value = '\\n'.join(parts)
+        else:
+            raise ValueError('Conversation contains an unsupported content format.')
+        if len(text_value) > 100000:
+            raise ValueError('A conversation message exceeds the 100,000-character limit.')
+        total_chars += len(text_value)
+        if total_chars > 1000000:
+            raise ValueError('Conversation text exceeds the 1,000,000-character limit.')
+        safe_messages.append({'role': item['role'], 'content': text_value})
+    payload = {'format': 'paksa-ai-local-session', 'version': 1, 'session_id': session_id,
+               'updated_at': time.strftime('%Y-%m-%dT%H:%M:%S%z'), 'messages': safe_messages}
+    path = _chat_session_path(session_id)
+    temporary = path + '.' + uuid.uuid4().hex + '.tmp'
+    try:
+        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(descriptor, 'w', encoding='utf-8') as output:
+            json.dump(payload, output, ensure_ascii=False, indent=2)
+            output.write('\\n')
+        if os.path.getsize(temporary) > 5 * 1024 * 1024:
+            raise ValueError('Saved conversation exceeds the 5 MB limit.')
+        os.replace(temporary, path)
+        os.chmod(path, 0o600)
+    finally:
+        try:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
+        except OSError:
+            pass
+
+
+def _load_chat_session(session_id):
+    path = _chat_session_path(session_id)
+    if not os.path.isfile(path) or os.path.islink(path) or os.path.getsize(path) > 5 * 1024 * 1024:
+        return []
+    with open(path, 'r', encoding='utf-8') as source:
+        payload = json.load(source)
+    if (not isinstance(payload, dict) or payload.get('format') != 'paksa-ai-local-session'
+            or payload.get('version') != 1 or payload.get('session_id') != session_id):
+        raise ValueError('The saved local conversation has an unsupported format.')
+    messages = payload.get('messages')
+    if not isinstance(messages, list) or len(messages) > 1000:
+        raise ValueError('The saved local conversation contains an invalid message list.')
+    restored, total_chars = [], 0
+    for item in messages:
+        if not isinstance(item, dict) or item.get('role') not in ('user', 'assistant'):
+            raise ValueError('The saved local conversation contains an invalid message.')
+        content = item.get('content')
+        if not isinstance(content, str) or len(content) > 100000:
+            raise ValueError('The saved local conversation contains invalid text.')
+        total_chars += len(content)
+        if total_chars > 1000000:
+            raise ValueError('The saved local conversation exceeds the text limit.')
+        if content.strip():
+            restored.append({'role': item['role'], 'content': content})
+    return restored
+
+
 class AssistantMemoryDialog(QDialog):
     """Explicitly user-managed local notes used as optional assistant context."""
     def __init__(self, parent=None):
@@ -2134,6 +2230,9 @@ class MainWindow(QMainWindow):
         self.setWindowTitle('Paksa AI')
         self.resize(900, 680)
         self.messages = []
+        self.session_id = QSettings('PaksaIT', 'PaksaAI').value('active_session_id', '')
+        if not isinstance(self.session_id, str) or not re.fullmatch(r'[0-9a-f]{32}', self.session_id):
+            self.session_id = uuid.uuid4().hex
         self.worker = None
         self.transcription_worker = None
         self.recorder = None
@@ -2198,6 +2297,10 @@ class MainWindow(QMainWindow):
         self.resume_button = QPushButton('Resume chat')
         self.resume_button.setToolTip('Restore a previously exported JSON conversation. Attachments are not restored.')
         self.resume_button.clicked.connect(self.resume_chat)
+        self.auto_save_enabled = QSettings('PaksaIT', 'PaksaAI').value('auto_save_conversations', False, type=bool)
+        self.auto_save_button = QPushButton()
+        self.auto_save_button.clicked.connect(self.toggle_auto_save)
+        self.update_auto_save_button()
         self.image_button = QPushButton('Attach image')
         self.image_button.clicked.connect(self.attach_image)
         self.screen_button = QPushButton('Capture screen')
@@ -2255,6 +2358,7 @@ class MainWindow(QMainWindow):
         top.addWidget(self.new_chat_button)
         top.addWidget(self.export_button)
         top.addWidget(self.resume_button)
+        top.addWidget(self.auto_save_button)
         top.addWidget(self.file_tools_button)
         top.addWidget(self.workflows_button)
         top.addWidget(self.memory_button)
@@ -2316,6 +2420,93 @@ class MainWindow(QMainWindow):
         account_row.addStretch(1)
         layout.insertLayout(1, account_row)
         self.append('Paksa AI', 'Welcome to Paksa AI Free. Basic OS assistance works locally without an API key. Type “help” to see what I can do. Connect ChatGPT or add your own API key for general cloud AI chat.')
+        self.restore_auto_saved_session()
+
+
+    def update_auto_save_button(self):
+        self.auto_save_button.setText('Auto-save: ' + ('On' if self.auto_save_enabled else 'Off'))
+        self.auto_save_button.setToolTip(
+            'Conversation text is saved locally with owner-only permissions. Attachments are excluded.'
+            if self.auto_save_enabled else 'Enable optional local conversation saving. Nothing is saved while this is off.'
+        )
+
+    def toggle_auto_save(self):
+        if not self.auto_save_enabled:
+            answer = QMessageBox.question(
+                self, 'Enable local conversation auto-save',
+                'Paksa AI will save conversation text on this device so you can recover work after closing or interruption. '
+                'Saved files are readable by your user account and use owner-only permissions. Images and other attachments are not saved. '
+                'Do not enable this on a shared account if your conversations contain sensitive information. Enable local auto-save?',
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+            self.auto_save_enabled = True
+            QSettings('PaksaIT', 'PaksaAI').setValue('auto_save_conversations', True)
+            QSettings('PaksaIT', 'PaksaAI').setValue('active_session_id', self.session_id)
+            if self.messages:
+                try:
+                    _save_chat_session(self.session_id, self.messages)
+                except (OSError, ValueError) as exc:
+                    self.auto_save_enabled = False
+                    QSettings('PaksaIT', 'PaksaAI').setValue('auto_save_conversations', False)
+                    QMessageBox.warning(self, 'Could not enable auto-save', str(exc))
+                    self.update_auto_save_button()
+                    return
+        else:
+            if QMessageBox.question(
+                self, 'Disable local conversation auto-save',
+                'New conversation changes will no longer be saved automatically. Existing saved conversations will remain on this device. Disable auto-save?',
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            ) != QMessageBox.StandardButton.Yes:
+                return
+            self.auto_save_enabled = False
+            QSettings('PaksaIT', 'PaksaAI').setValue('auto_save_conversations', False)
+        self.update_auto_save_button()
+        self.status.setText('Local conversation auto-save ' + ('enabled' if self.auto_save_enabled else 'disabled'))
+
+    def persist_current_session(self):
+        if not self.auto_save_enabled or not self.messages:
+            return True
+        try:
+            _save_chat_session(self.session_id, self.messages)
+            QSettings('PaksaIT', 'PaksaAI').setValue('active_session_id', self.session_id)
+            return True
+        except (OSError, ValueError) as exc:
+            self.status.setText('Local auto-save failed')
+            QMessageBox.warning(self, 'Could not save conversation locally', str(exc))
+            return False
+
+    def restore_auto_saved_session(self):
+        if not self.auto_save_enabled:
+            return
+        try:
+            restored = _load_chat_session(self.session_id)
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+            QMessageBox.warning(self, 'Could not restore saved conversation', str(exc))
+            self.session_id = uuid.uuid4().hex
+            QSettings('PaksaIT', 'PaksaAI').setValue('active_session_id', self.session_id)
+            return
+        if not restored:
+            return
+        answer = QMessageBox.question(
+            self, 'Resume your saved conversation?',
+            'A locally saved Paksa AI conversation is available. Restore its text history? Attachments were not saved and must be provided again.',
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes,
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            self.messages = restored
+            self.transcript.clear()
+            for item in restored:
+                self.append('You' if item['role'] == 'user' else 'Paksa AI', item['content'])
+            self.append('Paksa AI', 'Conversation restored from this device. Previously attached files and images were not saved.')
+            self.status.setText('Local conversation restored')
+        else:
+            self.session_id = uuid.uuid4().hex
+            QSettings('PaksaIT', 'PaksaAI').setValue('active_session_id', self.session_id)
 
     def append(self, speaker, text):
         self.transcript.appendPlainText(speaker + '\n' + text + '\n')
@@ -2434,9 +2625,12 @@ class MainWindow(QMainWindow):
                 QMessageBox.critical(self, 'Could not save settings', str(exc))
 
     def new_chat(self):
+        self.persist_current_session()
+        self.session_id = uuid.uuid4().hex
+        QSettings('PaksaIT', 'PaksaAI').setValue('active_session_id', self.session_id)
         self.messages.clear()
         self.transcript.clear()
-        self.append('Paksa AI', 'New conversation started. This conversation is kept in memory only.')
+        self.append('Paksa AI', 'New conversation started. ' + ('Local auto-save is enabled.' if self.auto_save_enabled else 'This conversation is kept in memory only.'))
 
     def export_chat(self):
         if not self.messages:
@@ -3519,6 +3713,7 @@ class MainWindow(QMainWindow):
             self.voice_session_worker.stop_session()
             self.voice_session_worker.wait(2500)
         self.stop_audio()
+        self.persist_current_session()
         super().closeEvent(event)
 
     def send_message(self, planning=False):
@@ -3533,6 +3728,7 @@ class MainWindow(QMainWindow):
             self.append('Paksa AI — Free local assistant', local_answer)
             self.prompt.clear()
             self.status.setText('Local task completed')
+            self.persist_current_session()
             return
         auth_type = None
         api_key = None
@@ -3594,6 +3790,7 @@ class MainWindow(QMainWindow):
         cursor.insertText('\n\n')
         self.transcript.setTextCursor(cursor)
         self.status.setText('Ready')
+        self.persist_current_session()
 
     def on_failure(self, error):
         self.pending_plan_request = False
