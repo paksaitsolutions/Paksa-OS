@@ -90,6 +90,12 @@ The event lines must preserve the exact JSON bytes (apart from the JSON transpor
 
 A successful response contains a signed receipt with collector/device IDs, highest contiguous event ID, digest, acceptance timestamp, receipt ID, signing key ID and Ed25519 signature. HTTP 409 indicates a rejected sequence, chain or request. HTTP 401/403 indicates missing or un-enrolled client identity.
 
-## Current integration boundary
+## Endpoint sender preview
 
-The collector is not yet wired into Paksa OS. The endpoint sender, local signed-receipt verifier, pinned public-key distribution, status projection and end-to-end TLS tests are follow-up work. Existing company syslog-over-TLS forwarding remains unchanged and must not be described as signed remote anchoring.
+The repository now includes an optional endpoint sender at `overlay/usr/libexec/@OS_ID@-guard-anchor`, a sandboxed oneshot service, and a timer template. The sender is separate from Guard detection and company syslog forwarding. It reads only `/var/lib/paksa-guard/events.jsonl`, submits contiguous batches, verifies the Ed25519 receipt against an administrator-provisioned public key and configured key ID, checks the prior receipt digest against the corresponding local event, and atomically stores the newest receipt.
+
+The sender is **not enabled by default**. An administrator must create `/etc/paksa-guard/credentials/` (root-owned, mode 0700), provision `client-ca.pem`, `client-cert.pem`, `client-key.pem`, and `receipt-public.pem`, copy `endpoint-config.example.json` to `/etc/paksa-guard/remote-anchor.json`, set the real HTTPS URL, collector ID, enrolled device ID, pinned `receipt_key_id`, and `enabled: true`, then explicitly enable `@OS_ID@-guard-anchor.timer`. Keep the client private key root-only (0600) and the config root-owned and not group/other writable.
+
+The systemd service uses systemd credentials, has no Linux capabilities, a read-only system filesystem, restricted network address families and write access only to Guard state. Network, DNS, TLS, collector rejection or credential errors fail the sender run; they do not stop or delay Guard detection or local event logging. The timer retries on its next scheduled activation. No collector response is executed as a command.
+
+This remains an endpoint sender and receipt-verification preview, not a completed remote-anchoring rollout. The scheduled local receipt/status verifier, Paksa AI read-only status integration, end-to-end mTLS deployment tests, key rotation/revocation procedures and operational alerting remain outstanding. Existing company syslog-over-TLS forwarding is unchanged and is not signed remote anchoring.
