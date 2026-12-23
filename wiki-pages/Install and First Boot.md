@@ -1,52 +1,61 @@
 # Install and First Boot
 
-## Create a bootable USB drive
+## Prepare installation media
 
-1. Download the ISO and verify it using [Download and Verify](Download-and-Verify).
-2. Use [balenaEtcher](https://etcher.balena.io) or [Rufus](https://rufus.ie) to write the image to a USB drive.
-3. Confirm the target drive carefully. Writing the ISO erases the selected USB drive.
-4. Safely eject the drive when writing completes.
+1. Obtain an ISO from a successful project build.
+2. Verify its checksum and GitHub provenance.
+3. Use [balenaEtcher](https://etcher.balena.io) or [Rufus](https://rufus.ie) to write the ISO to a USB drive.
+4. Confirm the target USB device. Writing the image erases the selected drive.
+5. Safely eject the USB drive when writing completes.
 
-## Boot the live session
+## Boot the live environment
 
-1. Connect the USB drive to the target computer.
-2. Open the machine's one-time boot menu or firmware boot selector.
+1. Connect the USB drive.
+2. Open the computer's one-time boot menu.
 3. Select the USB device.
 4. Choose **Try or install Paksa OS**.
 5. If graphics initialization fails, reboot and choose **safe graphics**.
 
-The live environment is intended for testing without installing to the internal disk. Avoid starting the installer until important data is backed up.
+The live session is intended for evaluation without installing to the internal disk. Do not start the installer until you are ready to make disk changes.
 
-## Install
+## Install with Calamares
 
-1. From the live desktop, launch **Install Paksa OS**.
-2. Follow the Calamares steps.
-3. Confirm keyboard, locale, user, disk and bootloader selections.
-4. Read the partitioning summary carefully before committing changes.
-5. Allow the installer to finish and reboot as instructed.
-6. Remove the USB drive when the system has shut down or the firmware asks for it.
+1. Open **Install Paksa OS** from the live desktop.
+2. Select language, locale and keyboard options.
+3. Create the user account and review the machine identity settings.
+4. Carefully inspect the storage and partitioning choices.
+5. Review the bootloader target and installation summary.
+6. Confirm only when the target disk and planned changes are correct.
+7. Complete installation and reboot as instructed.
 
-The installer package is designed for the live session and is removed after installation. The persistent desktop features remain in `paksa-desktop`.
+**Warning:** partitioning and installation can destroy existing data. Maintain a verified backup before proceeding.
 
-## Full-disk encryption
+The live installer package is designed for the live session and is removed after installation. Persistent desktop integration is provided by `paksa-desktop`.
 
-The project README lists full-disk encryption as an installer option. Availability and exact options depend on the current Calamares configuration and detected disk layout. Review the installer screens on the exact build.
+## Encryption
 
-## First login
+The project README describes full-disk encryption as an installer option. The actual option depends on the Calamares configuration and detected disk layout. Confirm the choices displayed by the exact ISO; do not assume every machine exposes the same options.
 
-- Open Paksa OS Center and review its suggestions.
-- Open System Settings to configure display, keyboard, users, network and power preferences.
-- Connect Wi-Fi or Ethernet.
-- Check for system updates through user-facing software/update tools.
-- Launch Paksa AI to use local help or configure an optional cloud connection.
-- Set up backups before storing important data.
+## First login checklist
 
-## Fingerprint sign-in
+- Open Paksa OS Center and review Security, Speed and Attacks.
+- Confirm firewall, AppArmor and automatic update status.
+- Connect to Wi-Fi or Ethernet and test audio, Bluetooth and display.
+- Open Daily Jobs and enable only the chores you want.
+- Open Paksa AI and test local commands before configuring cloud access.
+- Configure backups and test that you can restore files.
+- Install available updates from trusted repositories.
 
-Fingerprint sign-in is off by default. Register a finger in **System Settings → Users**, then run:
+## Fingerprint authentication
+
+Fingerprint sign-in is disabled by default. Register a fingerprint in **System Settings → Users**, then enable the PAM integration:
 
 ```bash
 sudo pam-auth-update --enable fprintd
 ```
 
-A compatible sensor and driver are required.
+A supported sensor and driver are required. Keep a password-based recovery method available.
+
+## Company-managed computers
+
+If the computer is managed by an organization, the administrator may configure a policy file under `/etc/paksa/policy.conf`. It can enforce supported device, camera, screen-lock, website and cloud-AI restrictions and optionally forward system events. Review the organization's policy before using the device.
