@@ -1,84 +1,96 @@
 # Troubleshooting
 
-This page collects common problems implied by the repository build scripts and end-user guides. Hardware-specific issues may require a report with device model and logs.
+Use this guide to collect useful evidence before reporting an issue. Hardware and firmware problems may require testing on the actual target device.
 
-## Black screen or graphics problem
+## Black screen or graphics issue
 
-1. Reboot to the USB/VM boot menu.
-2. Choose **Try or install Paksa OS (safe graphics)**.
-3. If the issue remains, record GPU model, firmware mode and whether it occurs in live mode or after installation.
-4. Open an issue with those details, after removing personal information from logs.
+1. Reboot to the ISO boot menu.
+2. Select **Try or install Paksa OS (safe graphics)**.
+3. Record GPU model, firmware mode and whether the issue occurs in live mode or after installation.
+4. Test a current graphics driver only in a controlled environment.
 
 ## ISO does not boot
 
-- Re-download the artifact.
+- Download the artifact again.
 - Verify its SHA-256 checksum.
-- Verify its GitHub build attestation.
-- Confirm the USB writer completed successfully.
-- Try another USB port/device.
-- Check whether the machine uses UEFI or legacy BIOS and whether Secure Boot settings are compatible.
+- Verify its GitHub build provenance.
+- Recreate the USB media with a trusted writer.
+- Check UEFI/legacy boot mode and Secure Boot configuration.
+- Try another USB port or drive.
 
 ## Build fails
 
-Run source checks:
+Run the checks first:
 
 ```bash
 scripts/check.sh
-```
-
-For package availability checks:
-
-```bash
 scripts/check.sh --packages
 ```
 
-Common causes include insufficient disk space, missing dependencies, unavailable package mirrors, network/DNS/proxy problems, host GRUB/shim path differences, and interrupted builds leaving mounted filesystems under `build/rootfs`.
+Common causes include insufficient disk space, package mirror/network failure, missing build tools, unavailable package names, host GRUB/shim path differences and interrupted mounts under `build/rootfs`.
 
-The build scripts use mounts and chroot operations; inspect the failed step before deleting the build directory. Do not unmount arbitrary system filesystems.
+Inspect the failed step before cleaning the build directory. Build scripts use mount and chroot operations; do not unmount arbitrary system filesystems.
 
-## VM does not start
+## QEMU/OVMF does not start
 
-Check that QEMU and OVMF are installed. The helper expects `/usr/share/ovmf/OVMF.fd`; package distributions may use a different path. Confirm the ISO in `output/` exists.
+Check QEMU and OVMF installation. The helper expects `/usr/share/ovmf/OVMF.fd`; adjust the path if your distribution stores firmware elsewhere. Confirm the ISO exists under `output/`.
 
-## Wi-Fi, Bluetooth or sound problem
+## Wi-Fi, Bluetooth, audio or display problems
 
-- Check that hardware is recognized by the kernel.
-- Confirm the correct firmware package is installed.
-- Check NetworkManager, Bluetooth and PipeWire service status.
-- Provide the adapter/device model and relevant logs when reporting.
+- Check whether the device is detected.
+- Confirm firmware and driver availability.
+- Check NetworkManager, Bluetooth and PipeWire service state.
+- Test suspend/resume and external displays.
+- Include the adapter or device model and relevant sanitized logs in a report.
 
-## Fingerprint sign-in
+## Paksa Guard alert or frozen process
 
-Fingerprint authentication is disabled by default. Register a finger in **System Settings → Users**, then run:
+A Guard warning is an indicator, not a definitive malware verdict. Open Paksa OS Center → **Attacks**, inspect the event title and program, and decide whether you recognize the activity.
+
+If the program is unknown or the event suggests a remote shell or ransomware-like behavior, do not casually allow it to continue. Disconnect from the network if compromise is suspected and seek trusted incident-response help. Preserve the event log and relevant system journal entries.
+
+For diagnostic checks:
 
 ```bash
-sudo pam-auth-update --enable fprintd
+sudo /usr/libexec/paksa-guard --check-log
+sudo /usr/libexec/paksa-guard --verify
 ```
 
-A compatible sensor and driver are required.
+The installed command name follows `OS_ID`.
 
-## Paksa AI cannot store credentials
+## Company policy not applied
 
-Unlock KDE Wallet or configure a Secret Service-compatible keyring, then restart Paksa AI. The application intentionally refuses to persist credentials when a secure keyring backend is unavailable.
+- Confirm the file is `/etc/paksa/policy.conf`.
+- Ensure it is owned by root and not writable by group or others.
+- Validate with `sudo /usr/libexec/paksa-policy --check /etc/paksa/policy.conf`.
+- Inspect the system journal for policy service errors.
+- A malformed policy is rejected; previously applied settings remain.
 
-## Paksa AI cloud request fails
+Do not enable USB storage blocking on a system booted from USB storage. The policy validator rejects that configuration.
 
-Check connectivity, model access, project billing, API key permissions, or ChatGPT account eligibility. ChatGPT Free website access is distinct from the eligible plan-sharing flow used by the native assistant.
+## Company log forwarding fails
 
-## Paksa AI voice or screen capture does not work
+Check server hostname, port, CA trust and optional client certificate/key pairing. The sender verifies the server certificate and retries after connection failures. Inspect the system journal for the Paksa log-sender service. Do not disable TLS verification to work around certificate errors.
 
-Check audio device selection and session permissions. The microphone starts only after the user begins a voice workflow. Wayland can restrict screen capture; use the supported explicit capture flow and inspect the preview before attaching.
+## Daily Jobs
 
-## Package update does not appear
+- **No work runs:** confirm that the specific job is enabled in Daily Jobs.
+- **Downloads not sorted:** check that the XDG Downloads folder exists and that the files are recognized, finished files older than the configured threshold.
+- **PDF conversion fails:** check source file validity, file type and whether Bubblewrap/LibreOffice are installed. Originals are moved to the "Could not convert" folder when conversion fails.
+- **Undo cannot restore a file:** the file may have been moved, renamed or replaced since the job ran. Resolve the path conflict manually.
+- **Reminder missing:** check date/time and user-session notifications. Missed reminders are bounded to a 12-hour late-delivery window.
 
-- Confirm the ISO was built after the public update key was committed.
-- Check that `config/update-key.asc` was present when the package was built.
-- Confirm GitHub Pages deployment completed.
-- Check the APT source and signed repository metadata.
-- Run `sudo apt update` and inspect signature or version errors.
+## Paksa AI
+
+- **Local command unavailable:** type `help` and confirm the intended `paksa-desktop` package.
+- **Credential storage fails:** unlock KDE Wallet or configure a Secret Service-compatible keyring.
+- **Cloud request fails:** check connectivity, model permissions, account eligibility and API project billing.
+- **Document extraction is empty:** verify the file format and, for PDF, selectable text.
+- **Selected-window capture unavailable:** the portal/backend must support user-selected window capture. It intentionally does not fall back to full-screen capture.
+- **Voice fails:** check microphone/output device and cloud service access.
 
 ## Report a bug
 
-Open an issue with the exact action, expected/actual result, Paksa OS version, hardware model, firmware mode, VM/physical status, live/installed status, and relevant logs with secrets removed.
+Include exact steps, expected and actual behavior, Paksa OS version, hardware model, firmware mode, VM/physical status, live/installed status and sanitized logs. Never include passwords, API keys, private signing keys or personal documents.
 
-For security vulnerabilities, use private reporting rather than a public issue.
+For vulnerabilities, use private reporting rather than a public issue.
