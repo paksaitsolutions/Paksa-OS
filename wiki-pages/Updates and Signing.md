@@ -1,60 +1,63 @@
 # Updates and Signing
 
-Paksa OS has an optional signed APT repository for updates to the persistent Paksa desktop package. This is kept separate from Ubuntu and Mozilla software repositories.
+Paksa OS has an optional signed APT repository for the persistent `paksa-desktop` package. It is deliberately scoped so the Paksa repository cannot replace arbitrary Ubuntu or Mozilla packages.
 
-The complete maintainer procedure is in [docs/UPDATES.md](https://github.com/paksaitsolutions/Paksa-OS/blob/main/docs/UPDATES.md).
+The maintainer runbook is [docs/UPDATES.md](https://github.com/paksaitsolutions/Paksa-OS/blob/main/docs/UPDATES.md).
 
-## What updates
+## What the update channel publishes
 
-The update channel targets `paksa-desktop`. It does not replace Ubuntu base packages or Firefox packages. The installer package is intended only for the live environment and is removed after installation.
+- The channel publishes `paksa-desktop`.
+- `paksa-installer` is for the live session and removes itself after installation.
+- Ubuntu packages continue to use Ubuntu repositories.
+- Firefox continues to use Mozilla's configured signed source.
+- APT preferences pin the Paksa source to the Paksa desktop package.
 
-When the build includes `config/update-key.asc`, the installed package configures the signed update source. APT verifies the repository metadata against the public key. Package preferences pin the custom repository to the Paksa desktop package.
+The client update source is included only when `config/update-key.asc` exists at package-build time.
+
+## Signing model
+
+The maintainer holds the private GPG key. The repository contains only the public key. The installed package uses the public key to verify signed APT Release metadata.
+
+The publishing workflow builds the package in one job and signs/publishes it in a separate protected `updates` environment. The workflow checks that the private key matches the committed public key and requires environment approval when configured.
 
 ## One-time setup
 
-1. On a trusted maintainer computer, run:
+Follow the complete [update runbook](https://github.com/paksaitsolutions/Paksa-OS/blob/main/docs/UPDATES.md). In summary:
 
-   ```bash
-   scripts/make-update-key.sh
-   ```
+1. Run `scripts/make-update-key.sh` on a trusted maintainer machine.
+2. Keep `$HOME/paksa-update-key/private-key.asc` offline and secret.
+3. Commit only `config/update-key.asc`.
+4. Create the GitHub `updates` environment and require reviewer approval.
+5. Add the private key as the `UPDATE_SIGNING_KEY` environment secret.
+6. Set GitHub Pages source to **GitHub Actions**.
+7. Build a new ISO so new installations trust the public key.
 
-2. Keep `$HOME/paksa-update-key/private-key.asc` secret and backed up offline. Never commit, upload to an issue, or send it in chat.
-3. Commit only `config/update-key.asc`, the public key.
-4. In GitHub Settings → Environments, create `updates`.
-5. Require approval for the environment and add the maintainer as reviewer.
-6. Restrict deployment branches to `main`.
-7. Add the private key contents as the `UPDATE_SIGNING_KEY` environment secret.
-8. Enable GitHub Pages with GitHub Actions as its source.
-9. Build a new ISO after committing the public key so new installations trust it.
+Never commit, paste into issues or upload the private key to a public location.
 
-## Publish
+## Publish an update
 
-1. Test the exact changes first.
-2. Push the intended changes to `main`.
+1. Test the source change and build the package.
+2. Push the intended commit to `main`.
 3. Open [Actions → Publish updates](https://github.com/paksaitsolutions/Paksa-OS/actions/workflows/updates.yml).
-4. Run the workflow and check the commit being published.
-5. Approve the protected `updates` environment job.
-6. Verify the deployment and package index.
+4. Run the workflow and verify the commit.
+5. Approve the protected environment job.
+6. Verify the Pages deployment and package index.
 
-The workflow builds the package first, then the signing job imports the protected private key and verifies that it matches the committed public key. The signed repository is uploaded to GitHub Pages.
-
-## Client installation
-
-Installed machines normally discover updates through their configured update process. To request an immediate APT check/install:
+Installed computers discover updates through APT. To check and install manually:
 
 ```bash
 sudo apt update
 sudo apt upgrade
 ```
 
-Review the package list before confirming.
+Review the packages before confirming.
 
 ## Rollback
 
-Machines do not automatically downgrade. To revert a bad update, revert the source change on `main` and publish a newer package version. Test the rollback package before deployment.
+Clients do not automatically downgrade. Revert the source change and publish a newer package version containing the correction. Test this package before release.
 
 ## Key compromise or loss
 
-If the private signing key is stolen, remove the GitHub secret and disable Pages publication immediately, then notify users. Devices trust the key embedded at install/build time; recovery requires a manually installed package built with a replacement key.
+If the private key is compromised, remove the GitHub secret and stop publication immediately. Notify users. Existing devices trust the key they were built with, so recovery requires a manually installed package that establishes trust in a replacement key.
 
-Treat the signing key as production infrastructure. Restrict access, keep offline backups, and retain update workflow approvals.
+Treat signing keys as production infrastructure: restrict access, keep offline backups, and retain environment approval.
