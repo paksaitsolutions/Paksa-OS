@@ -91,7 +91,7 @@ class AnchorTests(unittest.TestCase):
                 event = {"id": number, "time": 1, "level": "notice", "title": "test",
                          "text": "event", "uid": None, "frozen": [],
                          "previous": hashlib.sha256(previous).hexdigest()}
-                raw = json.dumps(event).encode() + b"\\n"
+                raw = json.dumps(event).encode() + b"\n"
                 rows.append(raw)
                 previous = raw
             Path(MODULE.LOG).write_bytes(b"".join(rows))
