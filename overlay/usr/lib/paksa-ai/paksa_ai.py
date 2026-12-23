@@ -1050,6 +1050,8 @@ class MainWindow(QMainWindow):
         self.chatgpt_signin_worker = None
         self.chatgpt_signin_button = QPushButton('Continue with ChatGPT')
         self.chatgpt_signin_button.clicked.connect(self.toggle_chatgpt_signin)
+        self.open_chatgpt_button = QPushButton('Open ChatGPT Free')
+        self.open_chatgpt_button.clicked.connect(lambda: QDesktopServices.openUrl(QUrl('https://chatgpt.com/')))
         self.chatgpt_account_label = QLabel('Free local assistant')
         self.manage_usage_button = QPushButton('Manage usage')
         self.manage_usage_button.clicked.connect(lambda: QDesktopServices.openUrl(QUrl('https://chatgpt.com/settings/usage')))
@@ -1060,6 +1062,7 @@ class MainWindow(QMainWindow):
             self.manage_usage_button.setVisible(bool(self.chatgpt_profile.get('sharing')))
         account_row = QHBoxLayout()
         account_row.addWidget(self.chatgpt_signin_button)
+        account_row.addWidget(self.open_chatgpt_button)
         account_row.addWidget(self.chatgpt_account_label)
         account_row.addWidget(self.manage_usage_button)
         account_row.addStretch(1)
