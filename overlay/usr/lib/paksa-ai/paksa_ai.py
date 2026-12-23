@@ -101,7 +101,7 @@ def _file_history_path():
 
 
 def _record_file_action(operation, source=None, destination=None, undoable=False, undo_of=None):
-    entry = {'timestamp': time.strftime('%Y-%m-%dT%H:%M:%S%z'), 'operation': operation,
+    entry = {'id': uuid.uuid4().hex, 'timestamp': time.strftime('%Y-%m-%dT%H:%M:%S%z'), 'operation': operation,
              'source': source, 'destination': destination, 'undoable': bool(undoable)}
     if undo_of:
         entry['undo_of'] = undo_of
@@ -135,7 +135,7 @@ def _undo_last_file_action():
     entries = _read_file_history(limit=10000)
     undone = {item.get('undo_of') for item in entries if item.get('undo_of')}
     candidate = next((item for item in reversed(entries)
-                      if item.get('undoable') and item.get('timestamp') not in undone), None)
+                      if item.get('undoable') and (item.get('id') or item.get('timestamp')) not in undone), None)
     if candidate is None:
         raise ValueError('There is no supported file operation available to undo.')
     destination = candidate.get('destination')
@@ -162,7 +162,7 @@ def _undo_last_file_action():
         os.rename(destination, source)
     else:
         raise ValueError('This operation cannot be undone from Paksa AI.')
-    _record_file_action('undo_' + operation, destination, source, False, candidate.get('timestamp'))
+    _record_file_action('undo_' + operation, destination, source, False, candidate.get('id') or candidate.get('timestamp'))
     return operation
 
 
