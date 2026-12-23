@@ -60,7 +60,7 @@ def load_config(path=CONFIG):
     url = value.get("url")
     if not isinstance(url, str) or not url.startswith("https://") or not url.endswith("/v1/events") or len(url) > 2048:
         raise AnchorError("collector URL must be an HTTPS /v1/events endpoint")
-    for field in ("collector_id", "device_id"):
+    for field in ("collector_id", "device_id", "receipt_key_id"):
         if not isinstance(value.get(field), str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", value[field]):
             raise AnchorError(f"invalid {field}")
     return value
@@ -97,8 +97,7 @@ def verify_receipt(receipt, public_key, config, min_event=0):
             or fields["accepted_at"] > int(time.time()) + 300
             or not isinstance(fields.get("receipt_id"), str)
             or not HEX64.fullmatch(fields["receipt_id"])
-            or not isinstance(fields.get("key_id"), str)
-            or not re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", fields["key_id"])):
+            or fields.get("key_id") != config["receipt_key_id"]):
         raise AnchorError("receipt identity, sequence or fields are invalid")
     try:
         public_key.verify(signature, canonical(fields))
