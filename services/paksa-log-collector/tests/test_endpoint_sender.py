@@ -7,15 +7,17 @@ import json
 import os
 import tempfile
 import time
+import types
 import unittest
 from pathlib import Path
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-SPEC = importlib.util.spec_from_file_location("guard_anchor", Path(__file__).parents[1] / "guard_anchor.py")
-MODULE = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(MODULE)
+SOURCE = Path(__file__).parents[3] / "overlay" / "usr" / "libexec" / "@OS_ID@-guard-anchor"
+NAMESPACE = {"__name__": "guard_anchor"}
+exec(compile(SOURCE.read_text(encoding="utf-8"), str(SOURCE), "exec"), NAMESPACE)
+MODULE = types.SimpleNamespace(**NAMESPACE)
 
 
 class AnchorTests(unittest.TestCase):
