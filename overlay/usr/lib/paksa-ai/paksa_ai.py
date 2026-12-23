@@ -26,8 +26,9 @@ import zipfile
 import xml.etree.ElementTree as ET
 
 import keyring
-from PyQt6.QtCore import QProcess, QSettings, QThread, QTimer, Qt, QUrl, pyqtSignal
-from PyQt6.QtGui import QDesktopServices, QPixmap
+from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, QProcess, QSettings, QThread, QTimer, Qt, QUrl, pyqtSignal, pyqtSlot, SLOT
+from PyQt6.QtDBus import QDBusConnection, QDBusInterface, QDBusMessage
+from PyQt6.QtGui import QDesktopServices, QImageReader, QPixmap
 from PyQt6.QtWidgets import (
     QApplication, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout,
     QFileDialog, QLabel, QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit,
@@ -2193,6 +2194,9 @@ class MainWindow(QMainWindow):
         self.workspace_button = QPushButton('Select app window')
         self.workspace_button.setToolTip('Choose a window with KDE’s picker and review its application name and title before attaching them.')
         self.workspace_button.clicked.connect(self.select_workspace_window)
+        self.window_capture_button = QPushButton('Capture app window')
+        self.window_capture_button.setToolTip('Use the desktop permission dialog to select one application window, then review its screenshot before attaching.')
+        self.window_capture_button.clicked.connect(self.capture_app_window)
         self.voice_button = QPushButton('Record voice')
         self.voice_button.setToolTip('Record speech, transcribe it, then review the text before sending.')
         self.voice_button.clicked.connect(self.toggle_voice_input)
@@ -2214,6 +2218,11 @@ class MainWindow(QMainWindow):
         self.voice_selector.currentTextChanged.connect(lambda value: QSettings('PaksaIT', 'PaksaAI').setValue('tts_voice', value))
         self.pending_attachments = []
         self.workspace_process = None
+        self.window_capture_bus = None
+        self.window_capture_request_path = ''
+        self.window_capture_timeout = QTimer(self)
+        self.window_capture_timeout.setSingleShot(True)
+        self.window_capture_timeout.timeout.connect(self._window_capture_timed_out)
         self.workspace_timeout = QTimer(self)
         self.workspace_timeout.setSingleShot(True)
         self.workspace_timeout.timeout.connect(self._workspace_window_timed_out)
@@ -2235,6 +2244,7 @@ class MainWindow(QMainWindow):
         bottom.addWidget(self.pdf_button)
         bottom.addWidget(self.office_button)
         bottom.addWidget(self.workspace_button)
+        bottom.addWidget(self.window_capture_button)
         bottom.addWidget(self.voice_button)
         bottom.addWidget(self.conversation_voice_button)
         bottom.addWidget(self.end_voice_session_button)
@@ -2533,6 +2543,231 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             QMessageBox.warning(self, 'Could not capture screen', str(exc))
 
+
+    def capture_app_window(self):
+        """Request a user-selected window screenshot through the XDG desktop portal."""
+        if self.window_capture_request_path:
+            QMessageBox.information(self, 'Window capture', 'A window capture request is already in progress.')
+            return
+        if QMessageBox.question(
+            self, 'Capture application window',
+            'The desktop will ask you to select one application window. Its screenshot may contain private information. '
+            'Paksa AI will show you a preview; nothing is attached or sent unless you approve it and then send a message.',
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        ) != QMessageBox.StandardButton.Yes:
+            return
+
+        bus = QDBusConnection.sessionBus()
+        if not bus.isConnected():
+            QMessageBox.warning(self, 'Window capture unavailable', 'The desktop session D-Bus is not available.')
+            return
+        interface = QDBusInterface(
+            'org.freedesktop.portal.Desktop',
+            '/org/freedesktop/portal/desktop',
+            'org.freedesktop.portal.Screenshot',
+            bus,
+        )
+        if not interface.isValid():
+            QMessageBox.warning(
+                self, 'Window capture unavailable',
+                'The XDG Desktop Portal screenshot service is unavailable. No full-screen fallback will be used.',
+            )
+            return
+
+        token = 'window_' + uuid.uuid4().hex
+        sender = bus.baseService()
+        if not sender.startswith(':'):
+            QMessageBox.warning(self, 'Window capture unavailable', 'Could not identify the desktop D-Bus session.')
+            return
+        sender_path = sender[1:].replace(':', '_').replace('.', '_')
+        request_path = '/org/freedesktop/portal/desktop/request/' + sender_path + '/' + token
+        if not bus.connect(
+            'org.freedesktop.portal.Desktop',
+            request_path,
+            'org.freedesktop.portal.Request',
+            'Response',
+            self,
+            SLOT('_on_window_capture_response(uint,QVariantMap)'),
+        ):
+            QMessageBox.warning(self, 'Window capture unavailable', 'Could not subscribe to the desktop permission response.')
+            return
+
+        if QApplication.platformName().lower() == 'wayland':
+            parent_window = 'wayland:'
+        else:
+            parent_window = 'x11:0x' + format(int(self.winId()), 'x')
+
+        self.window_capture_bus = bus
+        self.window_capture_request_path = request_path
+        self.window_capture_timeout.start(90000)
+        self.window_capture_button.setEnabled(False)
+        self.status.setText('Waiting for desktop window selection…')
+        reply = interface.call(
+            'Screenshot',
+            parent_window,
+            {
+                'handle_token': token,
+                'interactive': True,
+                'target': 2,
+            },
+        )
+        if reply.type() == QDBusMessage.MessageType.ErrorMessage:
+            self._finish_window_capture_request()
+            QMessageBox.warning(
+                self, 'Window capture unavailable',
+                'The desktop portal rejected window capture: ' + reply.errorMessage()
+                + '\n\nThis desktop may not support the user-selected window target.',
+            )
+            return
+        arguments = reply.arguments()
+        if not arguments:
+            self._finish_window_capture_request()
+            QMessageBox.warning(self, 'Window capture failed', 'The desktop portal did not return a request handle.')
+            return
+        returned_path = arguments[0].path()
+        if returned_path != request_path:
+            bus.disconnect(
+                'org.freedesktop.portal.Desktop', request_path,
+                'org.freedesktop.portal.Request', 'Response',
+                self, SLOT('_on_window_capture_response(uint,QVariantMap)'),
+            )
+            self.window_capture_request_path = returned_path
+            if not bus.connect(
+                'org.freedesktop.portal.Desktop', returned_path,
+                'org.freedesktop.portal.Request', 'Response',
+                self, SLOT('_on_window_capture_response(uint,QVariantMap)'),
+            ):
+                self._finish_window_capture_request()
+                QMessageBox.warning(self, 'Window capture failed', 'Could not subscribe to the portal response.')
+                return
+
+    def _finish_window_capture_request(self, close_request=False):
+        path = self.window_capture_request_path
+        bus = self.window_capture_bus
+        self.window_capture_timeout.stop()
+        if bus is not None and path:
+            bus.disconnect(
+                'org.freedesktop.portal.Desktop', path,
+                'org.freedesktop.portal.Request', 'Response',
+                self, SLOT('_on_window_capture_response(uint,QVariantMap)'),
+            )
+            if close_request:
+                request = QDBusInterface(
+                    'org.freedesktop.portal.Desktop', path,
+                    'org.freedesktop.portal.Request', bus,
+                )
+                if request.isValid():
+                    request.call('Close')
+        self.window_capture_request_path = ''
+        self.window_capture_bus = None
+        self.window_capture_button.setEnabled(True)
+
+    def _window_capture_timed_out(self):
+        self._finish_window_capture_request(close_request=True)
+        self.status.setText('Window capture timed out')
+        QMessageBox.warning(
+            self, 'Window capture timed out',
+            'The desktop did not complete the request within 90 seconds. No screenshot was attached.',
+        )
+
+    @pyqtSlot('uint', 'QVariantMap')
+    def _on_window_capture_response(self, response, results):
+        self._finish_window_capture_request()
+        if response == 1:
+            self.status.setText('Window capture cancelled')
+            return
+        if response != 0:
+            self.status.setText('Window capture failed')
+            QMessageBox.warning(self, 'Window capture failed', 'The desktop portal could not capture the selected window.')
+            return
+        uri = results.get('uri') if isinstance(results, dict) else None
+        if not isinstance(uri, str) or len(uri) > 4096:
+            QMessageBox.warning(self, 'Window capture failed', 'The portal did not return a valid screenshot URI.')
+            return
+        url = QUrl(uri)
+        if not url.isValid() or url.scheme().lower() != 'file' or url.host():
+            QMessageBox.warning(self, 'Window capture failed', 'The portal returned an unsupported screenshot location.')
+            return
+        path = url.toLocalFile()
+        try:
+            if not path or os.path.islink(path) or not os.path.isfile(path):
+                raise ValueError('The portal screenshot is not an accessible regular file.')
+            if os.path.getsize(path) > 12 * 1024 * 1024:
+                raise ValueError('The selected-window screenshot exceeds the 12 MB attachment limit.')
+            with open(path, 'rb') as source:
+                image_data = source.read(12 * 1024 * 1024 + 1)
+            if len(image_data) > 12 * 1024 * 1024:
+                raise ValueError('The selected-window screenshot exceeds the 12 MB attachment limit.')
+
+            buffer = QBuffer()
+            buffer.setData(QByteArray(image_data))
+            if not buffer.open(QIODevice.OpenModeFlag.ReadOnly):
+                raise RuntimeError('Could not read the portal screenshot.')
+            reader = QImageReader(buffer)
+            reader.setDecideFormatFromContent(True)
+            dimensions = reader.size()
+            if not dimensions.isValid() or dimensions.width() > 10000 or dimensions.height() > 10000:
+                buffer.close()
+                raise ValueError('The screenshot dimensions are invalid or exceed the safety limit.')
+            if dimensions.width() * dimensions.height() > 40000000:
+                buffer.close()
+                raise ValueError('The screenshot contains too many pixels to preview safely.')
+            image = reader.read()
+            buffer.close()
+            if image.isNull():
+                raise ValueError('The selected-window screenshot could not be decoded as an image.')
+            pixmap = QPixmap.fromImage(image)
+            if pixmap.width() > 1600 or pixmap.height() > 1200:
+                pixmap = pixmap.scaled(
+                    1600, 1200, Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+
+            preview = QDialog(self)
+            preview.setWindowTitle('Paksa AI — Review application-window capture')
+            preview.setMinimumSize(560, 380)
+            note = QLabel(
+                'This is a screenshot of the window you selected through the desktop portal. '
+                'Review it for private information. It is not sent unless you attach it here and then send a message.'
+            )
+            note.setWordWrap(True)
+            image_label = QLabel()
+            image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            image_label.setPixmap(pixmap)
+            image_label.setMinimumSize(480, 280)
+            buttons = QDialogButtonBox(
+                QDialogButtonBox.StandardButton.Cancel | QDialogButtonBox.StandardButton.Ok
+            )
+            buttons.button(QDialogButtonBox.StandardButton.Ok).setText('Attach for next message')
+            buttons.accepted.connect(preview.accept)
+            buttons.rejected.connect(preview.reject)
+            layout = QVBoxLayout(preview)
+            layout.addWidget(note)
+            layout.addWidget(image_label, 1)
+            layout.addWidget(buttons)
+            if preview.exec() != QDialog.DialogCode.Accepted:
+                self.status.setText('Application-window capture discarded')
+                return
+
+            encoded_buffer = QBuffer()
+            encoded_data = QByteArray()
+            encoded_buffer.setBuffer(encoded_data)
+            if not encoded_buffer.open(QIODevice.OpenModeFlag.WriteOnly):
+                raise RuntimeError('Could not prepare the screenshot attachment.')
+            saved = pixmap.save(encoded_buffer, 'PNG')
+            encoded_buffer.close()
+            if not saved or not encoded_data:
+                raise RuntimeError('Could not encode the selected-window screenshot.')
+            encoded = base64.b64encode(bytes(encoded_data)).decode('ascii')
+            self.pending_attachments.append({
+                'type': 'input_image',
+                'image_url': 'data:image/png;base64,' + encoded,
+                'detail': 'auto',
+            })
+            self.status.setText('Application-window screenshot attached for your next message')
+        except (OSError, ValueError, RuntimeError) as exc:
+            QMessageBox.warning(self, 'Could not attach window screenshot', str(exc))
 
     def select_workspace_window(self):
         """Ask KWin to let the user select one window; never enumerate or monitor windows."""
@@ -3090,6 +3325,7 @@ class MainWindow(QMainWindow):
         self.recording_path = None
 
     def closeEvent(self, event):
+        self._finish_window_capture_request(close_request=True)
         self.workspace_timeout.stop()
         if self.workspace_process is not None:
             self.workspace_process.kill()
