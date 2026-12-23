@@ -1,0 +1,202 @@
+#!/usr/bin/python3 -I
+"""The company console: manages a company's computers from one place.
+
+On a computer that is managed:
+  --connect   connects this computer. Reads the connection code from standard input
+  --leave     ends the connection
+On the computer of the IT department (used by the Company console window):
+  --session   reads one JSON request on each line, answers with one JSON line
+
+Orders to the computers are signed here, with a key that is encrypted with the console's passphrase."""
+import base64, datetime, hashlib, ipaddress, json, os, re, secrets, shutil, socket, ssl, subprocess, sys, time
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
+
+sys.dont_write_bytecode = True
+HOME = "/var/lib/@OS_ID@-console"  # only root. The receiving service gets copies of the certificate, never the signing key.
+SOCKET = "/run/@OS_ID@-console-server/admin"
+AGENT = "/var/lib/@OS_ID@-console-agent"
+SERVICE, AGENT_SERVICE = "@OS_ID@-console-server.service", "@OS_ID@-console-agent.service"
+PORT = 7443
+GROUP = r"[^\x00-\x1f\"<>]{1,40}"
+OFFERED = ("UsbStorage", "UsbLock", "Camera", "CloudAI", "BlockedSites", "ScreenLockMinutes", "LoginGroups", "AdminGroup", "OfflineLoginDays", "SendLogsTo", "SendLogs")
+
+
+class Mistake(Exception): pass
+
+
+def module(name):
+    loader = SourceFileLoader(name.replace("-", "_"), f"/usr/libexec/@OS_ID@-{name}"); m = module_from_spec(spec_from_loader(loader.name, loader)); loader.exec_module(m); return m
+
+
+def run(*cmd): return subprocess.run(cmd, capture_output=True, text=True, env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"})
+
+
+def load(path):
+    try:
+        with open(path) as f: return json.load(f)
+    except (OSError, ValueError): return {}
+
+
+def write(path, data, mode=0o600):
+    with open(path + ".new", "wb", opener=lambda p, f: os.open(p, f, 0o600)) as f: os.fchmod(f.fileno(), mode); f.write(data if isinstance(data, bytes) else data.encode()); f.flush(); os.fsync(f.fileno())
+    os.rename(path + ".new", path)
+
+
+# ---------- A managed computer ----------
+def decode(code):
+    try: c = json.loads(base64.urlsafe_b64decode(re.fullmatch(r"@OS_ID@1\.([\w-]{40,1200}=*)", re.sub(r"\s", "", code)).group(1)))
+    except (AttributeError, ValueError): raise Mistake("This is not a complete connection code. Copy all of it, from “@OS_ID@1.” to the end.")
+    if not (isinstance(c, dict) and all(isinstance(c.get(k), str) for k in ("company", "address", "pin", "key", "token")) and type(c.get("port")) is int): raise Mistake("This connection code is damaged.")
+    return c
+
+
+def connect(code):
+    if load(f"{AGENT}/config.json"): raise Mistake("This computer is already connected to a console. End that connection first.")
+    c = decode(code)
+    try: certificate = ssl.get_server_certificate((c["address"], c["port"]), timeout=15)
+    except (OSError, ValueError): raise Mistake(f"The console at {c['address']} can’t be reached. Check that this computer is in the company’s network, and that port {c['port']} is open.")
+    if hashlib.sha256(ssl.PEM_cert_to_DER_cert(certificate)).hexdigest() != c["pin"]: raise Mistake("Another server answered at the console’s address. Nothing was sent to it. Tell your IT department.")
+    c["certificate"] = certificate; agent = module("console-agent")
+    try: status, answer, address = agent.ask(c, "/enroll", {"code": c.pop("token"), "name": socket.gethostname()})
+    except (OSError, ValueError, agent.http.client.HTTPException): raise Mistake("The connection to the console failed. Try again.")
+    if status != 200: raise Mistake("The console did not accept this code. It may have expired or been used for enough computers. Ask for a new one.")
+    os.makedirs(AGENT, 0o700, exist_ok=True); write(f"{AGENT}/ip", address)
+    write(f"{AGENT}/config.json", json.dumps({k: c[k] for k in ("company", "address", "port", "certificate", "key")} | {k: str(answer[k]) for k in ("id", "secret")}))
+    if run("systemctl", "enable", "--now", AGENT_SERVICE).returncode: raise Mistake(f"The service did not start. See: journalctl -u {AGENT_SERVICE}")
+
+
+def leave():
+    if not load(f"{AGENT}/config.json"): raise Mistake("This computer is not connected to a console.")
+    run("systemctl", "disable", "--now", AGENT_SERVICE); agent = module("console-agent"); agent.cut_off({"port": 0}, False, None); agent.follow_policy(None)
+    shutil.rmtree(AGENT); os.path.exists(agent.SHOWN) and os.unlink(agent.SHOWN)
+
+
+# ---------- The console ----------
+def ask(**request):
+    """A request to the receiving service, which may have been broken into. So nothing it says decides what is signed, except which computers exist."""
+    try:
+        with socket.socket(socket.AF_UNIX) as s:
+            s.settimeout(30); s.connect(SOCKET); s.sendall(json.dumps(request).encode() + b"\n")
+            with s.makefile() as f: return json.loads(f.readline())
+    except (OSError, ValueError): raise Mistake(f"The console’s service does not answer. See: journalctl -u {SERVICE}")
+
+
+def setup(company, address, passphrase):
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization as ser
+    from cryptography.hazmat.primitives.asymmetric import ec, ed25519
+    if load(f"{HOME}/book.json"): raise Mistake("There already is a console on this computer.")
+    company, address = company.strip(), address.strip().lower()
+    if not re.fullmatch(r"[^\x00-\x1f]{1,80}", company): raise Mistake("Enter the name of your company.")
+    try: ipaddress.ip_address(address)
+    except ValueError:
+        if not re.fullmatch(module("policy").HOST + r"|[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?", address): raise Mistake("Enter the name or IP address at which other computers reach this one.")
+    if len(passphrase) < 12: raise Mistake("Choose a passphrase of at least 12 characters.")
+    os.makedirs(HOME, 0o700, exist_ok=True); key = ed25519.Ed25519PrivateKey.generate(); raw = (ser.Encoding.Raw, ser.PublicFormat.Raw)
+    write(f"{HOME}/signing.key", key.private_bytes(ser.Encoding.PEM, ser.PrivateFormat.PKCS8, ser.BestAvailableEncryption(passphrase.encode())))
+    tls = ec.generate_private_key(ec.SECP256R1()); name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "@OS_NAME@ company console")]); now = datetime.datetime.now(datetime.timezone.utc); ski = x509.SubjectKeyIdentifier.from_public_key(tls.public_key())
+    usage = x509.KeyUsage(digital_signature=True, key_cert_sign=True, crl_sign=False, content_commitment=False, key_encipherment=False, data_encipherment=False, key_agreement=False, encipher_only=False, decipher_only=False)
+    certificate = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(tls.public_key()).serial_number(x509.random_serial_number()).not_valid_before(now - datetime.timedelta(days=365)).not_valid_after(now + datetime.timedelta(days=7300))
+                   .add_extension(x509.BasicConstraints(True, 0), True).add_extension(usage, True).add_extension(ski, False).add_extension(x509.AuthorityKeyIdentifier.from_issuer_subject_key_identifier(ski), False).sign(tls, hashes.SHA256()))
+    write(f"{HOME}/tls.key", tls.private_bytes(ser.Encoding.PEM, ser.PrivateFormat.PKCS8, ser.NoEncryption())); write(f"{HOME}/tls.crt", certificate.public_bytes(ser.Encoding.PEM))
+    write(f"{HOME}/book.json", json.dumps({"company": company, "address": address, "port": PORT, "pin": certificate.fingerprint(hashes.SHA256()).hex(), "key": base64.b64encode(key.public_key().public_bytes(*raw)).decode(),
+                                           "groups": {"Computers": {}}, "computers": {}, "serial": 0}))
+    run("ufw", "allow", f"{PORT}/tcp")
+    if run("systemctl", "enable", "--now", SERVICE).returncode: raise Mistake(f"The console’s service did not start. See: journalctl -u {SERVICE}")
+
+
+def signer(passphrase):
+    from cryptography.hazmat.primitives.serialization import load_pem_private_key
+    with open(f"{HOME}/signing.key", "rb") as f: data = f.read()
+    try: return load_pem_private_key(data, passphrase.encode())
+    except (ValueError, TypeError): time.sleep(1); raise Mistake("The passphrase is wrong.")
+
+
+def rules(values):
+    """The text of a policy file, checked with the same rules as on the computers."""
+    policy = module("policy"); clean = {}
+    for k, v in values.items():
+        v = str(v).strip()
+        if k not in OFFERED: raise Mistake(f"“{k}” can’t be set from the console.")
+        if k in ("BlockedSites", "SendLogsTo"): v = v.lower()
+        if v and not re.fullmatch(policy.RULES[k][0], v): raise Mistake(f"“{v}” is not a valid value for {k}.")
+        if v and v != policy.RULES[k][1]: clean[k] = v
+    for site in policy.sites({"BlockedSites": clean.get("BlockedSites", "")}):
+        if not re.fullmatch(policy.HOST, site): raise Mistake(f"“{site}” is not a site name, such as example.com.")
+    return clean
+
+
+def publish(book, key):
+    """Signs a new order for every computer whose order changed. The book is saved first, so an order number is never used twice."""
+    orders = {}
+    for number, computer in book["computers"].items():
+        computer["actions"] = [a for a in computer.get("actions", []) if a["until"] > time.time()]
+        values = book["groups"][computer["group"]]; policy = "".join(f"{k} = {v}\n" for k, v in {"Company": book["company"], **values}.items())
+        order = {"computer": number, "policy": "[Policy]\n" + policy, "cut_off": computer.get("cut_off", False), "actions": computer["actions"]}; mark = hashlib.sha256(json.dumps(order).encode()).hexdigest()
+        if computer.get("mark") == mark: continue
+        book["serial"] = max(book["serial"] + 1, int(time.time())); computer["mark"], computer["serial"] = mark, book["serial"]
+        text = json.dumps({**order, "serial": book["serial"]}); orders[number] = {"text": text, "signature": base64.b64encode(key.sign(b"@OS_ID@ order 1\n" + text.encode())).decode()}
+        write(f"{HOME}/orders-{number}.json", json.dumps(orders[number]))
+    write(f"{HOME}/book.json", json.dumps(book)); ask(do="orders", orders=orders)
+
+
+def session(j):
+    do = j["do"]
+    if do == "setup": setup(j["company"], j["address"], j["passphrase"]); return True
+    book = load(f"{HOME}/book.json")
+    if not book: return {"console": False} if do == "list" else None
+    if do == "list":
+        reports = ask(do="list"); late = {}
+        for r in reports:  # give the service orders again that it may have lost
+            if (c := book["computers"].get(r["id"])) and r.get("facts", {}).get("serial") != c.get("serial") and (order := load(f"{HOME}/orders-{r['id']}.json")): late[r["id"]] = order
+        if late: ask(do="orders", orders=late)
+        return {"console": True, **{k: book[k] for k in ("company", "address", "groups", "computers")}, "reports": reports}
+    if do == "code":
+        days, uses, token = int(j["days"]), int(j["uses"]), secrets.token_urlsafe(24)
+        if not (1 <= days <= 90 and 1 <= uses <= 10000): raise Mistake("Choose 1 to 90 days and 1 to 10000 computers.")
+        ask(do="code", hash=hashlib.sha256(token.encode()).hexdigest(), until=int(time.time()) + days * 86400, uses=uses)
+        return "@OS_ID@1." + base64.urlsafe_b64encode(json.dumps({**{k: book[k] for k in ("company", "address", "port", "pin", "key")}, "token": token}, separators=(",", ":")).encode()).decode()
+    if do == "no-codes": return ask(do="no-codes")
+    ids = [i for i in j.get("ids", []) if re.fullmatch(r"[0-9a-f]{16}", i)]; known = [i for i in ids if i in book["computers"]]
+    if do == "handled":  # events up to this number were looked at
+        for i in known: book["computers"][i]["handled"] = int(j["event"])
+        write(f"{HOME}/book.json", json.dumps(book)); return True
+    if do == "remove":
+        for i in ids:
+            ask(do="remove", id=i); book["computers"].pop(i, None)
+            if os.path.exists(f"{HOME}/orders-{i}.json"): os.unlink(f"{HOME}/orders-{i}.json")
+        write(f"{HOME}/book.json", json.dumps(book)); return True
+    key = signer(j["passphrase"])  # everything below changes computers
+    match do:
+        case "group":
+            if j["group"] not in book["groups"]: raise Mistake("This group does not exist.")
+            for i in ids: book["computers"].setdefault(i, {})["group"] = j["group"]
+        case "rules":
+            if not re.fullmatch(GROUP, j["group"].strip()): raise Mistake("Choose a name of up to 40 characters for the group.")
+            book["groups"][j["group"].strip()] = rules(j["values"])
+        case "remove-group":
+            if any(c["group"] == j["group"] for c in book["computers"].values()): raise Mistake("There are computers in this group. Move them first.")
+            if len(book["groups"]) == 1: raise Mistake("Keep at least one group.")
+            book["groups"].pop(j["group"], None)
+        case "cut-off" | "reconnect":
+            for i in known: book["computers"][i]["cut_off"] = do == "cut-off"
+        case "update" | "lock":
+            for i in known: book["computers"][i].setdefault("actions", []).append({"id": secrets.token_hex(8), "do": do, "until": int(time.time()) + (604800 if do == "update" else 900)})
+        case _: raise Mistake("Unknown request.")
+    publish(book, key); return True
+
+
+if __name__ == "__main__":
+    if os.getuid() != 0 or len(sys.argv) != 2: sys.exit(__doc__)
+    match sys.argv[1]:
+        case "--connect" | "--leave" as what:
+            try: connect(sys.stdin.read(10_000)) if what == "--connect" else leave()
+            except Mistake as e: sys.exit(str(e))
+        case "--session":
+            for line in sys.stdin:
+                try: answer = {"ok": session(json.loads(line))}
+                except Mistake as e: answer = {"error": str(e)}
+                except (ValueError, KeyError, TypeError, AttributeError) as e: answer = {"error": f"The request could not be read ({type(e).__name__})."}
+                print(json.dumps(answer), flush=True)
+        case _: sys.exit(__doc__)

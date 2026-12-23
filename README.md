@@ -37,6 +37,7 @@ Most desktop distributions focus on the desktop environment, package selection a
 | **Cross-application help without surveillance** | Users can review copied text, attach supported documents, or explicitly select and approve a screenshot/window context. Paksa AI does not continuously watch or control other applications. |
 | **Family** | Parents can give a child an account with screen time, a filter for adult websites, and no new apps without a parent. |
 | **Company logins** | A computer can join Active Directory, so staff log in with their company account, also without a connection for a set number of days. |
+| **Company console** | IT staff see the state of all their computers in one window, choose settings for each group, and can cut a computer off from the network when it is attacked. Every order is signed with a key that the network-facing service never holds. |
 | **Company policy controls** | Administrators can configure supported device, camera, screen-lock, site and cloud-AI restrictions and forward selected journal events to a company log server over TLS. |
 | **A focused update trust boundary** | The optional signed update channel is scoped to the Paksa desktop package rather than acting as a general replacement source for Ubuntu or Mozilla packages. |
 | **Inspectable, reproducible source** | The distribution is assembled from readable configuration, scripts and overlays, with automated checks and GitHub build provenance for ISO artifacts. |
@@ -162,6 +163,17 @@ The child can always see their own rules. Nothing is reported to anyone, and sit
 
 Open **Company login**, enter the domain and an account that may add computers. Staff then choose **Other…** on the login screen and log in as `name@domain`. `LoginGroups`, `AdminGroup` and `OfflineLoginDays` in the policy file set who can log in, who can administer the computer, and how long people can work without a connection. Without `LoginGroups`, the login rules in the domain's group policies apply. Tested with a Samba Active Directory server, not yet with Windows Server or Microsoft Entra ID.
 
+### Company console
+
+Open **Company console** on a computer of the IT department that is always on, and choose **Open the console**. **Add computers** makes a connection code; paste it into **Company console** on each computer, or run `sudo /usr/libexec/paksa-console --connect < code.txt`. Then accept the computers.
+
+- Shows which computers have an alert from Guard, a protection that is off, waiting updates, no disk encryption or no recent report. The list can be saved as a spreadsheet.
+- Sets the company policy below for each group of computers.
+- Cuts a computer off from the network, except for the console, and connects it again. Also installs updates and locks screens.
+- Computers report their name, protections, updates, disk space and Guard's alerts. They don't report files, websites, messages or who is logged in, and people can see in Paksa OS Center that the company looks after their computer.
+
+Computers only make outgoing connections, accept only the console whose certificate was in the code, and follow only orders signed for them. The signing key is encrypted with a passphrase that is asked for each order. There is deliberately no way to run commands or read files on a computer. An administrator of a computer can end its connection.
+
 ### Company policy controls
 
 An administrator can create a root-owned `/etc/paksa/policy.conf` based on [policy.example.conf](overlay/usr/share/@OS_ID@/policy.example.conf). Supported policy settings include:
@@ -179,11 +191,11 @@ Validate a policy file before applying it:
 sudo /usr/libexec/paksa-policy --check /path/to/policy.conf
 ```
 
-A policy file with a validation error is not applied; the previously applied settings remain. These controls are local host policy mechanisms, not a full identity-management, fleet-management or device-compliance platform. Network-level domain blocking should also be enforced at the company's DNS, proxy or firewall layer.
+A policy file with a validation error is not applied; the previously applied settings remain. These controls are local host policy mechanisms, not a full identity-management or device-compliance platform. Network-level domain blocking should also be enforced at the company's DNS, proxy or firewall layer.
 
 ## Security and privacy principles
 
-- **No Paksa telemetry by default:** the project does not add a general Paksa analytics/telemetry service. If an administrator configures company log forwarding, selected journal events are sent to that configured destination.
+- **No Paksa telemetry by default:** the project does not add a general Paksa analytics/telemetry service. If an administrator configures company log forwarding, selected journal events are sent to that configured destination. A computer that an administrator connects to a company console reports its state to that console only.
 - **Local-first operation:** supported local AI commands and Guard monitoring operate on the device.
 - **Explicit cloud sharing:** text and approved attachments are sent to the selected OpenAI service only when the user submits a cloud request.
 - **No arbitrary shell interface in Paksa AI:** local actions use explicit handlers and allowlists.

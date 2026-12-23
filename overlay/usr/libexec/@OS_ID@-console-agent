@@ -1,0 +1,184 @@
+#!/usr/bin/python3 -I
+"""Reports to the company console every minute and follows its orders: company settings, cutting off the network, updates, locking.
+
+Orders are signed. This computer checks the signature against the key in the code that it was connected with, so the console's server can't invent one.
+It never sends files, visited websites, messages or who is logged in.
+
+  (no option)  report and follow orders
+  --early      before the network starts: cut it off again if that was ordered"""
+import base64, glob, http.client, json, os, pwd, random, re, shutil, socket, ssl, subprocess, sys, time
+
+STATE = "/var/lib/@OS_ID@-console-agent"
+SHOWN = "/var/lib/@OS_ID@/console.json"  # everyone on this computer can read this
+POLICY = "/etc/@OS_ID@/policy.conf"
+MARK = "# From the company console. Changes to this file are replaced.\n"
+ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}
+
+
+def run(*cmd, text=None, timeout=120):
+    try: return subprocess.run(cmd, capture_output=True, text=True, input=text, env=ENV, errors="replace", timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired) as e: return subprocess.CompletedProcess(cmd, 1, "", str(e))
+
+
+def read(path):
+    try:
+        with open(path, errors="replace") as f: return f.read()
+    except OSError: return ""
+
+
+def load(path):
+    try: return json.loads(read(path))
+    except ValueError: return {}
+
+
+def write(path, text, mode=0o600):
+    with open(path + ".new", "w", opener=lambda p, f: os.open(p, f, 0o600)) as f: os.fchmod(f.fileno(), mode); f.write(text); f.flush(); os.fsync(f.fileno())
+    os.rename(path + ".new", path)
+
+
+# ---------- Talking to the console ----------
+def ask(c, path, body, ip=None):
+    """Sends one request. Only the console that has the certificate from the connection code is accepted."""
+    context = ssl.create_default_context(cadata=c["certificate"]); context.check_hostname = False; context.minimum_version = ssl.TLSVersion.TLSv1_3
+    link = http.client.HTTPSConnection(ip or c["address"], c["port"], timeout=20, context=context)
+    try:
+        link.connect(); address = link.sock.getpeername()[0]
+        link.request("POST", path, json.dumps(body), {"Content-Type": "application/json", **({"Authorization": f"Bearer {c['id']}.{c['secret']}"} if "id" in c else {})})
+        answer = link.getresponse(); text = answer.read(1 << 20)
+        return answer.status, (json.loads(text) if answer.status == 200 else None), address
+    finally: link.close()
+
+
+def valid(c, order):
+    """The order, if the company's key signed it for this computer and it is not older than the last one."""
+    from cryptography.exceptions import InvalidSignature
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+    try:
+        Ed25519PublicKey.from_public_bytes(base64.b64decode(c["key"])).verify(base64.b64decode(order["signature"]), b"@OS_ID@ order 1\n" + order["text"].encode())
+        o = json.loads(order["text"])
+    except (InvalidSignature, ValueError, TypeError, KeyError): return None
+    return o if o["computer"] == c["id"] else None
+
+
+# ---------- Following orders ----------
+def cut_off(c, on, ip):
+    """Only the console can still be reached, at the address where it was last."""
+    if not on: run("nft", "delete", "table", "inet", "@OS_ID@_cut_off"); return
+    kind, port = "ip6" if ":" in (ip or "") else "ip", c["port"]
+    out = f"{kind} daddr {ip} tcp dport {port} accept" if ip else "drop"; back = f"{kind} saddr {ip} tcp sport {port} ct state established accept" if ip else "drop"
+    rules = f"""table inet @OS_ID@_cut_off
+delete table inet @OS_ID@_cut_off
+table inet @OS_ID@_cut_off {{
+ chain leaving {{ type filter hook output priority -350; policy drop; oif lo accept; udp dport {{ 67, 547 }} accept; icmpv6 type {{ nd-neighbor-solicit, nd-neighbor-advert, nd-router-solicit }} accept; {out}; }}
+ chain arriving {{ type filter hook input priority -150; policy drop; iif lo accept; udp sport {{ 67, 547 }} accept; icmpv6 type {{ nd-neighbor-solicit, nd-neighbor-advert, nd-router-advert }} accept; {back}; }}
+ chain passing {{ type filter hook forward priority -350; policy drop; }}
+}}"""
+    if (r := run("nft", "-f", "-", text=rules)).returncode: print(f"<3>The network could not be cut off: {r.stderr.strip()[:300]}", flush=True)
+
+
+def is_cut_off(): return "chain leaving" in run("nft", "list", "table", "inet", "@OS_ID@_cut_off").stdout
+
+
+def tell(title, text):
+    """Shows a message to everyone who is logged in at the screen. Systemd does it, so that this program needs no rights over people's sessions."""
+    for uid in {line.split()[1] for line in run("loginctl", "list-sessions", "--no-legend").stdout.splitlines() if len(line.split()) > 1}:
+        try: person = pwd.getpwuid(int(uid))
+        except (ValueError, KeyError): continue
+        if person.pw_uid >= 1000: run("systemd-run", "--quiet", "--collect", f"--uid={uid}", f"--setenv=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{uid}/bus", "notify-send", "-a", "@OS_NAME@", "-u", "critical", "-i", "network-disconnect", title, text, timeout=5)
+
+
+def follow_policy(text):
+    """The company's settings. Returns what is wrong with them."""
+    now = read(POLICY)
+    if text is None:
+        if now.startswith(MARK): os.unlink(POLICY); run("systemctl", "start", "@OS_ID@-policy.service")
+        return ""
+    if now == MARK + text: return load("/var/lib/@OS_ID@/policy/status.json").get("mistake", "")
+    draft = f"{STATE}/policy.draft"; write(draft, MARK + text); check = run("/usr/libexec/@OS_ID@-policy", "--check", draft)
+    if check.returncode: return check.stderr.strip().removeprefix("Mistake: ")[:300]
+    if now and not now.startswith(MARK): write(POLICY + ".before-console", now, 0o644)
+    write(POLICY, MARK + text, 0o644); run("systemctl", "start", "@OS_ID@-policy.service"); return ""
+
+
+def act(what):
+    print(f"<5>Order from the company console: {what}", flush=True)
+    if what == "update": run("systemd-run", "--collect", "--unit=@OS_ID@-console-update", "sh", "-c", "apt-get update; unattended-upgrade")
+    elif what == "lock": run("loginctl", "lock-sessions")
+
+
+def follow(c, o, before):
+    if bool(o["cut_off"]) != bool(before.get("cut_off")): cut_off(c, o["cut_off"], read(f"{STATE}/ip"))
+    if bool(o["cut_off"]) != bool(before.get("cut_off")) and is_cut_off() == o["cut_off"]:
+        print(f"<4>The company console {'cut this computer off from' if o['cut_off'] else 'connected this computer again to'} the network", flush=True)
+        if o["cut_off"]: tell("Your company cut this computer off from the network", "This is done when a computer may be under attack. Your files are safe and programs stay open. Contact your IT department.")
+        else: tell("This computer is connected to the network again", "Your company ended the block.")
+    done = load(f"{STATE}/done.json") or []
+    for a in o["actions"]:
+        if a["id"] not in done and a["until"] > time.time(): done.append(a["id"]); write(f"{STATE}/done.json", json.dumps(done[-200:])); act(a["do"])
+
+
+# ---------- What is reported ----------
+def slow_facts():
+    source = re.sub(r"\[.*", "", run("findmnt", "-no", "SOURCE", "/").stdout.strip()); lists = glob.glob("/var/lib/clamav/daily.*") + glob.glob("/var/lib/clamav/main.*")
+    boot = glob.glob("/sys/firmware/efi/efivars/SecureBoot-*")
+    try:
+        with open(boot[0], "rb") as f: secure = f.read()[-1] == 1
+    except (IndexError, OSError): secure = False
+    return {"version": run("dpkg-query", "-W", "-f=${Version}", "@OS_ID@-desktop").stdout, "updates": sum("-security" in line for line in run("apt", "list", "--upgradable").stdout.splitlines()),
+            "encrypted": "crypt" in run("lsblk", "-sno", "TYPE", source).stdout.split(), "secureboot": secure, "apparmor": read("/sys/module/apparmor/parameters/enabled").strip() == "Y",
+            "checked": int(time.time()), **({"viruslist": int(max(map(os.path.getmtime, lists)))} if lists else {})}
+
+
+def facts():
+    disk = shutil.disk_usage("/"); active = lambda unit: run("systemctl", "is-active", unit).stdout.strip() == "active"
+    return {"restart": os.path.exists("/run/reboot-required"), "autoupdate": 'Unattended-Upgrade "1"' in read("/etc/apt/apt.conf.d/20auto-upgrades"), "guard": active("@OS_ID@-guard.service"),
+            "firewall": "ENABLED=yes" in read("/etc/ufw/ufw.conf") and active("ufw.service"), "diskfree": 100 * disk.free // disk.total}
+
+
+def events():
+    """What Guard noticed: the newest 30."""
+    try:
+        with open("/var/lib/@OS_ID@-guard/events.jsonl", "rb") as f: f.seek(max(0, os.fstat(f.fileno()).st_size - 60_000)); lines = f.read().split(b"\n")[-31:]
+    except OSError: return []
+    found = []
+    for line in lines:
+        try: e = json.loads(line); found.append({k: e[k] for k in ("id", "time", "level", "title", "text")})
+        except (ValueError, KeyError, TypeError): pass
+    return found
+
+
+def main():
+    c, slow, checked, failed = load(f"{STATE}/config.json"), {}, 0, None
+    o = valid(c, load(f"{STATE}/order.json")) or {}; mistake = ""
+    if o: follow(c, o, o)  # what a power cut or restart may have interrupted
+    while True:
+        if time.time() - checked > 1800 or time.time() < checked: slow, checked = slow_facts(), time.time()
+        if o:
+            mistake = follow_policy(o["policy"])
+            if o["cut_off"] and not is_cut_off(): cut_off(c, True, read(f"{STATE}/ip"))
+        body = {"name": socket.gethostname(), "facts": {**slow, **facts(), "serial": o.get("serial", 0), "isolated": is_cut_off(), "mistake": mistake}, "events": events()}; answer = None
+        last = read(f"{STATE}/ip") or None
+        for ip in ((last, None) if o.get("cut_off") and last else (None, last)):  # names can't be looked up while the network is cut off
+            try: status, answer, address = ask(c, "/report", body, ip); break
+            except (OSError, ValueError, http.client.HTTPException) as e: status, problem = 0, str(e)
+        if status == 200:
+            failed = None
+            if read(f"{STATE}/ip") != address: write(f"{STATE}/ip", address)
+            new = valid(c, answer) if answer.get("text") else None
+            if answer.get("text") and not new: print("<3>Refused an order that was not signed by the company's key", flush=True); failed = "The console sent an order without a valid signature."
+            elif new and new["serial"] > o.get("serial", 0):
+                before, o = o, new; write(f"{STATE}/order.json", json.dumps(answer)); follow(c, o, before); continue  # report again at once
+        else:
+            text = "The console does not know this computer any more." if status == 403 else "The console can't be reached."
+            if failed != text: print(f"<4>{text}", flush=True)
+            failed = text
+        write(SHOWN, json.dumps({"company": c["company"], "address": c["address"], "cut_off": is_cut_off(), "failed": failed}), 0o644)
+        time.sleep(random.uniform(50, 70))
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--early"]:
+        c = load(f"{STATE}/config.json")
+        if (valid(c, load(f"{STATE}/order.json")) or {}).get("cut_off"): cut_off(c, True, read(f"{STATE}/ip"))
+    elif sys.argv[1:]: sys.exit(__doc__)
+    else: main()

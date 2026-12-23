@@ -14,6 +14,7 @@ USB_BLOCKED = f"/run/{OS_ID}-usb-lock/blocked"
 EVENTS = f"/var/lib/{OS_ID}-guard/users/{os.getuid()}.json"
 POLICY = f"/var/lib/{OS_ID}/policy/status.json"  # only on computers that a company manages
 LOGIN = f"/var/lib/{OS_ID}/company-login.json"  # only on computers that joined a company
+CONSOLE = f"/var/lib/{OS_ID}/console.json"
 STORAGE_BLOCKED = f"/run/{OS_ID}-usb-storage/blocked"
 LIVE = "boot=casper" in open("/proc/cmdline").read()
 GOOD, WARN, INFO, BAD = "security-high", "security-medium", "dialog-information", "security-low"
@@ -53,7 +54,7 @@ def check_guard():
         return WARN, "Attack detection is off", "Nothing is watching for ransomware or break-ins.", "Turn on", ["pkexec", HELPER, "guard-on"]
     if any(e["frozen"] and not e["decided"] for e in guard_events()):
         return WARN, "A program was frozen", "It behaved like an attack. Decide what to do with it on the Attacks page.", "Show", "attacks"
-    where = "Your company is told about them too." if "sent to your company" in read(POLICY) else "Nothing leaves this computer."
+    where = "Your company is told about them too." if "sent to your company" in read(POLICY) or os.path.exists(CONSOLE) else "Nothing leaves this computer."
     return GOOD, "Attack detection is on", "Watches for ransomware, break-ins and changes that attackers make. " + where, "Show events", "attacks"
 
 
@@ -71,6 +72,16 @@ def check_family():
     children = [p.pw_gecos.split(",")[0] or p.pw_name for p in pwd.getpwall() if p.pw_name in read(f"/etc/{OS_ID}/family.json")] if os.path.exists(f"/etc/{OS_ID}/family.json") else []
     if children: return INFO, "Family settings are on", f"Screen time, web filter or app approval for {', '.join(children)}.", "Open", [f"{OS_ID}-family"]
     return INFO, "Do children use this computer?", "Give each child an account with screen time and a web filter, and approve new apps yourself.", "Family", [f"{OS_ID}-family"]
+
+
+def check_console():
+    try: c = json.loads(read(CONSOLE))
+    except ValueError: c = {}
+    who = c.get("company", "A company")
+    if c.get("cut_off"): return WARN, f"{who} cut this computer off from the network", "This is done when a computer may be under attack. Your files are safe. Contact your IT department.", None, None
+    text = "It sees the name of this computer, its protections, updates and what Guard notices. It does not see your files, websites or messages."
+    if c.get("failed"): return INFO, f"{who} looks after this computer", f"{c['failed']} {text}", None, None
+    return INFO, f"{who} looks after this computer", text, None, None
 
 
 def check_login():
@@ -205,7 +216,8 @@ def check_boot():
 SECURITY = [check_guard, check_firewall, check_updates, check_isolation, check_secure_boot, check_malware, check_safe_dns, check_phone, check_usb, check_camera, check_encryption, check_restore]
 if os.path.exists(LOGIN): SECURITY.insert(0, check_login)
 if os.path.exists(POLICY): SECURITY.insert(0, check_company)
-if not os.path.exists(LOGIN) and not os.path.exists(POLICY) and not LIVE: SECURITY.append(check_family)  # computers at home
+if os.path.exists(CONSOLE): SECURITY.insert(0, check_console)
+if not any(map(os.path.exists, (LOGIN, POLICY, CONSOLE))) and not LIVE: SECURITY.append(check_family)  # computers at home
 ALERTS = [check_guard, check_firewall, check_updates, check_isolation, check_malware]  # worth interrupting someone for
 SPEED = [check_power, check_memory, check_space, check_startup, check_boot]
 CHECKS = SECURITY + SPEED

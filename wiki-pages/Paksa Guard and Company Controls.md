@@ -108,6 +108,28 @@ sudo /usr/libexec/paksa-company-login --join <<< '{"domain": "corp.example.com",
 - **Leave** removes the company's settings and saved passwords from the computer. Home folders stay. Delete the computer account in the domain yourself.
 - Tested with Samba Active Directory. Windows Server is not tested yet. Microsoft Entra ID without a domain is not supported.
 
+## Company console
+
+One computer of the IT department becomes the console. It needs a fixed name or IP address, and it should always be on. The other computers connect to it on TCP port 7443, which the set-up opens in its firewall.
+
+**How it is protected**
+
+- The service that the network can reach only collects reports and hands out orders. It has its own user without rights, and does not have the key that signs orders. If someone breaks into it, they can read and falsify reports, and hold orders back, but they can't change a computer.
+- Orders are signed (Ed25519) for one computer with a number that only goes up. Forged, changed, repeated and older orders are refused. The key is encrypted with the console's passphrase, which is asked for each order. Someone with administrator rights on the console computer while a passphrase is typed can still steal it, so use that computer for nothing else.
+- Each computer accepts only the certificate whose fingerprint was in the connection code, and has a secret of its own. The console stores only the secret's hash.
+- A connection code works for a limited number of days and computers, and only lets a computer ask to join. Settings are given after someone accepts it.
+- An order can only set the known policy settings, cut off or reconnect the network, install updates, or lock screens. Running commands and reading files is deliberately not possible.
+
+**Cutting a computer off** blocks all network traffic except the console, DHCP and what the network needs to work. Programs keep running, and nothing is deleted. It holds after a restart. People see a message. It takes effect at the computer's next report, within about a minute. Software that already has administrator rights on the attacked computer could remove the block; the agent puts it back only while it runs. A computer that reaches the console only through a VPN can’t be connected again from the console: an administrator has to end its connection on the computer itself. For serious cases, also disconnect the computer at the network switch.
+
+**Keep in mind**
+
+- Back up `/var/lib/paksa-console` and keep the passphrase safe. Without them, every computer has to be connected again.
+- Settings from the console replace `/etc/paksa/policy.conf`. An existing file is kept as `policy.conf.before-console`.
+- A report comes from the computer itself, so a computer that was broken into can lie. Someone with administrator rights can stop the reports, and the console then shows “No report”.
+- Only one computer is the console. There is no web page, no separate accounts for IT staff, and no record of which of them gave an order.
+- Tested between two virtual machines, and with a pretend list of 1,000 computers. Not tested yet with many real computers, or across a restart of an installed computer that is cut off.
+
 ## Log forwarding
 
 When configured, the log sender reads selected system journal events and forwards them using syslog over TLS (RFC 5425). It verifies the server certificate and supports optional client certificate authentication. The configured CA can be supplied to validate an internal log server.
@@ -121,7 +143,7 @@ The sender stores a journal cursor and retries after connection failures. It may
 - Guard monitors selected indicators, not every process action or every file.
 - Process freezing can interrupt legitimate software; investigate before making a decision.
 - Local event logs are not immutable against a privileged attacker.
-- Company policy is not a complete fleet management, identity management or compliance reporting system.
+- Company policy and the company console are not a complete fleet management, identity management or compliance reporting system.
 
 ## Operational recommendation
 

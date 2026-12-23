@@ -1,0 +1,40 @@
+[Unit]
+Description=Reports to the company console and follows its signed orders
+ConditionPathExists=/var/lib/@OS_ID@-console-agent/config.json
+# If this computer was cut off from the network, it stays so from the first moment.
+DefaultDependencies=no
+Wants=network-pre.target
+Before=network-pre.target shutdown.target
+Conflicts=shutdown.target
+After=sysinit.target dbus.socket
+
+[Service]
+ExecStartPre=/usr/libexec/@OS_ID@-console-agent --early
+ExecStart=/usr/libexec/@OS_ID@-console-agent
+Restart=always
+RestartSec=20
+MemoryMax=200M
+# Root, because it writes the company's settings and sets network rules. It can write nowhere else.
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_DAC_READ_SEARCH CAP_DAC_OVERRIDE CAP_SYS_PTRACE
+NoNewPrivileges=yes
+StateDirectory=@OS_ID@-console-agent
+StateDirectoryMode=0700
+ProtectSystem=strict
+ConfigurationDirectory=@OS_ID@
+ReadWritePaths=/var/lib/@OS_ID@
+ProtectHome=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=yes
+PrivateTmp=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

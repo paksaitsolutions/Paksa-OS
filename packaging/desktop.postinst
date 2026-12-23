@@ -24,7 +24,7 @@ fi
 if [ -d /run/systemd/system ]; then
   systemctl daemon-reload || true
   sysctl -q --system || true
-  systemctl try-restart @OS_ID@-family.service @OS_ID@-usb-lock.service @OS_ID@-guard.service @OS_ID@-log-sender.service || true
+  systemctl try-restart @OS_ID@-console-server.service @OS_ID@-console-agent.service @OS_ID@-family.service @OS_ID@-usb-lock.service @OS_ID@-guard.service @OS_ID@-log-sender.service || true
   if [ -n "$new" ]; then systemctl start $new || true; fi
   udevadm control --reload || true
 fi

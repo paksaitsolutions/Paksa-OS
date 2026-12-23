@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Company console
+Comment=Manage your company’s computers from one place
+Exec=@OS_ID@-console
+Icon=network-server
+Categories=System;Settings;
+Keywords=company;fleet;manage;computers;endpoint;edr;mdm;policy;it;enterprise;

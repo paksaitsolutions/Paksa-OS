@@ -1,0 +1,279 @@
+#!/usr/bin/python3 -I
+"""Company console: the state of all computers of a company, their settings, and cutting one off when it is attacked."""
+import collections, csv, json, os, socket, sys, time
+from PyQt6.QtCore import QProcess, Qt, QTimer
+from PyQt6.QtGui import QIcon
+from PyQt6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QMenu,
+    QMessageBox, QPlainTextEdit, QPushButton, QSpinBox, QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+
+OS_NAME, OS_ID = "@OS_NAME@", "@OS_ID@"
+HELPER, SHOWN = f"/usr/libexec/{OS_ID}-console", f"/var/lib/{OS_ID}/console.json"
+DAY = 86400
+REFUSED = "This needs the password of an administrator of this computer. Try again."
+SETTINGS = [  # key, label, choices or a hint
+    ("UsbStorage", "USB sticks and memory cards", [("allow", "Allow"), ("read-only", "Files can be opened, not copied out"), ("block", "Block")]),
+    ("UsbLock", "New USB devices while locked", [("user", "People decide themselves"), ("on", "Block")]),
+    ("Camera", "Camera", [("allow", "Allow"), ("off", "Off")]),
+    ("CloudAI", "Online AI services", [("allow", "Allow"), ("block", "Block")]),
+    ("BlockedSites", "More sites to block", "example.com, files.example.net"),
+    ("ScreenLockMinutes", "Lock the screen after (minutes)", "1 to 60. Empty: people decide themselves"),
+    ("LoginGroups", "Groups that can log in", "Staff, Branch Lahore. Empty: the domain decides"),
+    ("AdminGroup", "Group of administrators", "IT Admins"),
+    ("OfflineLoginDays", "Days of logging in without the company network", "0 to 90. Usually 14"),
+    ("SendLogsTo", "Log server (SIEM)", "logs.example.com"),
+    ("SendLogs", "Events for the log server", [("security", "Security events"), ("all", "All events")]),
+]
+
+
+def ago(t):
+    s = max(0, time.time() - t)
+    return "now" if s < 180 else f"{int(s // 60)} minutes ago" if s < 7200 else f"{int(s // 3600)} hours ago" if s < 2 * DAY else f"{int(s // DAY)} days ago"
+
+
+def judge(report, entry):
+    """What needs attention: (0 fine, 1 look at it, 2 urgent), sentences."""
+    if not entry: return 1, ["Waiting for you to accept it"]
+    f, urgent, look = report.get("facts", {}), [], []
+    if entry.get("cut_off"): urgent.append("Cut off from the network" if f.get("isolated") else "Will be cut off from the network when it reports")
+    elif f.get("isolated"): look.append("Will be connected to the network again when it reports")
+    for e in reversed(report.get("events", [])):
+        if e["id"] > entry.get("handled", 0) and e["level"] in ("critical", "warning"): (urgent if e["level"] == "critical" else look).append(e["title"])
+    if time.time() - report["seen"] > 3 * DAY: look.append(f"No report for {int((time.time() - report['seen']) // DAY)} days")
+    if f:
+        for key, text in (("guard", "Attack detection is off"), ("firewall", "Firewall is off"), ("apparmor", "App protection is off"), ("autoupdate", "Automatic updates are off")):
+            if f.get(key) is False: look.append(text)
+        if f.get("mistake"): look.append(f"Settings were refused: {f['mistake']}")
+        if f.get("updates"): look.append(f"{f['updates']} security update{'s' * (f['updates'] > 1)} waiting")
+        if f.get("restart"): look.append("Needs a restart to finish updating")
+        if f.get("encrypted") is False: look.append("Disk is not encrypted")
+        if f.get("secureboot") is False: look.append("Secure Boot is off")
+        if time.time() - f.get("viruslist", 0) > 14 * DAY: look.append("Virus list is missing or old")
+        if f.get("diskfree", 100) < 10: look.append("Disk is nearly full")
+    return (2 if urgent else 1 if look else 0), urgent + look
+
+
+def plain(text):
+    label = QLabel(text); label.setTextFormat(Qt.TextFormat.PlainText); label.setWordWrap(True); return label
+
+
+def big(text):
+    label = plain(text); font = label.font(); font.setPointSize(16); font.setBold(True); label.setFont(font); return label
+
+
+def say(parent, text, bad=True):
+    box = QMessageBox(QMessageBox.Icon.Warning if bad else QMessageBox.Icon.Information, "Company console", "", QMessageBox.StandardButton.Ok, parent); box.setTextFormat(Qt.TextFormat.PlainText); box.setText(text); box.exec()
+
+
+def sure(parent, text):
+    box = QMessageBox(QMessageBox.Icon.Question, "Company console", "", QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel, parent); box.setTextFormat(Qt.TextFormat.PlainText); box.setText(text); return box.exec() == QMessageBox.StandardButton.Yes
+
+
+class Window(QWidget):
+    def __init__(self):
+        super().__init__(); self.setWindowTitle("Company console"); self.resize(1020, 640); self.process = None; self.waiting = collections.deque(); self.data = {}; self.form = None
+        self.pages = QStackedWidget(); box = QVBoxLayout(self); box.setContentsMargins(24, 20, 24, 16); box.addWidget(self.pages)
+        self.pages.addWidget(self.start_page()); self.pages.addWidget(self.console_page()); self.timer = QTimer(self); self.timer.timeout.connect(self.refresh)
+
+    # ---------- Start ----------
+    def start_page(self):
+        page = QWidget(); box = QVBoxLayout(page); box.setSpacing(12); box.addWidget(big("Company console"))
+        box.addWidget(plain("For companies: see the state of all computers in one place, choose their settings, and cut one off from the network when it is attacked. For a computer at home you don’t need this.")); box.addSpacing(8)
+        try:
+            with open(SHOWN) as f: here = json.load(f)
+        except (OSError, ValueError): here = None
+        if here:
+            box.addWidget(plain(f"This computer is looked after by {here['company']}.\n{here['failed'] or 'Connected to ' + here['address'] + '.'}")); b = QPushButton("End the connection…"); b.clicked.connect(self.leave)
+        else:
+            box.addWidget(plain("Did you get a connection code from your IT department? Connect this computer with it.")); b = QPushButton("Connect this computer…"); b.clicked.connect(self.connect_here)
+        box.addWidget(b, 0, Qt.AlignmentFlag.AlignLeft); box.addSpacing(16)
+        box.addWidget(plain("Are you the IT department? Manage the computers from here. Use a computer that is always on.")); b = QPushButton("Open the console"); b.clicked.connect(self.open_console); box.addWidget(b, 0, Qt.AlignmentFlag.AlignLeft); box.addStretch(1); return page
+
+    def once(self, what, text, done):
+        p = QProcess(self); self.setEnabled(False)
+
+        def finished(code, _status):
+            self.setEnabled(True); wrong = bytes(p.readAllStandardError()).decode(errors="replace").strip().split("\n")[-1]
+            if code == 0: old = self.pages.widget(0); self.pages.removeWidget(old); old.deleteLater(); self.pages.insertWidget(0, self.start_page()); self.pages.setCurrentIndex(0); say(self, done, False)
+            elif code != 126: say(self, REFUSED if code == 127 else wrong or "This did not work.")
+        p.finished.connect(finished); p.start("pkexec", [HELPER, what]); p.write(text.encode()); p.closeWriteChannel()
+
+    def connect_here(self):
+        d = self.form = QDialog(self); d.setWindowTitle("Connect this computer"); d.setMinimumWidth(520); box = QVBoxLayout(d); box.addWidget(plain("Paste the connection code from your IT department.")); code = QPlainTextEdit(); box.addWidget(code)
+        box.addWidget(plain("The company then sees the name of this computer, its protections, updates and what Guard notices, and can change its settings and cut it off from the network. It does not see files, websites or messages."))
+        b = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel); b.addButton("Connect", QDialogButtonBox.ButtonRole.AcceptRole); b.accepted.connect(d.accept); b.rejected.connect(d.reject); box.addWidget(b)
+        if d.exec(): self.once("--connect", code.toPlainText(), "This computer is connected. Your IT department still has to accept it.")
+
+    def leave(self):
+        if sure(self, "End the connection? The company’s settings are removed from this computer, and your IT department no longer sees it."): self.once("--leave", "", "The connection was ended.")
+
+    # ---------- Requests to the helper, which stays open so that the password is asked once ----------
+    def ask(self, then, **request):
+        if not self.process:
+            p = self.process = QProcess(self); p.readyReadStandardOutput.connect(self.answered); p.finished.connect(self.ended); p.start("pkexec", [HELPER, "--session"])
+        self.waiting.append(then); self.process.write(json.dumps(request).encode() + b"\n")
+
+    def answered(self):
+        while self.process and self.process.canReadLine():
+            answer = json.loads(bytes(self.process.readLine()))
+            if not self.waiting: return
+            then = self.waiting.popleft()
+            if "error" in answer: self.setEnabled(True); say(self, answer["error"])
+            else: then(answer["ok"])
+
+    def ended(self, code, _status):
+        self.process = None; self.waiting.clear(); self.timer.stop(); self.setEnabled(True); self.pages.setCurrentIndex(0)
+        if code != 126: say(self, REFUSED if code == 127 else "The console was closed. Open it again.")
+
+    def order(self, done=None, **request):
+        """An order that has to be signed."""
+        word, ok = QInputDialog.getText(self, "Company console", "Passphrase of the console:", QLineEdit.EchoMode.Password)
+        if ok: self.ask(lambda _: (self.refresh(), done and say(self, done, False)), passphrase=word, **request)
+
+    # ---------- Console ----------
+    def open_console(self): self.ask(self.opened, do="list")
+
+    def opened(self, data):
+        if data["console"]: self.pages.setCurrentIndex(1); self.timer.start(20000); return self.show_data(data)
+        d = self.form = QDialog(self); d.setWindowTitle("Start a company console"); d.setMinimumWidth(560); box = QVBoxLayout(d); form = QFormLayout(); company, address, word, again = QLineEdit(), QLineEdit(socket.getfqdn() if "." in socket.getfqdn() else ""), QLineEdit(), QLineEdit()
+        for w in (word, again): w.setEchoMode(QLineEdit.EchoMode.Password)
+        address.setPlaceholderText("console.example.com or 10.0.0.5"); [form.addRow(a, b) for a, b in (("Company", company), ("Name or IP address of this computer", address), ("New passphrase", word), ("Passphrase again", again))]
+        box.addLayout(form); box.addWidget(plain("Every change to the company’s computers is signed with this passphrase. Keep it in a safe place: without it, every computer has to be connected again. The address should not change later. Port 7443 is opened in this computer’s firewall."))
+        b = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel); b.addButton("Start", QDialogButtonBox.ButtonRole.AcceptRole); b.rejected.connect(d.reject); box.addWidget(b)
+
+        def check():
+            if word.text() != again.text(): return say(d, "The two passphrases are different.")
+            if len(word.text()) < 12: return say(d, "Choose a passphrase of at least 12 characters.")
+            d.accept()
+        b.accepted.connect(check)
+        if d.exec(): self.ask(lambda _: self.open_console(), do="setup", company=company.text(), address=address.text(), passphrase=word.text())
+
+    def console_page(self):
+        page = QWidget(); box = QVBoxLayout(page); box.setSpacing(10); head = QHBoxLayout(); self.title = big(""); head.addWidget(self.title, 1)
+        for text, icon, do in (("Add computers…", "list-add", self.add), ("Groups and settings…", "configure", self.groups), ("Save a report…", "document-save", self.save)):
+            b = QPushButton(QIcon.fromTheme(icon), text); b.clicked.connect(do); head.addWidget(b)
+        box.addLayout(head); self.summary = plain(""); box.addWidget(self.summary); self.search = QLineEdit(); self.search.setPlaceholderText("Search by name, group or problem"); self.search.setClearButtonEnabled(True); self.search.textChanged.connect(self.filter); box.addWidget(self.search)
+        t = self.table = QTableWidget(0, 5); t.setHorizontalHeaderLabels(["Computer", "Group", "State", "Last report", "Address"]); t.verticalHeader().hide(); t.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers); t.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        t.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch); t.setColumnWidth(0, 170); t.setColumnWidth(1, 130); t.setColumnWidth(3, 130); t.setColumnWidth(4, 130); t.itemSelectionChanged.connect(self.chosen); t.itemDoubleClicked.connect(lambda _: self.details()); box.addWidget(t, 1)
+        row = QHBoxLayout(); self.buttons = []
+        for text, icon, do in (("Details…", "documentinfo", self.details), ("Accept or move to group…", "group", self.move_to), ("Cut off from the network…", "network-disconnect", lambda: self.cut_off(True)), ("Connect again…", "network-connect", lambda: self.cut_off(False))):
+            b = QPushButton(QIcon.fromTheme(icon), text); b.clicked.connect(lambda _=False, do=do: do()); row.addWidget(b); self.buttons.append(b)
+        more = QPushButton("More"); menu = QMenu(more); more.setMenu(menu); self.buttons.append(more); row.addWidget(more); row.addStretch(1); box.addLayout(row)
+        menu.addAction("Install updates now…", lambda: self.order("The updates are installed when each computer reports, within a week.", do="update", ids=self.ids()))
+        menu.addAction("Lock the screens now…", lambda: self.order(do="lock", ids=self.ids())); menu.addSeparator(); menu.addAction("Remove from the console…", self.remove); return page
+
+    def refresh(self):
+        if self.process and not self.waiting: self.ask(self.show_data, do="list")
+
+    def ids(self): return [self.table.item(i.row(), 0).data(Qt.ItemDataRole.UserRole) for i in self.table.selectionModel().selectedRows()]
+
+    def show_data(self, data):
+        self.data = data; keep = set(self.ids()); known = data["computers"]; rows = []
+        for r in data["reports"]: rows.append((*judge(r, known.get(r["id"])), r))
+        rows.sort(key=lambda x: (-x[0], x[2]["name"].lower())); self.rows = rows; self.title.setText(data["company"]); t = self.table; t.blockSignals(True); t.clearSelection(); t.setRowCount(len(rows)); t.setSelectionMode(QAbstractItemView.SelectionMode.MultiSelection)
+        for n, (level, texts, r) in enumerate(rows):
+            for column, text in enumerate((r["name"], known.get(r["id"], {}).get("group", "New"), "; ".join(texts) or "No problems", ago(r["seen"]), r["address"])):
+                item = QTableWidgetItem(text); item.setToolTip("\n".join(texts) if column == 2 and len("".join(texts)) < 2000 and "<" not in "".join(texts) else ""); t.setItem(n, column, item)
+            t.item(n, 0).setData(Qt.ItemDataRole.UserRole, r["id"]); t.item(n, 2).setIcon(QIcon.fromTheme(("security-high", "security-medium", "security-low")[level]))
+            if r["id"] in keep: t.selectRow(n)
+        t.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection); t.blockSignals(False); count = collections.Counter(level for level, _, _ in rows); new = sum(r["id"] not in known for _, _, r in rows)
+        self.summary.setText(f"{len(rows)} computer{'s' * (len(rows) != 1)}: {count[2]} urgent, {count[1] - new} to look at, {new} new, {count[0]} without problems." if rows else "No computers yet. Choose “Add computers” to get a connection code."); self.filter(); self.chosen()
+
+    def filter(self, *_):
+        words = self.search.text().lower()
+        for n in range(self.table.rowCount()): self.table.setRowHidden(n, words not in " ".join(self.table.item(n, c).text() for c in range(5)).lower())
+
+    def chosen(self):
+        ids = self.ids(); known = self.data.get("computers", {}); accepted = [known[i] for i in ids if i in known]
+        for b, on in zip(self.buttons, (len(ids) == 1, bool(ids), any(not c.get("cut_off") for c in accepted), any(c.get("cut_off") for c in accepted), bool(ids))): b.setEnabled(on)
+
+    def names(self, ids):
+        found = [r["name"] for _, _, r in self.rows if r["id"] in ids]; return ", ".join(found[:5]) + (f" and {len(found) - 5} more" if len(found) > 5 else "")
+
+    def move_to(self):
+        ids = self.ids(); group, ok = QInputDialog.getItem(self, "Company console", f"Group for {self.names(ids)}:\nAccept only computers that you know. The group decides the settings.", sorted(self.data["groups"]), 0, False)
+        if ok: self.order(do="group", ids=ids, group=group)
+
+    def cut_off(self, on):
+        ids = self.ids(); names = self.names(ids)
+        if on and not sure(self, f"Cut off {names}?\n\nWithin about a minute, only this console can still reach it. Programs stay open and nothing is deleted, so you can look into an attack. People see a message."): return
+        self.order(do="cut-off" if on else "reconnect", ids=ids)
+
+    def remove(self):
+        ids = self.ids(); cut = any(self.data["computers"].get(i, {}).get("cut_off") for i in ids)
+        if cut: return say(self, "Connect computers to the network again before you remove them.")
+        if sure(self, f"Remove {self.names(ids)}?\n\nThe computer keeps its last settings until someone chooses “End the connection” on it."): self.ask(lambda _: self.refresh(), do="remove", ids=ids)
+
+    def details(self):
+        ids = self.ids()
+        if len(ids) != 1: return
+        level, texts, r = next(x for x in self.rows if x[2]["id"] == ids[0]); entry = self.data["computers"].get(ids[0]); f = r.get("facts", {}); events = r.get("events", [])
+        d = self.form = QDialog(self); d.setWindowTitle(r["name"][:60]); d.resize(760, 560); box = QVBoxLayout(d); box.addWidget(big(r["name"])); box.addWidget(plain("• " + "\n• ".join(texts) if texts else "No problems."))
+        yes = lambda k: {True: "on", False: "off"}.get(f.get(k), "not known"); received = "received" if entry and f.get("serial") == entry.get("serial") else "not received yet"
+        box.addWidget(plain(f"{OS_NAME} {f.get('version', 'version not known')} · last report {ago(r['seen'])} from {r['address']} · connected since {time.strftime('%d %B %Y', time.localtime(r['first']))}\nAttack detection {yes('guard')} · firewall {yes('firewall')} · disk encryption {yes('encrypted')} · Secure Boot {yes('secureboot')} · {f.get('diskfree', '?')}% of the disk free\nNewest settings: {received}"))
+        box.addWidget(plain("What Guard noticed, newest first:")); t = QTableWidget(len(events), 3); t.setHorizontalHeaderLabels(["Time", "Event", "Details"]); t.verticalHeader().hide(); t.setWordWrap(True); t.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers); t.setColumnWidth(0, 130); t.setColumnWidth(1, 220); t.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        for n, e in enumerate(sorted(events, key=lambda e: -e["id"])):
+            for column, text in enumerate((time.strftime("%d %b %H:%M", time.localtime(e["time"])), e["title"], e["text"])): t.setItem(n, column, QTableWidgetItem(text))
+        t.resizeRowsToContents(); box.addWidget(t, 1); b = QDialogButtonBox(QDialogButtonBox.StandardButton.Close); b.rejected.connect(d.reject); box.addWidget(b); last = max((e["id"] for e in events), default=0)
+        if entry and last > entry.get("handled", 0): done = b.addButton("Mark events as handled", QDialogButtonBox.ButtonRole.ActionRole); done.setAutoDefault(False); done.clicked.connect(lambda: (self.ask(lambda _: self.refresh(), do="handled", ids=ids, event=last), d.accept()))
+        d.exec()
+
+    def add(self):
+        d = self.form = QDialog(self); d.setWindowTitle("Add computers"); d.setMinimumWidth(620); box = QVBoxLayout(d); form = QFormLayout(); uses, days = QSpinBox(), QSpinBox(); uses.setRange(1, 10000); uses.setValue(10); days.setRange(1, 90); days.setValue(7); form.addRow("For at most this many computers", uses); form.addRow("Days that the code works", days); box.addLayout(form)
+        code = QPlainTextEdit(); code.setReadOnly(True); code.hide(); how = plain(""); how.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse); how.hide(); b = QDialogButtonBox(QDialogButtonBox.StandardButton.Close); make = b.addButton("Make a code", QDialogButtonBox.ButtonRole.ActionRole); copy = b.addButton("Copy", QDialogButtonBox.ButtonRole.ActionRole); copy.hide()
+
+        def made(text):
+            code.setPlainText(text); code.show(); how.show(); copy.show(); make.hide(); uses.setEnabled(False); days.setEnabled(False)
+            how.setText(f"On each computer: open “Company console”, choose “Connect this computer” and paste the code. From a script:\n\nsudo {HELPER} --connect < code.txt\n\nThen accept the computer here. Send the code in a way that only your staff can read. Nobody gets any settings from it before you accept their computer."); how.setMinimumHeight(how.heightForWidth(d.width() - 24)); d.adjustSize()
+        make.clicked.connect(lambda: self.ask(made, do="code", days=days.value(), uses=uses.value())); copy.clicked.connect(lambda: QApplication.clipboard().setText(code.toPlainText())); b.rejected.connect(d.reject)
+        for w in (code, how, b): box.addWidget(w)
+        d.exec(); self.refresh()
+
+    def groups(self):
+        d = self.form = QDialog(self); d.setWindowTitle("Groups and settings"); d.setMinimumWidth(720); box = QVBoxLayout(d); top = QHBoxLayout(); names = QComboBox(); names.addItems(sorted(self.data["groups"])); top.addWidget(QLabel("Group")); top.addWidget(names, 1); new, gone = QPushButton("New group…"), QPushButton("Delete"); new.setAutoDefault(False); gone.setAutoDefault(False); top.addWidget(new); top.addWidget(gone); box.addLayout(top)
+        form = QFormLayout(); fields = {}
+        for key, label, kind in SETTINGS:
+            if isinstance(kind, list): w = QComboBox(); [w.addItem(text, value) for value, text in kind]
+            else: w = QLineEdit(); w.setPlaceholderText(kind)
+            fields[key] = w; form.addRow(label, w)
+        box.addLayout(form); box.addWidget(plain("People see in Center what is set. They can’t change it if their account is of the type “Standard”.")); b = QDialogButtonBox(QDialogButtonBox.StandardButton.Close); save = b.addButton("Save", QDialogButtonBox.ButtonRole.ApplyRole); b.rejected.connect(d.reject); box.addWidget(b)
+
+        def show(*_):
+            values = self.data["groups"].get(names.currentText(), {})
+            for key, _, kind in SETTINGS: fields[key].setCurrentIndex(max(0, fields[key].findData(values.get(key, kind[0][0])))) if isinstance(kind, list) else fields[key].setText(values.get(key, ""))
+
+        def store():
+            values = {k: w.currentData() if isinstance(w, QComboBox) else w.text() for k, w in fields.items()}; count = sum(c.get("group") == names.currentText() for c in self.data["computers"].values())
+            self.order(f"Saved. {count} computer{'s' * (count != 1)} will get the settings within about a minute, or when switched on.", do="rules", group=names.currentText(), values=values)
+
+        def create():
+            name, ok = QInputDialog.getText(d, "New group", "Name, for example a branch or a department:")
+            if ok and name.strip():
+                if names.findText(name.strip()) < 0: names.addItem(name.strip())
+                names.setCurrentText(name.strip())
+
+        def delete():
+            name = names.currentText()
+            if name not in self.data["groups"]: return names.removeItem(names.currentIndex())
+            self.order(do="remove-group", group=name); d.reject()
+        names.currentTextChanged.connect(show); save.clicked.connect(store); new.clicked.connect(create); gone.clicked.connect(delete); show(); d.exec()
+
+    def save(self):
+        path, _ = QFileDialog.getSaveFileName(self, "Save a report", os.path.expanduser(f"~/Computers {time.strftime('%Y-%m-%d')}.csv"), "Spreadsheet (*.csv)")
+        if not path: return
+        safe = lambda x: "'" + x if (x := str(x))[:1] in ("=", "+", "-", "@", "\t") else x  # a name must not become a formula
+        try:
+            with open(path, "w", newline="", encoding="utf-8-sig") as f:
+                out = csv.writer(f); out.writerow(["Computer", "Group", "State", "Problems", "Last report", "Address", "Version", "Disk encrypted", "Secure Boot", "Firewall", "Attack detection", "Security updates waiting"])
+                for level, texts, r in self.rows:
+                    x = r.get("facts", {}); out.writerow(map(safe, [r["name"], self.data["computers"].get(r["id"], {}).get("group", "New"), ("Fine", "Look at it", "Urgent")[level], "; ".join(texts), time.strftime("%Y-%m-%d %H:%M", time.localtime(r["seen"])), r["address"], x.get("version", ""), *({True: "yes", False: "no"}.get(x.get(k), "") for k in ("encrypted", "secureboot", "firewall", "guard")), x.get("updates", "")]))
+        except OSError as e: say(self, f"The report could not be saved: {e.strerror}")
+
+    def closeEvent(self, event):
+        if self.process: self.process.finished.disconnect(); self.process.closeWriteChannel(); self.process.waitForFinished(3000)
+        event.accept()
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1: sys.exit(__doc__)
+    app = QApplication(sys.argv[:1]); app.setApplicationName(f"{OS_ID}-console"); app.setDesktopFileName(f"{OS_ID}-console"); app.setWindowIcon(QIcon(f"/usr/share/{OS_ID}/logo.svg"))
+    window = Window(); window.show(); sys.exit(app.exec())

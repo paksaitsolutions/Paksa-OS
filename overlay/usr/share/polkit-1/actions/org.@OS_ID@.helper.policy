@@ -19,4 +19,10 @@
     <defaults><allow_any>no</allow_any><allow_inactive>no</allow_inactive><allow_active>auth_admin</allow_active></defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/@OS_ID@-company-login</annotate>
   </action>
+  <action id="org.@OS_ID@.console">
+    <description>Open the company console, or connect this computer to one</description>
+    <message>Enter an administrator’s password of this computer</message>
+    <defaults><allow_any>no</allow_any><allow_inactive>no</allow_inactive><allow_active>auth_admin</allow_active></defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/@OS_ID@-console</annotate>
+  </action>
 </policyconfig>
