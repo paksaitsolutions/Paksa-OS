@@ -1222,6 +1222,7 @@ def handle_local_command(text):
             '• Network: network status, Wi-Fi status, Bluetooth status, Wi-Fi on/off.\n'
             '• Controls: volume up/down/mute/unmute; brightness up/down; Bluetooth on/off; lock screen.\n'
             '• Maintenance: check for available system updates (read-only); open the software center to install updates.\n'
+            '• Workflows: create and run saved desktop routines from allowlisted apps using the Workflows button.\n'
             '• Notifications: say “notify me <message>” to show a desktop notification.\n'
             'These are local, allowlisted actions. Paksa AI never runs arbitrary shell commands.'
         )
