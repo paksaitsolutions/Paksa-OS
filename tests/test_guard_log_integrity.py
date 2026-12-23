@@ -51,13 +51,16 @@ class GuardLogIntegrityTests(unittest.TestCase):
         return json.loads((self.state / "log-integrity.json").read_text())
 
     def check(self):
-        with contextlib.redirect_stdout(io.StringIO()):
-            return MODULE["check_log"]()
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            result = MODULE["check_log"]()
+        self.last_output = output.getvalue()
+        return result
 
     def test_valid_internal_links_publish_unanchored_result(self):
         first = self.append_event(1, hashlib.sha256(b"").hexdigest())
         self.append_event(2, hashlib.sha256(first).hexdigest())
-        self.assertEqual(self.check(), 0)
+        self.assertEqual(self.check(), 0, getattr(self, "last_output", ""))
         result = self.status()
         self.assertEqual(result["result"], "consistent_unanchored")
         self.assertEqual(result["events"], 2)
@@ -72,7 +75,7 @@ class GuardLogIntegrityTests(unittest.TestCase):
         changed["title"] = "Modified event"
         lines[0] = (json.dumps(changed, separators=(",", ":")) + "\n").encode()
         pathlib.Path(MODULE["LOG"]).write_bytes(b"".join(lines))
-        self.assertEqual(self.check(), 1)
+        self.assertEqual(self.check(), 1, getattr(self, "last_output", ""))
         result = self.status()
         self.assertEqual(result["result"], "mismatch")
         self.assertEqual(result["failure_line"], 2)
@@ -90,7 +93,7 @@ class GuardLogIntegrityTests(unittest.TestCase):
 
     def test_log_read_error_is_not_misreported_as_tampering(self):
         GLOBALS["LOG"] = str(self.state)
-        self.assertEqual(self.check(), 2)
+        self.assertEqual(self.check(), 2, getattr(self, "last_output", ""))
         self.assertEqual(self.status()["result"], "error")
 
     def test_last_event_edit_is_explicitly_unanchored(self):
