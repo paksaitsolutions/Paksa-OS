@@ -1,6 +1,6 @@
 # Paksa AI — ChatGPT integration for Paksa OS
 
-Paksa AI is the native desktop assistant included with Paksa OS. It uses the official OpenAI Responses API and requires each user to configure their own API key.
+Paksa AI is the native desktop assistant included with Paksa OS. Its free local mode provides allowlisted operating-system tasks without an API key. Users can optionally sign in with ChatGPT for eligible ChatGPT-plan inference or configure their own OpenAI API key.
 
 ## Included in this build
 
@@ -14,21 +14,24 @@ Paksa AI is the native desktop assistant included with Paksa OS. It uses the off
 - Configurable OpenAI model (default: `gpt-4.1-mini`).
 - API requests run off the UI thread so the window remains responsive.
 - Responses stream into the chat window as text is generated, rather than waiting for the complete answer.
-- Personal API key stored through Python Keyring in the desktop's secure keyring; no key is embedded in the ISO or source.
+- Optional ChatGPT sign-in using OpenAI's open-source Sign in with ChatGPT flow (PKCE, loopback callback, state/nonce checks, JWKS-backed ID-token verification, and refreshable OAuth credentials in the desktop keyring).
+- Optional personal API key stored through Python Keyring; no key is embedded in the ISO or source.
+- Free local assistant that works without a ChatGPT login, API key, or internet connection for basic OS tasks: launch allowlisted apps, inspect system/battery/memory/disk/Wi-Fi/audio status, adjust volume, toggle Wi-Fi/Bluetooth, and lock the screen. It never runs arbitrary shell commands.
 - Conversations remain in application memory only and are not saved automatically. Users can explicitly export a conversation as JSON or Markdown. API requests set `store: false`.
 
 ## First run
 
 1. Build and boot or install Paksa OS.
 2. Open the application launcher and search for **Paksa AI**.
-3. Open **Settings**, enter your personal OpenAI API key, and save it.
-4. Make sure KDE Wallet or a Secret Service-compatible desktop keyring is available and unlocked.
-5. Start chatting. Press **Ctrl+Enter** or click **Send** to submit a message.
-6. Use **Attach image** to include an image with your next message, or **Attach PDF** to extract selectable PDF text into the next message.
-7. Click **Record voice** to start recording, then **Stop & transcribe**. The transcript is inserted into the composer; review or edit it before sending. Audio is held temporarily and deleted after transcription.
-8. Click **Voice conversation** to open a persistent Realtime session and activate live microphone streaming. Speak naturally; server-side VAD detects speech and silence and creates each response automatically. If you speak while Paksa AI is playing, playback stops and the unheard audio is truncated from the conversation. Click **Mute microphone** to pause capture (a short silence tail is sent so VAD can finish an in-progress phrase), **Resume microphone** to continue, and **End voice session** when finished. Microphone capture begins only after you explicitly start the voice session.
-9. Use **Read aloud** to hear the latest text answer. Select a voice beside the button and use **Stop audio** to interrupt playback. The spoken voice is AI-generated; playback is never automatic. Realtime speech supports multiple languages, including Urdu, although built-in voices are optimized for English.
-10. Use **Export chat** to save the current conversation as JSON or Markdown. Paksa AI does not save chat history automatically.
+3. Use the free local assistant immediately; type **help** to see supported local commands. These tasks do not require sign-in, an API key, or internet access.
+4. Select **Continue with ChatGPT** to sign in through OpenAI in your browser. The app requests identity and optional ChatGPT-plan usage permission. Credentials are stored in the desktop keyring. Make sure KDE Wallet or a Secret Service-compatible keyring is available and unlocked.
+5. Eligible ChatGPT Plus and Pro accounts can authorize plan usage for cloud AI requests in this open-source integration. ChatGPT Free accounts can sign in, but Free-plan inference is not currently available through this plan-sharing flow. Alternatively, add your own OpenAI API key in **Settings**; API usage is billed separately.
+6. Start an eligible cloud chat. Press **Ctrl+Enter** or click **Send** to submit a message. Local OS commands are handled locally and do not consume cloud usage.
+7. Use **Attach image** to include an image with your next message, or **Attach PDF** to extract selectable PDF text into the next message.
+8. Click **Record voice** to start recording, then **Stop & transcribe**. The transcript is inserted into the composer; review or edit it before sending. Audio is held temporarily and deleted after transcription.
+9. Click **Voice conversation** to open a persistent Realtime session and activate live microphone streaming. Speak naturally; server-side VAD detects speech and silence and creates each response automatically. If you speak while Paksa AI is playing, playback stops and the unheard audio is truncated from the conversation. Click **Mute microphone** to pause capture (a short silence tail is sent so VAD can finish an in-progress phrase), **Resume microphone** to continue, and **End voice session** when finished. Microphone capture begins only after you explicitly start the voice session.
+10. Use **Read aloud** to hear the latest text answer. Select a voice beside the button and use **Stop audio** to interrupt playback. The spoken voice is AI-generated; playback is never automatic. Realtime speech supports multiple languages, including Urdu, although built-in voices are optimized for English.
+11. Use **Export chat** to save the current conversation as JSON or Markdown. Paksa AI does not save chat history automatically.
 
 Create and manage API keys at https://platform.openai.com/api-keys. API usage is billed separately from ChatGPT subscriptions. The model must be enabled for the user's API project.
 
@@ -37,7 +40,8 @@ Create and manage API keys at https://platform.openai.com/api-keys. API usage is
 - UI: Python 3 + PyQt6.
 - Text chat API: HTTPS `POST https://api.openai.com/v1/responses` using bearer authentication.
 - Realtime voice: one persistent `wss://api.openai.com/v1/realtime` WebSocket connection per voice session using `gpt-realtime-2.1-mini`. The microphone streams mono 24 kHz signed 16-bit PCM chunks as they are captured. Server VAD uses a 0.5 threshold, 300 ms prefix padding, 500 ms silence duration, automatic response creation, and automatic interruption of an in-flight response. Recent text-chat context is seeded once at session start (up to 20 messages and 24,000 characters). Subsequent voice turns remain in the same server-side Realtime conversation. Output audio is buffered per response as 24 kHz PCM, wrapped in a temporary WAV file, and played locally.
-- Secret storage: Python Keyring backed by the desktop keyring. The app refuses to save or use a key if no secure keyring backend is available.
+- Secret storage: Python Keyring backed by the desktop keyring. ChatGPT OAuth access/refresh tokens and optional API keys are stored in the secure keyring; the app refuses to persist credentials if no secure backend is available. The verified account display profile and installation host ID are stored in Qt settings, not tokens.
+- ChatGPT sign-in follows the OpenAI open-source dynamic-client flow: a stable per-installation host UUID, PKCE S256, random state and nonce, loopback callback on 127.0.0.1, authorization-code exchange, RS256 ID-token verification against OpenAI JWKS, issuer/audience/expiry/nonce checks, granted-scope checks, and refresh-token rotation. No client secret or shared Paksa API key is used.
 - Configuration: Qt settings store only the selected model name; the API key is not stored in the settings file.
 - Images are encoded locally as data URLs and sent with the next prompt; supported image formats are PNG, JPEG, WEBP, and GIF, with a 12 MB file limit.
 - Spoken responses use the Realtime WebSocket API with `gpt-realtime-2.1-mini`, 24 kHz PCM output, and a user-selected built-in voice. The model can speak Urdu and other supported languages; built-in voices are optimized for English, so pronunciation should be checked for the intended language. Generated audio is written to a temporary WAV file, played locally through `aplay`, and deleted when playback ends or is stopped. The user must click **Read aloud**; Paksa AI does not speak automatically.
@@ -51,11 +55,15 @@ Each user supplies and controls their own API key. Never place an API key in the
 
 OpenAI's API key guidance warns against exposing keys in client-side apps and recommends keeping production application credentials on a trusted backend. This personal-key desktop mode is a bring-your-own-key feature for the local user; it is not a centralized Paksa service. Before offering centrally billed or managed accounts, implement a properly authenticated backend with per-user quotas, abuse controls, consent, and privacy disclosures.
 
-Paksa AI sends the current in-memory conversation, including attached image data and extracted PDF text, to OpenAI to provide context. Voice conversation sends recorded microphone audio to the Realtime API and receives transcription and generated speech. When **Read aloud** is selected, the latest assistant answer is also sent to the Realtime API to generate speech. Do not attach sensitive documents or request spoken playback of sensitive answers unless you are comfortable sending their contents to the configured OpenAI API project. Paksa AI itself does not write conversation history to disk unless the user explicitly exports it. Exported files are saved to the location selected in the file dialog and are the user's responsibility to protect. `store: false` is sent with API requests; review OpenAI's current API data controls and retention documentation for applicable service-side handling.
+Free local OS commands run on the device and are not sent to OpenAI. When connected cloud inference is used, Paksa AI sends the current in-memory conversation, including attached image data and extracted PDF text, to OpenAI to provide context. Voice conversation sends recorded microphone audio to the Realtime API and receives transcription and generated speech. When **Read aloud** is selected, the latest assistant answer is also sent to the Realtime API to generate speech. Do not attach sensitive documents or request spoken playback of sensitive answers unless you are comfortable sending their contents to the configured OpenAI API project. Paksa AI itself does not write conversation history to disk unless the user explicitly exports it. Exported files are saved to the location selected in the file dialog and are the user's responsibility to protect. `store: false` is sent with API requests; review OpenAI's current API data controls and retention documentation for applicable service-side handling.
+
+## Free access and ChatGPT plan eligibility
+
+Paksa AI Free's local assistant is available to everyone and does not require sign-in or cloud credits. ChatGPT identity sign-in is available through OpenAI's open-source integration. However, current ChatGPT-plan inference eligibility for this flow is limited to eligible Plus and Pro accounts; a ChatGPT Free account can sign in but will remain in free local mode unless it adds its own API key. Go/Business eligibility and any later OpenAI changes must be confirmed against the current OpenAI integration documentation. Paksa OS does not represent its local assistant as the ChatGPT Free model.
 
 ## Known limitations
 
-- Live microphone streaming, server-side VAD, automatic response creation, and barge-in are implemented in the application code but still require runtime testing on a booted Paksa OS system with a working microphone and audio output. For WebSocket playback, the unheard-audio truncation point is estimated from the local player clock; exact hardware playback timing is not exposed by the ALSA player. Scanned-PDF OCR, general document formats, web search, and OS actions are also not implemented. Voice features depend on the Realtime API and `alsa-utils` (`arecord`/`aplay`).
+- Live microphone streaming, server-side VAD, automatic response creation, and barge-in are implemented in the application code but still require runtime testing on a booted Paksa OS system with a working microphone and audio output. Realtime voice currently requires a personal API key; ChatGPT-plan OAuth is used for text Responses API requests in this milestone. For WebSocket playback, the unheard-audio truncation point is estimated from the local player clock; exact hardware playback timing is not exposed by the ALSA player. Scanned-PDF OCR, general document formats, web search, and advanced OS automation are not implemented. Voice features depend on the Realtime API and `alsa-utils` (`arecord`/`aplay`).
 - Streaming depends on the selected model and API project supporting the Responses API streaming events.
 - The user must have network access and an API project with billing/access configured.
 - If the desktop keyring is locked or unavailable, unlock/configure it and restart Paksa AI.
@@ -73,12 +81,13 @@ Official resources:
 
 ## Roadmap
 
-1. Delivered: native desktop text assistant using per-user API credentials.
-2. Delivered: live streaming responses.
-3. Delivered: explicit JSON and Markdown conversation export; no automatic local history.
-4. Delivered: image understanding and selectable-text PDF analysis.
-5. Delivered: push-to-talk voice transcription with review-before-send and automatic language detection.
-6. Delivered: on-demand AI-generated spoken responses through Realtime, selectable voice, and stop-playback control.
-7. Delivered: persistent Realtime voice session with contextual multi-turn push-to-talk and explicit session shutdown.
-8. Delivered in code; runtime validation pending: stream microphone PCM, use server-side VAD, automatically create voice responses, and interrupt playback with conversation-item truncation.
-9. Later: permission-gated OS actions with confirmation dialogs, allowlists, and audit logs. No arbitrary shell access.
+1. Delivered: native desktop assistant with free, offline, allowlisted OS tasks.
+2. Delivered in code; runtime validation pending: Sign in with ChatGPT for identity and eligible plan usage, with secure OAuth token storage and refresh.
+3. Delivered: live streaming responses.
+4. Delivered: explicit JSON and Markdown conversation export; no automatic local history.
+5. Delivered: image understanding and selectable-text PDF analysis.
+6. Delivered: push-to-talk voice transcription with review-before-send and automatic language detection.
+7. Delivered: on-demand AI-generated spoken responses through Realtime, selectable voice, and stop-playback control.
+8. Delivered: persistent Realtime voice session with contextual multi-turn push-to-talk and explicit session shutdown.
+9. Delivered in code; runtime validation pending: stream microphone PCM, use server-side VAD, automatically create voice responses, and interrupt playback with conversation-item truncation.
+10. Next: expand the local allowlisted OS assistant with user-confirmed settings changes and audit-friendly action history. No arbitrary shell access.
