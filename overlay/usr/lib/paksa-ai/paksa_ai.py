@@ -2929,7 +2929,7 @@ class MainWindow(QMainWindow):
         was_truncated = len(clipboard_text) > maximum_chars
         preview_text = clipboard_text[:maximum_chars]
         if was_truncated:
-            preview_text += '\\n[Clipboard text truncated at 20,000 characters.]'
+            preview_text = preview_text[:maximum_chars - 55] + '\n[Clipboard text truncated at 20,000 characters.]'
         review = QDialog(self)
         review.setWindowTitle('Paksa AI — Review copied text')
         review.resize(680, 480)
