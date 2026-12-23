@@ -3,6 +3,11 @@
 import base64
 import json
 import mimetypes
+import hashlib
+import http.server
+import secrets
+import urllib.parse
+import uuid
 import platform
 import re
 import queue
@@ -25,10 +30,14 @@ from PyQt6.QtWidgets import (
     QPushButton, QVBoxLayout, QWidget, QComboBox
 )
 import websocket
+import jwt
 
 APP_NAME = 'Paksa AI'
 KEYRING_SERVICE = 'paksa-os-ai'
 KEYRING_USERNAME = 'openai-api-key'
+CHATGPT_TOKEN_PREFIX = 'chatgpt-oauth:'
+CHATGPT_TOKEN_ENDPOINT = 'https://auth.openai.com/api/accounts/oauth/token'
+CHATGPT_JWKS_URL = 'https://auth.openai.com/.well-known/jwks.json'
 DEFAULT_MODEL = 'gpt-4.1-mini'
 API_URL = 'https://api.openai.com/v1/responses'
 INSTRUCTIONS = (
@@ -97,17 +106,55 @@ class ResponseWorker(QThread):
     succeeded = pyqtSignal(str)
     failed = pyqtSignal(str)
 
-    def __init__(self, api_key, model, messages):
+    def __init__(self, api_key, model, messages, auth_type='api', profile=None):
         super().__init__()
         self.api_key = api_key
         self.model = model
         self.messages = messages
+        self.auth_type = auth_type
+        self.profile = profile or {}
 
     def run(self):
+        token = self.api_key
+        model = self.model
+        messages = self.messages
+        if self.auth_type == 'chatgpt':
+            try:
+                token = load_chatgpt_access_token(self.profile)
+                model_request = urllib.request.Request(
+                    'https://api.openai.com/v1/models',
+                    headers={'Authorization': 'Bearer ' + token, 'Accept': 'application/json'},
+                    method='GET',
+                )
+                with urllib.request.urlopen(model_request, timeout=30) as response:
+                    catalog = json.loads(response.read().decode('utf-8'))
+                available = [
+                    entry.get('slug') for entry in catalog.get('models', [])
+                    if entry.get('visibility') == 'list' and entry.get('slug')
+                ]
+                if not available:
+                    raise RuntimeError('No ChatGPT models are available for this account.')
+                if model not in available:
+                    model = available[0]
+                messages = []
+                for item in self.messages:
+                    content = item.get('content', '')
+                    if isinstance(content, list):
+                        pieces = []
+                        for part in content:
+                            if part.get('type') == 'input_text':
+                                pieces.append(part.get('text', ''))
+                            elif part.get('type') == 'input_image':
+                                pieces.append('[Image attached; image analysis is not available through this ChatGPT plan connection yet.]')
+                        content = '\n'.join(piece for piece in pieces if piece)
+                    messages.append({'role': item.get('role', 'user'), 'content': str(content)})
+            except Exception as exc:
+                self.failed.emit(str(exc))
+                return
         payload = {
-            'model': self.model,
+            'model': model,
             'instructions': INSTRUCTIONS,
-            'input': self.messages,
+            'input': messages,
             'store': False,
             'stream': True,
             'max_output_tokens': 2048,
@@ -116,7 +163,7 @@ class ResponseWorker(QThread):
             API_URL,
             data=json.dumps(payload).encode('utf-8'),
             headers={
-                'Authorization': 'Bearer ' + self.api_key,
+                'Authorization': 'Bearer ' + token,
                 'Content-Type': 'application/json',
                 'Accept': 'text/event-stream',
             },
@@ -721,6 +768,178 @@ def handle_local_command(text):
         return True, 'Could not complete that local action: ' + str(exc)
 
 
+
+
+def _chatgpt_token_key(client_id):
+    return CHATGPT_TOKEN_PREFIX + client_id
+
+
+def load_chatgpt_access_token(profile):
+    secure_keyring()
+    client_id = profile.get('client_id', '')
+    raw = keyring.get_password(KEYRING_SERVICE, _chatgpt_token_key(client_id))
+    if not raw:
+        raise RuntimeError('The saved ChatGPT connection is missing from the secure keyring. Sign in again.')
+    credentials = json.loads(raw)
+    if 'chatgpt.tokens.use.direct' not in credentials.get('scopes', []):
+        raise RuntimeError('This ChatGPT account is signed in, but it has not enabled ChatGPT plan usage. Free local OS assistance remains available.')
+    if float(credentials.get('expires_at', 0)) > time.time() + 120:
+        return credentials.get('access_token', '')
+    refresh_token = credentials.get('refresh_token')
+    if not refresh_token:
+        raise RuntimeError('The ChatGPT session expired. Sign in again to reconnect.')
+    form = urllib.parse.urlencode({
+        'grant_type': 'refresh_token',
+        'client_id': client_id,
+        'refresh_token': refresh_token,
+        'resource': 'https://api.openai.com/v1',
+    }).encode('utf-8')
+    request = urllib.request.Request(
+        CHATGPT_TOKEN_ENDPOINT, data=form,
+        headers={'Content-Type': 'application/x-www-form-urlencoded'}, method='POST',
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            refreshed = json.loads(response.read().decode('utf-8'))
+    except urllib.error.HTTPError as exc:
+        raise RuntimeError('ChatGPT sign-in expired or was revoked. Please sign in again.') from exc
+    credentials.update(refreshed)
+    credentials['expires_at'] = time.time() + int(refreshed.get('expires_in', 3600))
+    credentials['scopes'] = refreshed.get('scope', ' '.join(credentials.get('scopes', []))).split()
+    keyring.set_password(KEYRING_SERVICE, _chatgpt_token_key(client_id), json.dumps(credentials))
+    if 'chatgpt.tokens.use.direct' not in credentials['scopes']:
+        raise RuntimeError('ChatGPT plan access is not enabled for this account.')
+    return credentials.get('access_token', '')
+
+
+class ChatGPTSignInWorker(QThread):
+    authorization_url = pyqtSignal(str)
+    succeeded = pyqtSignal(dict)
+    failed = pyqtSignal(str)
+
+    def __init__(self, host_id):
+        super().__init__()
+        self.host_id = host_id
+        self.server = None
+
+    def run(self):
+        verifier = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode('ascii').rstrip('=')
+        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode('ascii')).digest()).decode('ascii').rstrip('=')
+        state = secrets.token_urlsafe(32)
+        nonce = secrets.token_urlsafe(32)
+        try:
+            secure_keyring()
+
+            class CallbackHandler(http.server.BaseHTTPRequestHandler):
+                def do_GET(handler):
+                    parsed = urllib.parse.urlparse(handler.path)
+                    if parsed.path != '/auth/callback':
+                        handler.send_error(404)
+                        return
+                    values = urllib.parse.parse_qs(parsed.query)
+                    handler.server.callback = {key: entries[0] for key, entries in values.items() if entries}
+                    body = (
+                        '<!doctype html><html><head><meta charset="utf-8"><title>Paksa AI</title></head>'
+                        '<body style="font-family:sans-serif;padding:3rem;text-align:center">'
+                        '<h2>Paksa AI sign-in received</h2><p>You can close this tab and return to Paksa AI.</p></body></html>'
+                    ).encode('utf-8')
+                    handler.send_response(200)
+                    handler.send_header('Content-Type', 'text/html; charset=utf-8')
+                    handler.send_header('Content-Length', str(len(body)))
+                    handler.send_header('Cache-Control', 'no-store')
+                    handler.end_headers()
+                    handler.wfile.write(body)
+
+                def log_message(self, format_string, *args):
+                    return
+
+            self.server = http.server.HTTPServer(('127.0.0.1', 0), CallbackHandler)
+            self.server.timeout = 1
+            redirect_uri = 'http://127.0.0.1:' + str(self.server.server_port) + '/auth/callback'
+            params = {
+                'client_id': 'dynamic_agent_client',
+                'agent_name_hint': 'Paksa AI',
+                'ext_agent_host_id': self.host_id,
+                'response_type': 'code',
+                'redirect_uri': redirect_uri,
+                'scope': 'openid profile email offline_access resource.invoke chatgpt.tokens.use.direct',
+                'resource': 'https://api.openai.com/v1',
+                'state': state,
+                'nonce': nonce,
+                'code_challenge_method': 'S256',
+                'code_challenge': challenge,
+            }
+            url = 'https://auth.openai.com/api/accounts/authorize?' + urllib.parse.urlencode(params)
+            self.authorization_url.emit(url)
+            deadline = time.monotonic() + 240
+            callback = None
+            while time.monotonic() < deadline:
+                self.server.handle_request()
+                callback = getattr(self.server, 'callback', None)
+                if callback is not None:
+                    break
+            if callback is None:
+                raise RuntimeError('ChatGPT sign-in timed out. Please try again.')
+            if not secrets.compare_digest(callback.get('state', ''), state):
+                raise RuntimeError('ChatGPT sign-in state validation failed. Start again.')
+            if callback.get('error'):
+                if callback['error'] == 'access_denied':
+                    raise RuntimeError('Sign-in or ChatGPT plan permission was declined. You can still use the free local OS assistant.')
+                raise RuntimeError('ChatGPT sign-in was not completed: ' + callback['error'])
+            code = callback.get('code', '')
+            client_id = callback.get('client_id', '')
+            if not code or not client_id or client_id == 'dynamic_agent_client':
+                raise RuntimeError('ChatGPT did not return a valid registered client. Please retry sign-in.')
+            exchange = urllib.parse.urlencode({
+                'grant_type': 'authorization_code',
+                'client_id': client_id,
+                'code': code,
+                'code_verifier': verifier,
+                'redirect_uri': redirect_uri,
+                'resource': 'https://api.openai.com/v1',
+            }).encode('utf-8')
+            request = urllib.request.Request(
+                CHATGPT_TOKEN_ENDPOINT, data=exchange,
+                headers={'Content-Type': 'application/x-www-form-urlencoded'}, method='POST',
+            )
+            try:
+                with urllib.request.urlopen(request, timeout=30) as response:
+                    credentials = json.loads(response.read().decode('utf-8'))
+            except urllib.error.HTTPError as exc:
+                raise RuntimeError('ChatGPT could not complete the sign-in exchange. Please retry.') from exc
+            id_token = credentials.get('id_token', '')
+            if not id_token:
+                raise RuntimeError('ChatGPT did not return a verifiable account identity.')
+            jwks = jwt.PyJWKClient(CHATGPT_JWKS_URL)
+            signing_key = jwks.get_signing_key_from_jwt(id_token).key
+            claims = jwt.decode(
+                id_token, signing_key, algorithms=['RS256'],
+                audience=client_id, issuer='https://auth.openai.com',
+                options={'require': ['exp', 'iat', 'iss', 'sub', 'aud']},
+            )
+            if not secrets.compare_digest(str(claims.get('nonce', '')), nonce):
+                raise RuntimeError('ChatGPT identity nonce validation failed. Please retry sign-in.')
+            scopes = credentials.get('scope', callback.get('scope', '')).split()
+            credentials['scopes'] = scopes
+            credentials['expires_at'] = time.time() + int(credentials.get('expires_in', 3600))
+            keyring.set_password(KEYRING_SERVICE, _chatgpt_token_key(client_id), json.dumps(credentials))
+            profile = {
+                'client_id': client_id,
+                'subject': claims.get('sub', ''),
+                'email': claims.get('email', ''),
+                'name': claims.get('name', claims.get('preferred_username', 'ChatGPT user')),
+                'sharing': 'chatgpt.tokens.use.direct' in scopes,
+                'scopes': scopes,
+            }
+            if not profile['subject']:
+                raise RuntimeError('ChatGPT returned no stable account identifier.')
+            self.succeeded.emit(profile)
+        except Exception as exc:
+            self.failed.emit(str(exc))
+        finally:
+            if self.server is not None:
+                self.server.server_close()
+
 class PromptEdit(QPlainTextEdit):
     sendRequested = pyqtSignal()
 
@@ -821,10 +1040,103 @@ class MainWindow(QMainWindow):
         root.setLayout(layout)
         self.setCentralWidget(root)
         self.prompt.sendRequested.connect(self.send_message)
+        self.chatgpt_profile = QSettings('PaksaIT', 'PaksaAI').value('chatgpt_profile', {})
+        if isinstance(self.chatgpt_profile, str):
+            try:
+                self.chatgpt_profile = json.loads(self.chatgpt_profile)
+            except json.JSONDecodeError:
+                self.chatgpt_profile = {}
+        self.chatgpt_signin_worker = None
+        self.chatgpt_signin_button = QPushButton('Continue with ChatGPT')
+        self.chatgpt_signin_button.clicked.connect(self.toggle_chatgpt_signin)
+        self.chatgpt_account_label = QLabel('Free local assistant')
+        self.manage_usage_button = QPushButton('Manage usage')
+        self.manage_usage_button.clicked.connect(lambda: QDesktopServices.openUrl(QUrl('https://chatgpt.com/settings/usage')))
+        self.manage_usage_button.setVisible(False)
+        if self.chatgpt_profile.get('client_id'):
+            self.chatgpt_signin_button.setText('Disconnect ChatGPT')
+            self.chatgpt_account_label.setText(('ChatGPT plan connected: ' if self.chatgpt_profile.get('sharing') else 'ChatGPT signed in: ') + self.chatgpt_profile.get('email', 'account'))
+            self.manage_usage_button.setVisible(bool(self.chatgpt_profile.get('sharing')))
+        top.addWidget(self.chatgpt_signin_button)
+        top.addWidget(self.chatgpt_account_label)
+        top.addWidget(self.manage_usage_button)
         self.append('Paksa AI', 'Welcome to Paksa AI Free. Basic OS assistance works locally without an API key. Type “help” to see what I can do. Connect ChatGPT or add your own API key for general cloud AI chat.')
 
     def append(self, speaker, text):
         self.transcript.appendPlainText(speaker + '\n' + text + '\n')
+
+    def toggle_chatgpt_signin(self):
+        if self.chatgpt_profile.get('client_id'):
+            answer = QMessageBox.question(
+                self, 'Disconnect ChatGPT',
+                'Disconnect this ChatGPT account from Paksa AI on this device?',
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+            client_id = self.chatgpt_profile.get('client_id', '')
+            try:
+                secure_keyring()
+                keyring.delete_password(KEYRING_SERVICE, _chatgpt_token_key(client_id))
+            except keyring.errors.PasswordDeleteError:
+                pass
+            except Exception as exc:
+                QMessageBox.warning(self, 'Could not disconnect', str(exc))
+                return
+            self.chatgpt_profile = {}
+            QSettings('PaksaIT', 'PaksaAI').remove('chatgpt_profile')
+            self.chatgpt_signin_button.setText('Continue with ChatGPT')
+            self.chatgpt_account_label.setText('Free local assistant')
+            self.manage_usage_button.setVisible(False)
+            self.status.setText('ChatGPT disconnected; local assistant remains available')
+            return
+        if self.chatgpt_signin_worker and self.chatgpt_signin_worker.isRunning():
+            return
+        settings = QSettings('PaksaIT', 'PaksaAI')
+        host_id = settings.value('chatgpt_host_id', '')
+        if not host_id:
+            host_id = 'urn:uuid:' + str(uuid.uuid4())
+            settings.setValue('chatgpt_host_id', host_id)
+        self.chatgpt_signin_button.setEnabled(False)
+        self.chatgpt_signin_button.setText('Opening ChatGPT…')
+        self.status.setText('Waiting for secure ChatGPT sign-in…')
+        self.chatgpt_signin_worker = ChatGPTSignInWorker(host_id)
+        self.chatgpt_signin_worker.authorization_url.connect(self.open_chatgpt_authorization)
+        self.chatgpt_signin_worker.succeeded.connect(self.on_chatgpt_signed_in)
+        self.chatgpt_signin_worker.failed.connect(self.on_chatgpt_signin_failed)
+        self.chatgpt_signin_worker.finished.connect(self.on_chatgpt_signin_finished)
+        self.chatgpt_signin_worker.start()
+
+    def open_chatgpt_authorization(self, url):
+        if not QDesktopServices.openUrl(QUrl(url)):
+            QMessageBox.warning(self, 'Could not open browser', 'Open this address in your browser to continue:\n' + url)
+
+    def on_chatgpt_signed_in(self, profile):
+        self.chatgpt_profile = profile
+        QSettings('PaksaIT', 'PaksaAI').setValue('chatgpt_profile', json.dumps(profile))
+        self.chatgpt_signin_button.setText('Disconnect ChatGPT')
+        self.chatgpt_account_label.setText(
+            ('ChatGPT plan connected: ' if profile.get('sharing') else 'ChatGPT signed in: ')
+            + profile.get('email', 'account')
+        )
+        self.manage_usage_button.setVisible(bool(profile.get('sharing')))
+        if profile.get('sharing'):
+            self.append('Paksa AI', 'ChatGPT account connected. Eligible AI requests can use your authorized ChatGPT plan allowance. Manage app usage in ChatGPT Settings.')
+            self.status.setText('ChatGPT plan connected')
+        else:
+            self.append('Paksa AI', 'ChatGPT sign-in succeeded. This account has not authorized ChatGPT plan usage; free local OS assistance remains available. ChatGPT plan usage in this open-source integration currently requires an eligible Plus or Pro plan.')
+            self.status.setText('Signed in — free local mode')
+        self.chatgpt_signin_button.setEnabled(True)
+
+    def on_chatgpt_signin_failed(self, error):
+        self.status.setText('ChatGPT sign-in not completed')
+        QMessageBox.warning(self, 'ChatGPT sign-in', error)
+
+    def on_chatgpt_signin_finished(self):
+        self.chatgpt_signin_button.setEnabled(True)
+        if not self.chatgpt_profile.get('client_id'):
+            self.chatgpt_signin_button.setText('Continue with ChatGPT')
 
     def open_settings(self):
         dialog = SettingsDialog(self)
@@ -1348,13 +1660,19 @@ class MainWindow(QMainWindow):
             self.prompt.clear()
             self.status.setText('Local task completed')
             return
-        try:
-            secure_keyring()
-            api_key = keyring.get_password(KEYRING_SERVICE, KEYRING_USERNAME)
-        except Exception as exc:
-            api_key = None
-            self.status.setText('Local assistant ready — secure keyring unavailable')
-        if not api_key:
+        auth_type = None
+        api_key = None
+        if self.chatgpt_profile.get('client_id') and self.chatgpt_profile.get('sharing'):
+            auth_type = 'chatgpt'
+        else:
+            try:
+                secure_keyring()
+                api_key = keyring.get_password(KEYRING_SERVICE, KEYRING_USERNAME)
+                if api_key:
+                    auth_type = 'api'
+            except Exception:
+                api_key = None
+        if not auth_type:
             self.append('Paksa AI — Free local assistant',
                 'I can handle basic Paksa OS tasks locally without an API key. Type “help” to see available commands. For general AI chat, connect an eligible ChatGPT plan or add your own OpenAI API key in Settings.')
             self.status.setText('Free local mode — no cloud AI connection')
@@ -1368,39 +1686,8 @@ class MainWindow(QMainWindow):
         self.pending_attachments.clear()
         self.prompt.clear()
         self.send_button.setEnabled(False)
-        self.status.setText('Thinking with OpenAI API…')
-        self.worker = ResponseWorker(api_key, model, list(self.messages))
-        self.transcript.appendPlainText('Paksa AI')
-        self.worker.chunk_received.connect(self.on_chunk)
-        self.worker.succeeded.connect(self.on_success)
-        self.worker.failed.connect(self.on_failure)
-        self.worker.finished.connect(lambda: self.send_button.setEnabled(True))
-        self.worker.start()
-
-
-        prompt = self.prompt.toPlainText().strip()
-        if not prompt or (self.worker and self.worker.isRunning()):
-            return
-        try:
-            secure_keyring()
-            api_key = keyring.get_password(KEYRING_SERVICE, KEYRING_USERNAME)
-        except Exception as exc:
-            QMessageBox.warning(self, 'Secure keyring unavailable', str(exc))
-            return
-        if not api_key:
-            QMessageBox.information(self, 'API key required', 'Open Settings and add your personal OpenAI API key.')
-            self.open_settings()
-            return
-        model = QSettings('PaksaIT', 'PaksaAI').value('model', DEFAULT_MODEL)
-        user_content = [{'type': 'input_text', 'text': prompt}]
-        user_content.extend(self.pending_attachments)
-        self.messages.append({'role': 'user', 'content': user_content})
-        self.append('You', prompt + (' [with ' + str(len(self.pending_attachments)) + ' attachment(s)]' if self.pending_attachments else ''))
-        self.pending_attachments.clear()
-        self.prompt.clear()
-        self.send_button.setEnabled(False)
-        self.status.setText('Thinking…')
-        self.worker = ResponseWorker(api_key, model, list(self.messages))
+        self.status.setText('Thinking with ' + ('your ChatGPT plan…' if auth_type == 'chatgpt' else 'OpenAI API…'))
+        self.worker = ResponseWorker(api_key, model, list(self.messages), auth_type=auth_type, profile=self.chatgpt_profile)
         self.transcript.appendPlainText('Paksa AI')
         self.worker.chunk_received.connect(self.on_chunk)
         self.worker.succeeded.connect(self.on_success)
