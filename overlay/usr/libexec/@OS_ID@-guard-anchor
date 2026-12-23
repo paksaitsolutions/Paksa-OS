@@ -115,7 +115,7 @@ def load_public_key(path):
     return key
 
 
-def read_batch(after_id, limit=MAX_BATCH_EVENTS):
+def read_batch(after_id, checkpoint_digest=None, limit=MAX_BATCH_EVENTS):
     fd = os.open(LOG, os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0))
     try:
         info = os.fstat(fd)
@@ -141,6 +141,8 @@ def read_batch(after_id, limit=MAX_BATCH_EVENTS):
             raise AnchorError(f"Guard event sequence mismatch at line {number}")
         if event.get("previous") != sha(previous):
             raise AnchorError(f"Guard event hash link mismatch at line {number}")
+        if number == after_id and checkpoint_digest and sha(raw) != checkpoint_digest:
+            raise AnchorError("local Guard history conflicts with the last signed remote receipt")
         previous = raw
         if number > after_id and len(selected) < limit:
             selected.append(raw)
@@ -221,7 +223,10 @@ def main():
         pub = load_public_key(credentials["receipt_public_key"])
         fields = verify_receipt(prior, pub, config)
         prior_id = fields["event_id"]
-    lines = read_batch(prior_id)
+    checkpoint_digest = None
+    if prior:
+        checkpoint_digest = fields["event_digest"]
+    lines = read_batch(prior_id, checkpoint_digest)
     result = submit(config, lines, prior_id, credentials)
     if result:
         print(f"Accepted Guard checkpoint through event {result['event_id']} by {result['collector_id']}.", flush=True)
