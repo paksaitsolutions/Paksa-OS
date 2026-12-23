@@ -2111,10 +2111,11 @@ def _paksa_guard_integrity_note():
     else:
         checked = time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(status['checked_at']))
         age = max(0, int(time.time()) - status['checked_at'])
-        if age > 26 * 3600:
+        if status['result'] == 'mismatch':
+            freshness = ' (STALE)' if age > 26 * 3600 else ''
+            check = f"Privileged Guard log check: MISMATCH DETECTED at line {status['failure_line'] or 'unknown'} (checked {checked}){freshness}. Do not treat this log as trustworthy."
+        elif age > 26 * 3600:
             check = f"Privileged Guard log check: STALE (last result {checked}); the scheduled check has not refreshed within 26 hours."
-        elif status['result'] == 'mismatch':
-            check = f"Privileged Guard log check: MISMATCH DETECTED at line {status['failure_line'] or 'unknown'} (checked {checked}). Do not treat this log as trustworthy."
         elif status['result'] == 'empty_log':
             check = f"Privileged Guard log check: no events existed at {checked}; there was no event chain to verify."
         else:
