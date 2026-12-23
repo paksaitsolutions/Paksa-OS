@@ -133,6 +133,8 @@ Paksa AI includes a Workflows dialog for creating, reviewing, running and deleti
 
 ## Structured local action approval
 
+Local action audit outcomes distinguish verified from unverified execution. Wi-Fi and Bluetooth power states are marked verified only when a read-only system query confirms the requested final state; relative volume/brightness changes, application launches, notifications and session locking remain unverified because a reliable read-back cannot prove the action occurred.
+
 Before a supported state-changing local command is dispatched, Paksa AI builds a small versioned action request from an exact local allowlist. The request contains an internal action ID, a human-readable title and an impact summary; it does not contain a shell command, executable path, or user-controlled arguments. This applies to application launches, audio/display changes, Wi-Fi and Bluetooth toggles, session locking, Software Center launch and desktop notifications.
 
 The user receives a confirmation dialog with a clear description. The default is **No**. Declining cancels the request and leaves the system unchanged. Approval only authorizes the existing local handler for that exact original request; it does not grant general or persistent permission. Read-only status queries remain available without an approval prompt. Model output, task notes, attached documents and window metadata cannot create or approve a local action request.
