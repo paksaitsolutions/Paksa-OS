@@ -99,7 +99,7 @@ def write_check_status(result, events=0, checksum="", failure_line=None, detail=
 def check_log():
     """Check internal hash links; report honestly that the final record has no external anchor."""
     before, n, failure_line = b"", 0, None
-    mismatch = ""
+    mismatch, read_error = "", False
     try:
         with open(LOG, "rb") as source:
             for n, line in enumerate(source, 1):
@@ -130,9 +130,13 @@ def check_log():
     except FileNotFoundError:
         n = 0
     except OSError as error:
-        mismatch = f"could not read the event log: {error}"
+        mismatch, read_error = f"could not read the event log: {error}", True
     checksum = hashlib.sha256(before).hexdigest() if n and not mismatch else ""
-    if mismatch:
+    if read_error:
+        result = "error"
+        print(f"Guard log integrity check could not complete: {mismatch}.")
+        code = 2
+    elif mismatch:
         result = "mismatch"
         print(f"Guard log integrity check failed: {mismatch}.")
         code = 1
