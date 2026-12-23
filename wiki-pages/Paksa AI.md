@@ -110,6 +110,8 @@ Microphone capture does not begin until the user starts the relevant workflow. C
 
 Workflows can contain up to 12 applications selected from the built-in allowlist. The app previews the launch order and asks for confirmation. It validates all applications before launching any of them. Workflows cannot store arbitrary shell commands, scripts, arbitrary paths, or free-form executable arguments. The current implementation launches applications; it does not automate clicks or perform operations inside those applications.
 
+
+Stored workflow data is revalidated on load and before use. Only printable names up to 60 characters, up to 50 workflows, and 1–12 allowlisted application IDs per workflow are accepted; malformed or tampered records are ignored.
 ## Security check
 
 Paksa AI's Security check is a read-only local posture review of UFW firewall state, AppArmor enforcement, Secure Boot state, automatic update timer state, SSH service state, listening TCP sockets and pending package updates.
