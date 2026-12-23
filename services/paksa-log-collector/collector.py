@@ -92,8 +92,11 @@ class Collector:
                 line_digest TEXT NOT NULL, PRIMARY KEY(device,event_id))""")
             db.execute("""CREATE TABLE IF NOT EXISTS batches (
                 device TEXT NOT NULL, idempotency_key TEXT NOT NULL, first_id INTEGER NOT NULL,
-                last_id INTEGER NOT NULL, last_digest TEXT NOT NULL, receipt TEXT NOT NULL,
-                PRIMARY KEY(device,idempotency_key))""")
+                last_id INTEGER NOT NULL, last_digest TEXT NOT NULL, payload_digest TEXT NOT NULL,
+                receipt TEXT NOT NULL, PRIMARY KEY(device,idempotency_key))""")
+            columns = {row[1] for row in db.execute("PRAGMA table_info(batches)")}
+            if "payload_digest" not in columns:
+                db.execute("ALTER TABLE batches ADD COLUMN payload_digest TEXT NOT NULL DEFAULT ''")
         finally:
             db.close()
         fd = os.open(self.database, os.O_RDONLY)
@@ -117,17 +120,18 @@ class Collector:
         if key != expected_key:
             raise Reject("idempotency key does not match device and sequence range")
 
+        batch_digest = digest(canonical({"event_lines": lines, "last_checksum": payload.get("last_checksum")}))
         db = self.connect()
         try:
             db.execute("BEGIN IMMEDIATE")
             previous_batch = db.execute(
-                "SELECT first_id,last_id,last_digest,receipt FROM batches WHERE device=? AND idempotency_key=?",
+                "SELECT first_id,last_id,last_digest,payload_digest,receipt FROM batches WHERE device=? AND idempotency_key=?",
                 (device, key)).fetchone()
             if previous_batch:
-                if previous_batch[:3] != (first, last, payload.get("last_checksum")):
+                if previous_batch[:4] != (first, last, payload.get("last_checksum"), batch_digest):
                     raise Reject("idempotency key was reused with different content")
                 db.execute("COMMIT")
-                return json.loads(previous_batch[3])
+                return json.loads(previous_batch[4])
 
             row = db.execute("SELECT event_id,raw_line,line_digest FROM events WHERE device=? ORDER BY event_id DESC LIMIT 1", (device,)).fetchone()
             current_id, previous_line = (row[0], bytes(row[1])) if row else (0, b"")
@@ -155,8 +159,8 @@ class Collector:
             for event_id, raw, line_digest in verified:
                 db.execute("INSERT INTO events(device,event_id,raw_line,line_digest) VALUES(?,?,?,?)",
                            (device, event_id, raw, line_digest))
-            db.execute("INSERT INTO batches VALUES(?,?,?,?,?,?)",
-                       (device, key, first, last, final_digest, json.dumps(response, separators=(",", ":"))))
+            db.execute("INSERT INTO batches(device,idempotency_key,first_id,last_id,last_digest,payload_digest,receipt) VALUES(?,?,?,?,?,?,?)",
+                       (device, key, first, last, final_digest, batch_digest, json.dumps(response, separators=(",", ":"))))
             db.execute("COMMIT")
             return response
         except Exception:
