@@ -1,23 +1,50 @@
 # Paksa OS
 
-**An Ubuntu-based desktop operating system with KDE Plasma, a curated software collection, privacy-conscious system defaults, and Paksa AI built in.**
+**A practical Linux desktop with everyday tools, local-first assistance, and built-in endpoint protection.**
 
-Paksa OS is developed by **Paksa IT Solutions**. The repository contains the configuration, build scripts, desktop overlay, package definitions, installer configuration, branding assets, and automation needed to produce a bootable ISO.
+Paksa OS is an Ubuntu-based desktop distribution developed by **Paksa IT Solutions**. It combines KDE Plasma, a curated application collection, a guided system center, Paksa AI, opt-in desktop automation, local endpoint monitoring, and configurable company controls.
 
-> **Development status:** Version 1.0 is identified in the source as early development. Test it in a virtual machine before installing it on physical hardware. Back up important data before installation.
+> **Development status:** Version 1.0 is in early development. Test the exact ISO in a virtual machine before installing it on physical hardware. Back up important data first.
 
-## What Paksa OS provides
+## What makes Paksa OS different
 
-- KDE Plasma desktop with taskbar, application launcher, desktop icons, window management, and light/dark themes.
-- Live environment and graphical Calamares installer.
-- Paksa OS Center for first-run guidance, system checks, and common tasks.
-- Security-oriented defaults: UFW, AppArmor, unattended security updates, safer browsing configuration, and optional privacy controls.
-- Productivity, creative, communication, media, backup, and security applications.
-- Paksa AI: native desktop assistant with free local OS-help and optional cloud AI through ChatGPT sign-in or a personal OpenAI API key.
-- Script-driven ISO build and GitHub Actions build workflow.
-- Optional signed update channel for the Paksa desktop package.
+Paksa OS is not just an Ubuntu desktop with a new wallpaper. The project is designed around five connected capabilities:
 
-## Quick links
+1. **A safer everyday desktop:** system hardening, firewall, AppArmor, Secure Boot support, login lockout, safer browser settings, file scanning and sandboxed document opening.
+2. **Paksa Guard:** a local endpoint monitor that watches selected ransomware-like behavior, remote shells, suspicious program locations, authentication events, persistence changes, new administrators and disabled protections. Selected high-confidence process groups can be frozen for a human decision.
+3. **Daily Jobs:** optional, scheduled desktop chores with visible history, collision-safe file moves, undo for supported moves, Trash-based cleanup, sandboxed PDF conversion, weekly reports and reminders.
+4. **Paksa AI:** local OS assistance without an API key, plus optional cloud AI with user-approved context, constrained local actions and explicit approval for supported state changes.
+5. **Company controls:** a root-owned policy file for supported USB, camera, screen-lock, website and online-AI restrictions, with optional TLS-protected journal forwarding to a company log server.
+
+These features complement one another, but they do not make Paksa OS immune to attack or replace a full enterprise endpoint detection and response platform. See [Paksa Guard and Company Controls](Paksa-Guard-and-Company-Controls).
+
+## Main features
+
+- KDE Plasma desktop, coordinated light/dark themes, wallpapers, boot and login branding.
+- Calamares graphical installer and casper live session.
+- Paksa OS Center with security, speed and attack views.
+- Paksa Guard local monitoring and user-reviewed process containment.
+- Daily Jobs for file organization, PDF creation, reports and reminders.
+- Paksa AI local help, cloud chat, document context, voice, task planning and approved workflows.
+- APT package installation and optional signed updates for the Paksa desktop package.
+- Reproducible build scripts, automated validation and GitHub ISO provenance.
+
+## Project identity
+
+| Property | Current configuration |
+|---|---|
+| Version | 1.0 |
+| Codename | First Light |
+| Base | Ubuntu 26.04 LTS (`resolute`) |
+| Desktop | KDE Plasma |
+| ISO architecture | amd64 |
+| Installer | Calamares |
+| Persistent package | `paksa-desktop` |
+| Live-session package | `paksa-installer` |
+| License | GPL-3.0 for repository-owned build/configuration/artwork |
+| Maintainer | Paksa IT Solutions |
+
+## Documentation
 
 - [Getting Started](Getting-Started)
 - [System Requirements](System-Requirements)
@@ -25,6 +52,8 @@ Paksa OS is developed by **Paksa IT Solutions**. The repository contains the con
 - [Install and First Boot](Install-and-First-Boot)
 - [Desktop and Applications](Desktop-and-Applications)
 - [Paksa AI](Paksa-AI)
+- [Paksa Guard and Company Controls](Paksa-Guard-and-Company-Controls)
+- [Daily Jobs](Daily-Jobs)
 - [Security and Privacy](Security-and-Privacy)
 - [Build from Source](Build-from-Source)
 - [Architecture](Architecture)
@@ -33,30 +62,8 @@ Paksa OS is developed by **Paksa IT Solutions**. The repository contains the con
 - [Troubleshooting](Troubleshooting)
 - [Contributing](Contributing)
 
-## Project identity
+## Trust and transparency
 
-| Property | Current source configuration |
-|---|---|
-| Project | Paksa OS |
-| Version | 1.0 |
-| Codename | First Light |
-| Base | Ubuntu 26.04 LTS (suite: `resolute`) |
-| Desktop | KDE Plasma |
-| ISO architecture | amd64 |
-| Installer | Calamares |
-| Persistent desktop package | `paksa-desktop` |
-| Live/installer package | `paksa-installer` |
-| Repository | [paksaitsolutions/Paksa-OS](https://github.com/paksaitsolutions/Paksa-OS) |
-| Maintainer | Paksa IT Solutions |
+Paksa OS is an independent distribution. It is not an official Ubuntu, KDE, Mozilla or OpenAI product. The project does not add general Paksa analytics telemetry by default. If an administrator configures company log forwarding, selected system journal events are sent to that configured destination. Cloud AI requests send user-submitted content and approved attachments to the selected OpenAI service.
 
-These values come from the checked-in configuration and scripts. Confirm them against the current `main` branch before publishing a release.
-
-## Important boundaries
-
-Paksa OS is an independent distribution project. It is not an official Ubuntu, KDE, Mozilla, or OpenAI product. Paksa AI is an independent integration and does not imply an OpenAI partnership.
-
-The project README states that Paksa OS adds no telemetry of its own. Included third-party applications and optional online services may have their own data practices. Review the relevant privacy policies before enabling cloud features.
-
-## Source of truth
-
-The repository is the implementation source of truth. This wiki explains the checked-in design and usage; it is not evidence that an unbuilt ISO, update publication, or optional integration has already been released.
+The repository is the implementation source of truth. Documentation describes checked-in behavior and does not imply that every ISO or optional update channel has already been built and published.
