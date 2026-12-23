@@ -2012,6 +2012,89 @@ def handle_local_command(text):
 
 
 
+def build_local_action_request(text):
+    """Build a bounded approval preview for an exact, locally allowlisted action."""
+    normalized = re.sub(r'\\s+', ' ', text.strip().lower())
+    command_actions = {
+        'volume up': ('audio.volume_up', 'Increase audio volume by 5%', 'Changes the current audio output volume.'),
+        'turn volume up': ('audio.volume_up', 'Increase audio volume by 5%', 'Changes the current audio output volume.'),
+        'increase volume': ('audio.volume_up', 'Increase audio volume by 5%', 'Changes the current audio output volume.'),
+        'volume down': ('audio.volume_down', 'Decrease audio volume by 5%', 'Changes the current audio output volume.'),
+        'turn volume down': ('audio.volume_down', 'Decrease audio volume by 5%', 'Changes the current audio output volume.'),
+        'decrease volume': ('audio.volume_down', 'Decrease audio volume by 5%', 'Changes the current audio output volume.'),
+        'mute': ('audio.mute', 'Mute audio', 'Mutes the current audio output.'),
+        'mute volume': ('audio.mute', 'Mute audio', 'Mutes the current audio output.'),
+        'unmute': ('audio.unmute', 'Unmute audio', 'Unmutes the current audio output.'),
+        'unmute volume': ('audio.unmute', 'Unmute audio', 'Unmutes the current audio output.'),
+        'wifi on': ('network.wifi_on', 'Enable Wi-Fi', 'Changes the wireless networking radio state.'),
+        'turn wifi on': ('network.wifi_on', 'Enable Wi-Fi', 'Changes the wireless networking radio state.'),
+        'turn on wifi': ('network.wifi_on', 'Enable Wi-Fi', 'Changes the wireless networking radio state.'),
+        'wifi off': ('network.wifi_off', 'Disable Wi-Fi', 'Disconnects this device from wireless networks.'),
+        'turn wifi off': ('network.wifi_off', 'Disable Wi-Fi', 'Disconnects this device from wireless networks.'),
+        'turn off wifi': ('network.wifi_off', 'Disable Wi-Fi', 'Disconnects this device from wireless networks.'),
+        'bluetooth on': ('bluetooth.power_on', 'Enable Bluetooth', 'Changes the Bluetooth adapter power state.'),
+        'turn on bluetooth': ('bluetooth.power_on', 'Enable Bluetooth', 'Changes the Bluetooth adapter power state.'),
+        'bluetooth off': ('bluetooth.power_off', 'Disable Bluetooth', 'Disconnects Bluetooth devices and powers off the adapter.'),
+        'turn off bluetooth': ('bluetooth.power_off', 'Disable Bluetooth', 'Disconnects Bluetooth devices and powers off the adapter.'),
+        'lock screen': ('session.lock', 'Lock this screen', 'Locks the current desktop session.'),
+        'lock my computer': ('session.lock', 'Lock this screen', 'Locks the current desktop session.'),
+        'lock my screen': ('session.lock', 'Lock this screen', 'Locks the current desktop session.'),
+        'brightness up': ('display.brightness_up', 'Increase brightness by 5%', 'Changes the display brightness.'),
+        'brightness down': ('display.brightness_down', 'Decrease brightness by 5%', 'Changes the display brightness.'),
+        'open software center': ('app.software_center', 'Open Software Center', 'Opens the software center; installing updates remains a separate user decision.'),
+        'open updates': ('app.software_center', 'Open Software Center', 'Opens the software center; installing updates remains a separate user decision.'),
+        'manage updates': ('app.software_center', 'Open Software Center', 'Opens the software center; installing updates remains a separate user decision.'),
+    }
+    request = command_actions.get(normalized)
+    if request:
+        action_id, title, impact = request
+        return {'version': 1, 'action_id': action_id, 'title': title, 'impact': impact}
+    match = re.fullmatch(r'(?:open|launch|start)\\s+(.+)', normalized)
+    if match:
+        app_name = match.group(1).strip()
+        if app_name in LOCAL_APPS:
+            return {
+                'version': 1, 'action_id': 'app.launch',
+                'title': 'Open ' + app_name,
+                'impact': 'Starts the allowlisted desktop application: ' + app_name + '.',
+            }
+    notification = re.fullmatch(
+        r'(?:notify me|show notification|send notification)\\s+(.+)',
+        text.strip(), re.IGNORECASE,
+    )
+    if notification and 0 < len(notification.group(1).strip()) <= 240:
+        return {
+            'version': 1, 'action_id': 'desktop.notification',
+            'title': 'Show a desktop notification',
+            'impact': 'Displays this message on the desktop: ' + notification.group(1).strip(),
+        }
+    return None
+
+
+def approve_local_action_request(parent, request):
+    """Require a fresh, explicit user decision for a locally generated action preview."""
+    if not isinstance(request, dict) or request.get('version') != 1:
+        return False
+    action_id = request.get('action_id')
+    title = request.get('title')
+    impact = request.get('impact')
+    if not all(isinstance(value, str) and value for value in (action_id, title, impact)):
+        return False
+    if len(title) > 160 or len(impact) > 400 or len(action_id) > 80:
+        return False
+    preview = (
+        'Paksa AI is requesting approval for this local action.\\n\\n'
+        + title + '\\n\\n'
+        + impact + '\\n\\n'
+        + 'Nothing will happen unless you approve this request.'
+    )
+    return QMessageBox.question(
+        parent, 'Approve Paksa AI action', preview,
+        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        QMessageBox.StandardButton.No,
+    ) == QMessageBox.StandardButton.Yes
+
+
 
 def _chatgpt_token_key(client_id):
     return CHATGPT_TOKEN_PREFIX + client_id
@@ -3816,6 +3899,13 @@ class MainWindow(QMainWindow):
     def send_message(self, planning=False):
         prompt = self.prompt.toPlainText().strip()
         if not prompt or (self.worker and self.worker.isRunning()):
+            return
+        action_request = None if planning else build_local_action_request(prompt)
+        if action_request and not approve_local_action_request(self, action_request):
+            self.append('You', prompt)
+            self.append('Paksa AI — Action not approved', 'No changes were made. You can submit the request again if you want to review it.')
+            self.prompt.clear()
+            self.status.setText('Action cancelled — no changes made')
             return
         local_handled, local_answer = (False, '') if planning else handle_local_command(prompt)
         if local_handled:
