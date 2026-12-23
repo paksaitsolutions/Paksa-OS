@@ -2116,7 +2116,7 @@ def _format_paksa_guard_incident_report():
         'Repeated titles and close timestamps are observations, not proof that events share a cause or represent a confirmed compromise.',
         'Review process decisions in Paksa OS Center → Attacks. This report does not stop, resume, or change any process.'
     ])
-    return '\\n'.join(lines)
+    return '\n'.join(lines)
 
 
 def handle_local_command(text):
