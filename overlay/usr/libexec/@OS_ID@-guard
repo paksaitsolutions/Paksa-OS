@@ -85,7 +85,7 @@ def write_check_status(result, events=0, checksum="", failure_line=None, detail=
         with os.fdopen(fd, "w", encoding="utf-8") as target:
             fd = -1
             json.dump(record, target, ensure_ascii=True, separators=(",", ":"))
-            target.write("\\n")
+            target.write("\n")
             target.flush()
             os.fsync(target.fileno())
         os.replace(temporary, path)
