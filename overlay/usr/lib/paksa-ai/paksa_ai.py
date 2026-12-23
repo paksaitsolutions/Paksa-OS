@@ -24,7 +24,7 @@ import urllib.request
 
 import keyring
 from PyQt6.QtCore import QSettings, QThread, QTimer, Qt, QUrl, pyqtSignal
-from PyQt6.QtGui import QDesktopServices
+from PyQt6.QtGui import QDesktopServices, QPixmap
 from PyQt6.QtWidgets import (
     QApplication, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout,
     QFileDialog, QLabel, QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit,
@@ -1585,6 +1585,9 @@ class MainWindow(QMainWindow):
         self.export_button.clicked.connect(self.export_chat)
         self.image_button = QPushButton('Attach image')
         self.image_button.clicked.connect(self.attach_image)
+        self.screen_button = QPushButton('Capture screen')
+        self.screen_button.setToolTip('Capture a screen image for review. Nothing is sent until you explicitly send your message.')
+        self.screen_button.clicked.connect(self.capture_screen)
         self.pdf_button = QPushButton('Attach PDF')
         self.pdf_button.clicked.connect(self.attach_pdf)
         self.voice_button = QPushButton('Record voice')
@@ -1618,6 +1621,7 @@ class MainWindow(QMainWindow):
         top.addWidget(self.settings_button)
         bottom = QHBoxLayout()
         bottom.addWidget(self.image_button)
+        bottom.addWidget(self.screen_button)
         bottom.addWidget(self.pdf_button)
         bottom.addWidget(self.voice_button)
         bottom.addWidget(self.conversation_voice_button)
@@ -1818,6 +1822,77 @@ class MainWindow(QMainWindow):
             self.status.setText('Image attached: ' + os.path.basename(path))
         except (OSError, ValueError) as exc:
             QMessageBox.warning(self, 'Could not attach image', str(exc))
+
+    def capture_screen(self):
+        """Capture the primary display only after an explicit request and review."""
+        screen = QApplication.primaryScreen()
+        if screen is None:
+            QMessageBox.warning(self, 'Screen capture unavailable', 'No desktop display is available to capture.')
+            return
+        if QMessageBox.question(
+            self, 'Capture desktop screen',
+            'The screenshot may contain private messages, passwords, financial details or other sensitive information. '
+            'Capture the primary display now? You will be able to review it before attaching; it will not be sent automatically.',
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        ) != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            pixmap = screen.grabWindow(0)
+            if pixmap.isNull():
+                raise RuntimeError(
+                    'The desktop compositor did not provide a screenshot. On Wayland, screen capture may require '
+                    'a desktop portal or compositor permission that is not available in this session.'
+                )
+            if pixmap.width() > 1600 or pixmap.height() > 1200:
+                pixmap = pixmap.scaled(
+                    1600, 1200, Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+            preview = QDialog(self)
+            preview.setWindowTitle('Paksa AI — Review screen capture')
+            preview.setMinimumSize(560, 380)
+            note = QLabel(
+                'Review the screenshot carefully. It may expose private information to the cloud model '
+                'if you later send it. Close this window to discard it.'
+            )
+            note.setWordWrap(True)
+            image = QLabel()
+            image.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            image.setPixmap(pixmap)
+            image.setMinimumSize(480, 280)
+            image.setScaledContents(False)
+            buttons = QDialogButtonBox(
+                QDialogButtonBox.StandardButton.Cancel | QDialogButtonBox.StandardButton.Ok
+            )
+            buttons.button(QDialogButtonBox.StandardButton.Ok).setText('Attach for next message')
+            buttons.accepted.connect(preview.accept)
+            buttons.rejected.connect(preview.reject)
+            layout = QVBoxLayout(preview)
+            layout.addWidget(note)
+            layout.addWidget(image, 1)
+            layout.addWidget(buttons)
+            if preview.exec() != QDialog.DialogCode.Accepted:
+                self.status.setText('Screen capture discarded')
+                return
+            from PyQt6.QtCore import QBuffer, QByteArray, QIODevice
+            data = QByteArray()
+            buffer = QBuffer(data)
+            if not buffer.open(QIODevice.OpenModeFlag.WriteOnly):
+                raise RuntimeError('Could not prepare the screenshot for attachment.')
+            saved = pixmap.save(buffer, 'PNG')
+            buffer.close()
+            if not saved or not data:
+                raise RuntimeError('Could not encode the screenshot as PNG.')
+            encoded = base64.b64encode(bytes(data)).decode('ascii')
+            self.pending_attachments.append({
+                'type': 'input_image',
+                'image_url': 'data:image/png;base64,' + encoded,
+                'detail': 'auto',
+            })
+            self.status.setText('Screen capture attached for your next message')
+        except Exception as exc:
+            QMessageBox.warning(self, 'Could not capture screen', str(exc))
 
     def attach_pdf(self):
         path, _ = QFileDialog.getOpenFileName(self, 'Attach a PDF document', '', 'PDF documents (*.pdf)')
