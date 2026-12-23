@@ -2014,7 +2014,7 @@ def handle_local_command(text):
 
 def build_local_action_request(text):
     """Build a bounded approval preview for an exact, locally allowlisted action."""
-    normalized = re.sub(r'\\s+', ' ', text.strip().lower())
+    normalized = re.sub(r'\s+', ' ', text.strip().lower())
     command_actions = {
         'volume up': ('audio.volume_up', 'Increase audio volume by 5%', 'Changes the current audio output volume.'),
         'turn volume up': ('audio.volume_up', 'Increase audio volume by 5%', 'Changes the current audio output volume.'),
@@ -2049,7 +2049,7 @@ def build_local_action_request(text):
     if request:
         action_id, title, impact = request
         return {'version': 1, 'action_id': action_id, 'title': title, 'impact': impact}
-    match = re.fullmatch(r'(?:open|launch|start)\\s+(.+)', normalized)
+    match = re.fullmatch(r'(?:open|launch|start)\s+(.+)', normalized)
     if match:
         app_name = match.group(1).strip()
         if app_name in LOCAL_APPS:
@@ -2059,7 +2059,7 @@ def build_local_action_request(text):
                 'impact': 'Starts the allowlisted desktop application: ' + app_name + '.',
             }
     notification = re.fullmatch(
-        r'(?:notify me|show notification|send notification)\\s+(.+)',
+        r'(?:notify me|show notification|send notification)\s+(.+)',
         text.strip(), re.IGNORECASE,
     )
     if notification and 0 < len(notification.group(1).strip()) <= 240:
@@ -2084,8 +2084,8 @@ def approve_local_action_request(parent, request):
         return False
     preview = (
         'Paksa AI is requesting approval for this local action.\\n\\n'
-        + title + '\\n\\n'
-        + impact + '\\n\\n'
+        + title + '\n\n'
+        + impact + '\n\n'
         + 'Nothing will happen unless you approve this request.'
     )
     return QMessageBox.question(
