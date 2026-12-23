@@ -16,7 +16,7 @@ Paksa AI is the native desktop assistant included with Paksa OS. Its free local 
 - Responses stream into the chat window as text is generated, rather than waiting for the complete answer.
 - Optional ChatGPT sign-in using OpenAI's open-source Sign in with ChatGPT flow (PKCE, loopback callback, state/nonce checks, JWKS-backed ID-token verification, and refreshable OAuth credentials in the desktop keyring).
 - Optional personal API key stored through Python Keyring; no key is embedded in the ISO or source.
-- Free local assistant that works without a ChatGPT login, API key, or internet connection for basic OS tasks: launch allowlisted apps, inspect system/battery/memory/disk/Wi-Fi/audio status, adjust volume and screen brightness, toggle Wi-Fi/Bluetooth, and lock the screen. It never runs arbitrary shell commands.
+- Free local assistant that works without a ChatGPT login, API key, or internet connection for basic OS tasks: launch allowlisted apps, inspect system/battery/memory/disk/Wi-Fi/audio status, inspect network device connection state, check available package updates without installing them, open Software Center for user-reviewed updates, show desktop notifications, adjust volume and screen brightness, toggle Wi-Fi/Bluetooth, and lock the screen. It never runs arbitrary shell commands.
 - Conversations remain in application memory only and are not saved automatically. Users can explicitly export a conversation as JSON or Markdown. API requests set `store: false`.
 
 ## First run
