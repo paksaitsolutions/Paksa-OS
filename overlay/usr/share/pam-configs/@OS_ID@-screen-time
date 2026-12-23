@@ -1,0 +1,11 @@
+Name: Children's screen time (Family settings)
+Default: yes
+Priority: 512
+Auth-Type: Additional
+Auth:
+	[success=2 default=ignore] pam_listfile.so item=user sense=deny file=/run/@OS_ID@-family/blocked onerr=succeed quiet
+	optional pam_echo.so [Your screen time is over for now. A parent can give you more time.]
+	requisite pam_deny.so
+Account-Type: Additional
+Account:
+	requisite pam_listfile.so item=user sense=deny file=/run/@OS_ID@-family/blocked onerr=succeed quiet

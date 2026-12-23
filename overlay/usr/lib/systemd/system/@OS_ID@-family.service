@@ -1,0 +1,22 @@
+[Unit]
+Description=@OS_NAME@ family settings: screen time, web filter and app approval
+ConditionPathExists=/etc/@OS_ID@/family.json
+After=local-fs.target ufw.service systemd-logind.service
+Before=display-manager.service
+
+[Service]
+ExecStart=/usr/libexec/@OS_ID@-family
+Restart=on-failure
+RestartSec=5
+RuntimeDirectory=@OS_ID@-family
+RuntimeDirectoryPreserve=yes
+MemoryMax=100M
+# Set up name filters and folders, count time, lock the screen. It has to work on the folders of the whole system.
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_NET_ADMIN CAP_SETUID CAP_SETGID CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_KILL CAP_FOWNER CAP_CHOWN
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+RestrictRealtime=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

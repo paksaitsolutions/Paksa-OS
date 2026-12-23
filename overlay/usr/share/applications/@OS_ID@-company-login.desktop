@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Company login
+Comment=Log in with a company account (Active Directory)
+Exec=@OS_ID@-company-login
+Icon=preferences-system-login
+Categories=Settings;System;
+Keywords=active directory;domain;company;enterprise;join;work;login;ldap;kerberos;

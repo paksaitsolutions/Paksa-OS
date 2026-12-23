@@ -1,0 +1,259 @@
+#!/usr/bin/python3 -I
+"""Family settings of @OS_NAME@: screen time, web filter and app approval for children's accounts.
+
+  (no option)  the service: applies the settings, counts screen time and locks the screen when it is over
+  --change     used by the Family window through polkit: reads one change as JSON
+Settings: /etc/@OS_ID@/family.json. The service only runs while there are children in it."""
+import datetime, fcntl, grp, json, os, pwd, re, subprocess, sys, time
+
+SETTINGS, STATE = "/etc/@OS_ID@/family.json", "/var/lib/@OS_ID@/family.json"
+RUN = "/run/@OS_ID@-family"
+BLOCKED = f"{RUN}/blocked"     # PAM refuses everyone listed here
+SERVICE = "@OS_ID@-family.service"
+FAMILY_DNS = ["1.1.1.3", "1.0.0.3"]  # Cloudflare for Families: leaves out malware and adult sites
+SHARED = ["/tmp", "/var/tmp", "/dev/shm", "/var/crash", "/run/lock"]  # everyone can write here
+MESSAGE = {}  # the message that each child sees now
+PORT = 53000                   # each child gets a name server of their own: this + a number
+ADMINS = {"root", "sudo", "admin", "wheel", "adm", "disk", "shadow", "lxd", "docker", "libvirt", "incus-admin"}
+SITE = r"(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}"
+USUAL = {"web": "filter", "allowed": [], "blocked": [], "limit": False, "minutes": 120, "weekend_minutes": 180, "weekend": [5, 6], "start": "07:00", "end": "20:30", "ask_apps": True}
+
+# Search engines answer with safe search on these addresses, which they publish for schools and families.
+SAFE = {"216.239.38.120": ["www.youtube.com", "m.youtube.com", "youtubei.googleapis.com", "youtube.googleapis.com", "www.youtube-nocookie.com"]
+        + [f"www.google.{t}" for t in "com com.pk co.in com.bd ae com.sa com.eg co.uk ie de at ch fr es it pt nl be pl se no dk fi com.tr ru ca com.mx com.br com.ar com.au co.nz co.za com.ng co.ke co.id com.my com.sg com.ph co.jp co.kr com.hk com.tw".split()],
+        "204.79.197.220": ["www.bing.com"]}
+# No safe search that can be enforced here, or a way around the filter
+NO_SEARCH = "duckduckgo.com search.brave.com yandex.com yandex.ru startpage.com ecosia.org qwant.com search.yahoo.com kagi.com mojeek.com".split()
+OTHER_DNS = """dns.google dns.google.com cloudflare-dns.com one.one.one.one dns.quad9.net dns9.quad9.net dns10.quad9.net dns11.quad9.net doh.opendns.com dns.nextdns.io
+ dns.adguard.com dns.adguard-dns.com unfiltered.adguard-dns.com doh.cleanbrowsing.org dns.mullvad.net base.dns.mullvad.net freedns.controld.com dns.controld.com doh.dns.sb doh.li dns0.eu""".split()
+OTHER_DNS_4 = """1.1.1.1 1.0.0.1 1.1.1.2 1.0.0.2 1.1.1.3 1.0.0.3 8.8.8.8 8.8.4.4 9.9.9.9 9.9.9.10 9.9.9.11 149.112.112.112 149.112.112.10 149.112.112.11 208.67.222.222
+ 208.67.220.220 94.140.14.14 94.140.15.15 94.140.14.140 94.140.14.141 76.76.2.0 76.76.10.0 194.242.2.2 185.222.222.222 45.11.45.11 193.110.81.0 185.253.5.0""".split()
+OTHER_DNS_6 = "2606:4700:4700::/48 2001:4860:4860::/48 2620:fe::/48 2620:119:35::/48 2620:119:53::/48 2a10:50c0::/32 2a07:e340::/32".split()
+
+
+class Mistake(Exception): pass
+
+
+def run(*cmd, text=None, check=False):
+    r = subprocess.run(cmd, capture_output=True, text=True, input=text, env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"})
+    if r.returncode and check: raise Mistake((r.stderr or r.stdout).strip().split("\n")[-1][:200])
+    return r.stdout
+
+
+def load(path):
+    try:
+        with open(path) as f: return json.load(f)
+    except (OSError, ValueError): return {}
+
+
+def write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".new", "w") as f: os.fchmod(f.fileno(), 0o644); f.write(text); f.flush(); os.fsync(f.fileno())
+    os.rename(path + ".new", path)
+
+
+def is_admin(name):
+    """True for accounts that could simply undo the settings."""
+    user = pwd.getpwnam(name); names = {g.gr_gid: g.gr_name for g in grp.getgrall()}
+    return not 1000 <= user.pw_uid < 60000 or any(names.get(g) in ADMINS for g in os.getgrouplist(name, user.pw_gid))
+
+
+def checked(rules):
+    """Only known settings with sensible values get in."""
+    r = {**USUAL, **{k: v for k, v in rules.items() if k in USUAL}}
+    ok = (r["web"] in ("filter", "only", "open") and type(r["limit"]) is bool and type(r["ask_apps"]) is bool
+          and all(type(r[k]) is int and 0 <= r[k] <= 1440 for k in ("minutes", "weekend_minutes"))
+          and isinstance(r["weekend"], list) and all(d in range(7) for d in r["weekend"])
+          and all(isinstance(r[k], str) and re.fullmatch(r"([01][0-9]|2[0-3]):[0-5][0-9]", r[k]) for k in ("start", "end")) and r["start"] < r["end"])
+    if not ok: raise Mistake("These settings are not valid. The end must be later than the start.")
+    for k in ("allowed", "blocked"):
+        if not isinstance(r[k], list) or len(r[k]) > 2000: raise Mistake("The list of sites is too long.")
+        for s in r[k]:
+            if not isinstance(s, str) or not re.fullmatch(SITE, s): raise Mistake(f"“{str(s)[:80]}” is not a site name, such as example.com.")
+    return r
+
+
+# ---------- Screen time ----------
+def seconds_left(rules, used, now):
+    """How long the child may still use the computer now. None: no limit."""
+    if not rules["limit"]: return None
+    at = lambda clock: now.replace(hour=int(clock[:2]), minute=int(clock[3:]), second=0, microsecond=0)
+    minutes = rules["weekend_minutes" if now.weekday() in rules["weekend"] else "minutes"]
+    left = min(minutes * 60 - used.get("seconds", 0) if used.get("day") == str(now.date()) else minutes * 60, (at(rules["end"]) - now).total_seconds())
+    if now < at(rules["start"]): left = 0
+    return int(max(0, left, used.get("until", 0) - now.timestamp()))
+
+
+def sessions():
+    """[(session, account, in use now)] of people who are logged in."""
+    out = []
+    for line in run("loginctl", "list-sessions", "--no-legend").splitlines():
+        s = dict(x.split("=", 1) for x in run("loginctl", "show-session", line.split()[0], "-p", "Id", "-p", "Name", "-p", "Active", "-p", "LockedHint", "-p", "Class", "-p", "State").splitlines() if "=" in x)
+        if s.get("Class") == "user" and s.get("State") != "closing": out.append((s["Id"], s["Name"], s["Active"] == "yes" and s["LockedHint"] == "no"))
+    return out
+
+
+def tell(name, title, text, urgency="critical"):
+    """Shows a message to the child. It takes the place of the one before it."""
+    uid, gid = pwd.getpwnam(name).pw_uid, pwd.getpwnam(name).pw_gid
+    try:
+        shown = subprocess.run(["setpriv", f"--reuid={uid}", f"--regid={gid}", "--clear-groups", "notify-send", "-p", "-r", MESSAGE.get(name, "0"), "-a", "@OS_NAME@", "-u", urgency, "-i", "chronometer", title, text],
+                               env={"PATH": "/usr/bin", "DBUS_SESSION_BUS_ADDRESS": f"unix:path=/run/user/{uid}/bus", "XDG_RUNTIME_DIR": f"/run/user/{uid}"}, capture_output=True, text=True, timeout=5).stdout.strip()
+    except subprocess.TimeoutExpired: return
+    if shown.isdigit() and len(shown) < 12: MESSAGE[name] = shown
+
+
+def watch():
+    apply(); told, over, seen, last, changed = {}, {}, set(), time.monotonic(), None
+    while True:
+        family = load(SETTINGS)
+        if not family: apply(); return
+        if (stamp := os.stat(SETTINGS).st_mtime_ns) != changed: changed = stamp; apply()
+        now, passed, last = datetime.datetime.now(), min(60, time.monotonic() - last), time.monotonic()  # sleep does not count
+        here = sessions()
+        if {n for _, n, _ in here} != seen: seen = {n for _, n, _ in here}; apply()  # someone logged in: their /run/user is new
+        with open(f"{RUN}/lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX); state = load(STATE); blocked = []
+            for name, rules in family.items():
+                used = state.setdefault(name, {})
+                if used.get("day") != str(now.date()): used.update(day=str(now.date()), seconds=0)
+                if any(n == name and active for _, n, active in here): used["seconds"] += round(passed)
+                used["left"] = left = seconds_left(rules, used, now)
+                if left == 0: blocked.append(name)
+            write(STATE, json.dumps({n: s for n, s in state.items() if n in family}))
+            write(BLOCKED, "".join(f"{n}\n" for n in blocked))
+        for name in family:
+            left = state[name]["left"]; mine = [(i, active) for i, n, active in here if n == name]
+            if left is None or left > 600:
+                if told.get(name) and mine: tell(name, "You have more time", "A parent gave you more time. Have fun!" if left else "There is no limit now.", "normal")
+                told[name] = 0; over[name] = 0; continue
+            step = 3 if left == 0 else 2 if left <= 120 else 1
+            if step < told.get(name, 0): told[name] = step - 1  # got more time
+            if step > told.get(name, 0) and any(a for _, a in mine):
+                told[name] = step
+                tell(name, "Screen time is over" if left == 0 else f"{max(1, round(left / 60))} minutes left" if left > 90 else "1 minute left", "Save your work now. Your screen locks, and your programs stay open. A parent can give you more time.")
+                if left == 0: time.sleep(10)
+            if left > 0: over[name] = 0; continue
+            for i, active in mine:
+                if not active: continue
+                over[name] = over.get(name, 0) + 1
+                run("loginctl", "lock-session" if over[name] <= 4 else "terminate-session", i)  # locks again if it was opened in some other way
+        time.sleep(15)
+
+
+# ---------- Web filter ----------
+def within(name, sites): return any(name == s or name.endswith("." + s) for s in sites)
+
+
+def dns_config(rules, port):
+    lines = [f"port={port}", "listen-address=127.0.0.1" + (",::1" if os.path.exists("/proc/sys/net/ipv6/conf/lo") and open("/proc/sys/net/ipv6/conf/lo/disable_ipv6").read().strip() == "0" else ""), "bind-interfaces", "no-resolv", "no-hosts", "no-poll", "cache-size=2000", "domain-needed", "bogus-priv", "log-facility=-"]
+    no = lambda name: f"address=/{name}/"
+    lines += [no(n) for n in ["use-application-dns.net", *OTHER_DNS, *rules["blocked"]]]
+    if rules["web"] == "only": lines += ["address=/#/"] + [f"server=/{s}/{d}" for s in rules["allowed"] for d in FAMILY_DNS]
+    else:
+        lines += [f"server={d}" for d in (FAMILY_DNS if rules["web"] == "filter" else ["127.0.0.53"])]
+        if rules["web"] == "filter": lines += [no(n) for n in NO_SEARCH if n not in rules["allowed"]]
+    if rules["web"] != "open": lines += [f"address=/{n}/{ip}" for ip, names in SAFE.items() for n in names if not within(n, rules["blocked"]) and (rules["web"] == "filter" or within(n, rules["allowed"]))]
+    return "\n".join(lines) + "\n"
+
+
+def firewall(ports):
+    """All name lookups of a child go to their own filter, whatever a program or browser is set to."""
+    text = "table inet @OS_ID@_family\ndelete table inet @OS_ID@_family\n"
+    if not ports: return text
+    kids = ", ".join(map(str, ports))
+    return text + f"""table inet @OS_ID@_family {{
+  chain names {{
+    type nat hook output priority -110; policy accept;
+""" + "".join(f"    meta skuid {uid} meta l4proto {{ tcp, udp }} th dport 53 redirect to :{port}\n" for uid, port in ports.items()) + f"""  }}
+  chain other {{
+    type filter hook output priority -10; policy accept;
+    meta skuid {{ {kids} }} meta l4proto {{ tcp, udp }} th dport 853 reject
+    meta skuid {{ {kids} }} meta l4proto {{ tcp, udp }} th dport 443 ip daddr {{ {', '.join(OTHER_DNS_4)} }} reject
+    meta skuid {{ {kids} }} meta l4proto {{ tcp, udp }} th dport 443 ip6 daddr {{ {', '.join(OTHER_DNS_6)} }} reject
+  }}
+}}
+"""
+
+
+def mounted(path):
+    """Mount options of what lies on top at this path, or None."""
+    found = [line.split() for line in open("/proc/self/mountinfo")]
+    return next((x[5].split(",") for x in reversed(found) if x[4] == path), None)
+
+
+def apply():
+    os.makedirs(f"{RUN}/dns", exist_ok=True); os.chmod(RUN, 0o755); family, ports, want = load(SETTINGS), {}, {}
+    for n, (name, rules) in enumerate(sorted(family.items())):
+        try: user = pwd.getpwnam(name)
+        except KeyError: continue  # the account was deleted
+        if rules["web"] != "open" or rules["blocked"]: ports[user.pw_uid] = PORT + n; want[str(user.pw_uid)] = dns_config(rules, PORT + n)
+    before = {f[:-5] for f in os.listdir(f"{RUN}/dns") if f.endswith(".conf")}
+    for uid in before - want.keys(): run("systemctl", "stop", f"@OS_ID@-family-dns@{uid}"); os.unlink(f"{RUN}/dns/{uid}.conf")
+    for uid, text in want.items():
+        try: same = open(f"{RUN}/dns/{uid}.conf").read() == text
+        except OSError: same = False
+        if not same: write(f"{RUN}/dns/{uid}.conf", text)
+        run("systemctl", "start" if same else "restart", f"@OS_ID@-family-dns@{uid}")
+    try: run("nft", "-f", "-", text=firewall(ports), check=True)
+    except Mistake as e: print(f"<3>The web filter could not be set: {e}", flush=True)
+    lock_folders({pwd.getpwnam(n) for n, r in family.items() if r["ask_apps"] and any(p.pw_name == n for p in pwd.getpwall())})
+
+
+def lock_folders(children):
+    """Programs that a child downloads or copies do not start, from any folder that a child can write to. Installed apps do."""
+    want = {p for c in children for p in (c.pw_dir, f"/run/user/{c.pw_uid}")} | (set(SHARED) if children else set())
+    try: done = json.load(open(f"{RUN}/folders"))
+    except (OSError, ValueError): done = {}
+    new = {p: how for p, how in done.items() if "noexec" in (mounted(p) or [])}  # a folder may be gone, or mounted again
+    for p in want - new.keys():
+        if not os.path.isdir(p) or os.path.realpath(p) != p or "noexec" in (options := mounted(p) or []): continue
+        if not options: run("mount", "--bind", p, p)
+        new[p] = "remount" if options else "bind"; run("mount", "-o", "remount,bind,nosuid,nodev,noexec" + (",relatime" if "relatime" in options else ""), p)
+    for p in new.keys() - want:
+        run(*(["umount", "-l", p] if new[p] == "bind" else ["mount", "-o", "remount,bind,nosuid,nodev,exec", p])); del new[p]
+    if new != done: write(f"{RUN}/folders", json.dumps(new))
+
+
+# ---------- Changes from the window ----------
+def change(c):
+    family = load(SETTINGS); name = c.get("name", "")
+    if not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9_-]{0,30}", name): raise Mistake("The user name needs to start with a letter and have only small letters a-z, digits, - and _.")
+    if c["do"] == "create":
+        full, word = str(c.get("full", "")).strip(), str(c.get("password", ""))
+        if not full or re.search(r"[:,=\x00-\x1f]", full) or len(full) > 60: raise Mistake("The name can’t be empty or have : , = in it.")
+        if len(word) < 6 or re.search(r"[\x00-\x1f]", word): raise Mistake("Choose a password of at least 6 characters.")
+        try: pwd.getpwnam(name); raise Mistake(f"There already is an account “{name}”.")
+        except KeyError: pass
+        run("useradd", "--create-home", "--shell", "/bin/bash", "--comment", full, name, check=True)
+        try: run("chpasswd", text=f"{name}:{word}\n", check=True)
+        except Mistake: run("userdel", "--remove", name); raise
+        c = {**c, "do": "set"}
+    if c["do"] == "set":
+        try: admin = is_admin(name)
+        except KeyError: raise Mistake("This account does not exist.") from None
+        if admin: raise Mistake("This account is an administrator and could undo everything. Change it to “Standard” first, in System Settings → Users.")
+        family[name] = checked(c.get("rules", {}))
+    elif c["do"] == "remove": family.pop(name, None)
+    elif c["do"] == "more" and name in family and type(c.get("minutes")) is int and 0 < c["minutes"] <= 240:
+        with open(f"{RUN}/lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX); state = load(STATE); used = state.setdefault(name, {})
+            used["until"] = max(time.time(), used.get("until", 0)) + c["minutes"] * 60
+            used["left"] = seconds_left(family[name], used, datetime.datetime.now()); write(STATE, json.dumps(state))
+            write(BLOCKED, "".join(line for line in open(BLOCKED) if line.strip() != name) if os.path.exists(BLOCKED) else "")
+        return
+    else: raise Mistake("Unknown change.")
+    if family: write(SETTINGS, json.dumps(family, indent=1)); run("systemctl", "enable", SERVICE); run("systemctl", "restart", SERVICE)
+    else:
+        if os.path.exists(SETTINGS): os.unlink(SETTINGS)
+        run("systemctl", "disable", "--now", SERVICE); apply(); write(BLOCKED, "")
+
+
+if __name__ == "__main__":
+    os.umask(0o022)
+    if os.getuid() != 0 or sys.argv[1:] not in ([], ["--change"]): sys.exit(__doc__)
+    if not sys.argv[1:]: watch()
+    else:
+        try: change(json.loads(sys.stdin.read(200_000)))
+        except Mistake as e: sys.exit(str(e))
+        except (ValueError, KeyError, TypeError, AttributeError): sys.exit("The change could not be read.")

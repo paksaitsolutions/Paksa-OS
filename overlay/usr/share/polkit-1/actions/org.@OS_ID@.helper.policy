@@ -7,4 +7,16 @@
     <defaults><allow_any>no</allow_any><allow_inactive>no</allow_inactive><allow_active>auth_admin_keep</allow_active></defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/@OS_ID@-helper</annotate>
   </action>
+  <action id="org.@OS_ID@.family">
+    <description>Change the family settings</description>
+    <message>Enter a parent’s password to change the family settings</message>
+    <defaults><allow_any>no</allow_any><allow_inactive>no</allow_inactive><allow_active>auth_admin</allow_active></defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/@OS_ID@-family</annotate>
+  </action>
+  <action id="org.@OS_ID@.company-login">
+    <description>Join this computer to a company, or leave it</description>
+    <message>Enter an administrator’s password of this computer</message>
+    <defaults><allow_any>no</allow_any><allow_inactive>no</allow_inactive><allow_active>auth_admin</allow_active></defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/@OS_ID@-company-login</annotate>
+  </action>
 </policyconfig>

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Family
+Comment=Screen time, web filter and app approval for children
+Exec=@OS_ID@-family
+Icon=system-users
+Categories=Settings;System;
+Keywords=children;child;kids;parents;parental;control;screen;time;filter;limit;

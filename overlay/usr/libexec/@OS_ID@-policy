@@ -6,7 +6,7 @@
   --blocked PATH  used by udev: tell the user that this device was blocked
   --sd PATH       used by udev: disconnect a memory card
 If the file has a mistake, nothing changes and the settings applied before stay."""
-import configparser, json, os, re, stat, subprocess, sys
+import configparser, fcntl, json, os, re, stat, subprocess, sys
 
 FILE = "/etc/@OS_ID@/policy.conf"
 STATE = "/var/lib/@OS_ID@/policy"      # flag files that udev and the desktop read
@@ -26,6 +26,9 @@ RULES = {  # name: (allowed values, usual value)
     "CloudAI": (r"allow|block", "allow"),
     "BlockedSites": (r"[a-z0-9., -]+", ""),
     "ScreenLockMinutes": (r"[1-9]|[1-5][0-9]|60", ""),
+    "LoginGroups": (r"[^\x00-\x1f\"/\\\[\]:;|=+*?<>@%]{1,500}", ""),
+    "AdminGroup": (r"[^\x00-\x1f\"/\\\[\]:;|=+*?<>@%,]{1,100}", ""),
+    "OfflineLoginDays": (r"[0-9]|[1-8][0-9]|90", "14"),
     "SendLogsTo": (rf"{HOST}(:[0-9]{{1,5}})?", ""),
     "SendLogs": (r"security|all", "security"),
     "LogServerCA": (r"/[^\x00-\x1f]+", ""),
@@ -130,11 +133,19 @@ def words(p):
     if p["CloudAI"] == "block": out.append("online AI services are blocked")
     if p["BlockedSites"]: out.append("some sites are blocked")
     if p["ScreenLockMinutes"]: out.append(f"the screen locks after {p['ScreenLockMinutes']} minute" + ("" if p["ScreenLockMinutes"] == "1" else "s"))
+    if p["LoginGroups"]: out.append("only some company accounts can log in")
+    if p["AdminGroup"]: out.append(f"“{p['AdminGroup']}” of your company can administer this computer")
     if p["SendLogsTo"]: out.append(("security events" if p["SendLogs"] == "security" else "all system events") + " are sent to your company")
     return out
 
 
+def logins():
+    """Rules for company logins. It changes nothing when they are the same, and does nothing on computers without company logins."""
+    if os.path.exists("/var/lib/@OS_ID@/company-login.json"): run("/usr/libexec/@OS_ID@-company-login", "--apply")
+
+
 def main():
+    lock = open("/run/@OS_ID@-policy.lock", "w"); fcntl.flock(lock, fcntl.LOCK_EX)  # saving the file starts this too
     try: before = json.loads(read(STATUS))
     except ValueError: before = {}
     try: p = load(FILE)
@@ -143,10 +154,10 @@ def main():
         write(STATUS, json.dumps({**before, "mistake": str(e)})); return 1
     if p is None:
         if not before: return 0
-        apply({k: usual for k, (_, usual) in RULES.items()}, before)
-        os.unlink(STATUS); print("<5>Company settings were removed.", flush=True); return 0
+        usual = {k: usual for k, (_, usual) in RULES.items()}; apply(usual, before)
+        os.unlink(STATUS); logins(); print("<5>Company settings were removed.", flush=True); return 0
     apply(p, before)
-    write(STATUS, json.dumps({"company": p["Company"], "words": words(p), "settings": p}))
+    write(STATUS, json.dumps({"company": p["Company"], "words": words(p), "settings": p})); logins()
     print("<5>Company settings applied: " + ("; ".join(words(p)) or "nothing to change"), flush=True)
     return 0
 

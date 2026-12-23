@@ -64,6 +64,16 @@ Only the content is encrypted. The subject, sender and receiver stay readable.
 
 **HomeBank** keeps track of your income, spending and budget. The data stays on your computer.
 
+## Family
+
+Open **Family**, choose **Add a child** and set the rules. Each change needs a parent's password. The child's account must be of the type "Standard".
+
+- **Screen time:** hours a day, other hours on weekends, and a bedtime. Only time with the screen unlocked counts. The child is warned at 10 and 2 minutes, then the screen locks. **More time** adds 15, 30 or 60 minutes, also after bedtime.
+- **Web:** blocks adult and harmful sites and turns on the safe mode of Google, Bing and YouTube; or allows only the sites you choose. Other search engines are blocked, because they have no safe mode that can be enforced this way.
+- **Apps:** new apps need a parent's password. Programs that a child downloads or copies don't start. While a child has this rule, programs can't be started from shared temporary folders by anyone on the computer.
+
+The rules hold for every browser, and using another name server does not get around them. A VPN inside a browser add-on, or another device, can. Visited sites are not recorded.
+
 ## Application delivery strategy
 
 Paksa OS follows a balanced model for home users, students, professionals, businesses, developers and IT administrators. Everyday applications are included in the default image; specialist tools remain optional. The goal is a consistent OS, not separate editions for each audience.

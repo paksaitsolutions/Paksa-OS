@@ -1,0 +1,170 @@
+#!/usr/bin/python3 -I
+"""Family settings of @OS_NAME@. Parents change them with an administrator's password; children see their own rules."""
+import json, os, pwd, re, subprocess, sys, time
+from PyQt6.QtCore import Qt, QProcess, QTime, QTimer
+from PyQt6.QtGui import QIcon
+from PyQt6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QFrame, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QMenu,
+    QMessageBox, QPlainTextEdit, QPushButton, QRadioButton, QScrollArea, QTimeEdit, QVBoxLayout, QWidget)
+
+OS_NAME, OS_ID = "@OS_NAME@", "@OS_ID@"
+SETTINGS, STATE = f"/etc/{OS_ID}/family.json", f"/var/lib/{OS_ID}/family.json"
+USUAL = {"web": "filter", "allowed": [], "blocked": [], "limit": False, "minutes": 120, "weekend_minutes": 180, "weekend": [5, 6], "start": "07:00", "end": "20:30", "ask_apps": True}
+WEEKENDS = [("Saturday and Sunday", [5, 6]), ("Friday and Saturday", [4, 5]), ("Sunday", [6]), ("Friday", [4])]
+
+
+def load(path):
+    try:
+        with open(path) as f: return json.load(f)
+    except (OSError, ValueError): return {}
+
+
+def people(): return {p.pw_name: p.pw_gecos.split(",")[0] or p.pw_name for p in pwd.getpwall() if 1000 <= p.pw_uid < 60000}
+
+
+def amount(minutes):
+    h, m = divmod(max(0, int(minutes)), 60)
+    return " ".join(x for x in (f"{h} hour" + ("s" if h > 1 else "") if h else "", f"{m} minute" + ("" if m == 1 else "s") if m or not h else "") if x)
+
+
+def rules_in_words(r):
+    web = {"filter": "adult and harmful sites are blocked", "only": f"only {len(r['allowed'])} chosen sites", "open": "all sites"}[r["web"]]
+    if r["web"] != "only" and r["blocked"]: web += f", and {len(r['blocked'])} more blocked"
+    lines = [f"Web: {web}"]
+    lines.append(f"Screen time: {amount(r['minutes'])} a day, {amount(r['weekend_minutes'])} on weekends, from {r['start']} to {r['end']}" if r["limit"] else "Screen time: no limit")
+    lines.append("New apps: a parent approves them" if r["ask_apps"] else "New apps: downloaded programs can start")
+    return "\n".join(lines)
+
+
+def site_list(text):
+    """Site names out of what people paste, such as https://www.example.com/page."""
+    found = [re.sub(r"^(https?://)?(www\.)?", "", w.strip().lower()).split("/")[0].split(":")[0] for w in re.split(r"[\s,;]+", text) if w.strip()]
+    return list(dict.fromkeys(f for f in found if f))
+
+
+class Form(QDialog):
+    """The rules for one child. With new=True it also asks for the account."""
+    def __init__(self, parent, name, full, rules, new=False):
+        super().__init__(parent); self.new, self.name = new, name; self.setWindowTitle("Add a child" if new else full); self.resize(560, 640)
+        outer = QVBoxLayout(self); area = QScrollArea(); area.setWidgetResizable(True); area.setFrameShape(QFrame.Shape.NoFrame); inner = QWidget(); box = QVBoxLayout(inner); area.setWidget(inner); outer.addWidget(area, 1)
+        if new:
+            group = QGroupBox("Account"); form = QFormLayout(group); self.full, self.user, self.word, self.again = QLineEdit(), QLineEdit(), QLineEdit(), QLineEdit()
+            for w in (self.word, self.again): w.setEchoMode(QLineEdit.EchoMode.Password)
+            self.full.textChanged.connect(lambda t: self.user.setText(re.sub(r"^[^a-z]+|[^a-z0-9]", "", t.lower().split(" ")[0] if t else "")))
+            for label, w in (("Name", self.full), ("User name", self.user), ("Password", self.word), ("Password again", self.again)): form.addRow(label, w)
+            box.addWidget(group)
+        group = QGroupBox("Web"); v = QVBoxLayout(group); self.web = QButtonGroup(self); self.choices = {}
+        for key, text, note in (("filter", "Block adult and harmful sites", "Google, Bing and YouTube also use their safe mode."), ("only", "Only the sites I choose", "Best for small children. Many sites need several names to work, for example for their pictures."), ("open", "All sites", "")):
+            b = QRadioButton(text); b.setChecked(rules["web"] == key); self.web.addButton(b); self.choices[key] = b; v.addWidget(b)
+            if note: hint = QLabel(note); hint.setWordWrap(True); hint.setIndent(24); hint.setEnabled(False); v.addWidget(hint)
+        self.allowed, self.blocked = QPlainTextEdit("\n".join(rules["allowed"])), QPlainTextEdit("\n".join(rules["blocked"])); self.labels = []
+        for text, w in (("Sites I choose, one on each line", self.allowed), ("Also block these sites, one on each line", self.blocked)):
+            label = QLabel(text); label.setBuddy(w); w.setMaximumHeight(80); w.setPlaceholderText("example.com"); v.addWidget(label); v.addWidget(w); self.labels.append(label)
+        box.addWidget(group)
+        group = QGroupBox("Limit screen time"); group.setCheckable(True); group.setChecked(rules["limit"]); form = QFormLayout(group); self.limit = group
+        self.minutes, self.weekend_minutes = self.duration(rules["minutes"]), self.duration(rules["weekend_minutes"]); self.weekend = QComboBox(); [self.weekend.addItem(t, d) for t, d in WEEKENDS]
+        self.weekend.setCurrentIndex(max(0, [d for _, d in WEEKENDS].index(rules["weekend"]) if rules["weekend"] in [d for _, d in WEEKENDS] else 0))
+        self.start, self.end = (QTimeEdit(QTime.fromString(rules[k], "HH:mm")) for k in ("start", "end")); between = QHBoxLayout(); between.addWidget(self.start); between.addWidget(QLabel("and")); between.addWidget(self.end); between.addStretch(1)
+        for label, w in (("Each day", self.minutes), ("On weekends", self.weekend_minutes), ("Weekend is", self.weekend), ("Only between", between)): form.addRow(label, w)
+        box.addWidget(group); group = QGroupBox("Apps"); v = QVBoxLayout(group); self.apps = QCheckBox("A parent approves new apps"); self.apps.setChecked(rules["ask_apps"]); v.addWidget(self.apps)
+        hint = QLabel("New apps need a parent’s password. Programs that were downloaded from the web don’t start."); hint.setWordWrap(True); hint.setIndent(24); hint.setEnabled(False); v.addWidget(hint); box.addWidget(group); box.addStretch(1)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel); buttons.accepted.connect(self.check); buttons.rejected.connect(self.reject); outer.addWidget(buttons)
+        self.web.buttonToggled.connect(lambda *_: self.fit()); self.fit()
+
+    def duration(self, minutes):
+        w = QComboBox(); values = sorted({15, 30, 45, 60, 90, 120, 150, 180, 240, 300, 360, 480, 1440, minutes})
+        for m in values: w.addItem("The whole time below" if m == 1440 else amount(m), m)
+        w.setCurrentIndex(values.index(minutes)); return w
+
+    def fit(self):
+        only = self.choices["only"].isChecked()
+        for w in (self.allowed, self.labels[0]): w.setVisible(only)
+        for w in (self.blocked, self.labels[1]): w.setVisible(not only)
+
+    def rules(self):
+        return {"web": next(k for k, b in self.choices.items() if b.isChecked()), "allowed": site_list(self.allowed.toPlainText()), "blocked": site_list(self.blocked.toPlainText()), "limit": self.limit.isChecked(),
+                "minutes": self.minutes.currentData(), "weekend_minutes": self.weekend_minutes.currentData(), "weekend": self.weekend.currentData(), "start": self.start.time().toString("HH:mm"), "end": self.end.time().toString("HH:mm"), "ask_apps": self.apps.isChecked()}
+
+    def check(self):
+        wrong = ""; r = self.rules()
+        if self.new:
+            if not self.full.text().strip() or not self.user.text().strip(): wrong = "Enter a name and a user name."
+            elif self.user.text() in people(): wrong = f"There already is an account “{self.user.text()}”."
+            elif len(self.word.text()) < 6: wrong = "Choose a password of at least 6 characters."
+            elif self.word.text() != self.again.text(): wrong = "The two passwords are not the same."
+        if not wrong and r["limit"] and r["start"] >= r["end"]: wrong = "The end must be later than the start."
+        if not wrong and r["web"] == "only" and not r["allowed"]: wrong = "Enter at least one site, or choose another kind of filter."
+        if wrong: QMessageBox.information(self, "Family", wrong)
+        else: self.accept()
+
+
+class Window(QWidget):
+    def __init__(self):
+        super().__init__(); self.setWindowTitle("Family"); self.resize(720, 520); self.busy = None; self.shown = None
+        box = QVBoxLayout(self); box.setContentsMargins(24, 20, 24, 16); box.setSpacing(12); head = QHBoxLayout()
+        self.title = QLabel(); font = self.title.font(); font.setPointSize(16); font.setBold(True); self.title.setFont(font); head.addWidget(self.title, 1)
+        self.add = QPushButton(QIcon.fromTheme("list-add-user"), "Add a child"); menu = QMenu(self.add); self.add.setMenu(menu); menu.aboutToShow.connect(self.fill_menu); menu.addAction("…"); head.addWidget(self.add); box.addLayout(head)
+        self.note = QLabel(); self.note.setWordWrap(True); box.addWidget(self.note)
+        self.area = QScrollArea(); self.area.setWidgetResizable(True); self.area.setFrameShape(QFrame.Shape.NoFrame); box.addWidget(self.area, 1)
+        limits = QLabel("The filter blocks most unsuitable sites, not all. It works on this computer only, not on phones or other devices. The best protection is to talk about what they see."); limits.setWordWrap(True); limits.setEnabled(False); box.addWidget(limits)
+        self.show_all(); timer = QTimer(self); timer.timeout.connect(self.show_all); timer.start(5000)
+
+    def fill_menu(self):
+        menu = self.add.menu(); menu.clear(); menu.addAction("New account for a child…", lambda: self.edit("", "", USUAL, True)); children = load(SETTINGS); admins = self.admins()
+        others = {n: f for n, f in people().items() if n not in children and n not in admins}
+        if others: menu.addSeparator()
+        for name, full in others.items(): menu.addAction(f"Use the account of {full}…", lambda n=name, f=full: self.edit(n, f, USUAL))
+
+    def admins(self):
+        import grp
+        return {m for g in grp.getgrall() if g.gr_name in ("sudo", "admin", "wheel") for m in g.gr_mem}
+
+    def show_all(self):
+        family, state, names = load(SETTINGS), load(STATE), people(); me = pwd.getpwuid(os.getuid()).pw_name
+        if me in family: family = {me: family[me]}; self.add.hide()  # children see only their own rules
+        if (family, state, names) == self.shown: return
+        self.shown = (family, state, names); self.title.setText("My rules" if me in family else "Family"); inner = QWidget(); cards = QVBoxLayout(inner); cards.setContentsMargins(0, 0, 0, 0)
+        self.note.setText("" if family else "Give each child an account of their own. You choose which sites they can open, how long they can use the computer, and which apps they get.\n\nEverything is decided on this computer. What your child does is not recorded, only the minutes of today.")
+        self.note.setVisible(not family)
+        for name, rules in family.items():
+            if name in names: cards.addWidget(self.card(name, names[name], {**USUAL, **rules}, state.get(name, {}), me == name))
+        cards.addStretch(1); self.area.setWidget(inner)
+
+    def card(self, name, full, rules, used, mine):
+        frame = QFrame(); frame.setFrameShape(QFrame.Shape.StyledPanel); row = QHBoxLayout(frame); row.setContentsMargins(16, 12, 16, 12); text = QVBoxLayout(); title = QLabel(full); font = title.font(); font.setBold(True); title.setFont(font); text.addWidget(title)
+        title.setTextFormat(Qt.TextFormat.PlainText); today = used.get("seconds", 0) // 60 if used.get("day") == time.strftime("%Y-%m-%d") else 0; status = f"Used today: {amount(today)}"
+        if rules["limit"]: left = used.get("left"); status += "" if left is None else f". Left now: {amount(round(left / 60))}" if left > 0 else ". Screen time is over for now"
+        for line in (status, rules_in_words(rules)): label = QLabel(line); label.setWordWrap(True); label.setTextFormat(Qt.TextFormat.PlainText); text.addWidget(label)
+        row.addLayout(text, 1)
+        if mine: return frame
+        side = QVBoxLayout(); change = QPushButton("Change…"); change.clicked.connect(lambda: self.edit(name, full, rules)); side.addWidget(change)
+        if rules["limit"]:
+            more = QPushButton("More time"); menu = QMenu(more); more.setMenu(menu)
+            for m in (15, 30, 60): menu.addAction(f"{amount(m)} more", lambda m=m: self.send({"do": "more", "name": name, "minutes": m}))
+            side.addWidget(more)
+        stop = QPushButton("Remove rules"); stop.clicked.connect(lambda: self.remove(name, full)); side.addWidget(stop); side.addStretch(1); row.addLayout(side); return frame
+
+    def edit(self, name, full, rules, new=False):
+        form = Form(self, name, full, {**USUAL, **rules}, new); self.form = form
+        if form.exec() != QDialog.DialogCode.Accepted: return
+        if new: self.send({"do": "create", "name": form.user.text().strip(), "full": form.full.text().strip(), "password": form.word.text(), "rules": form.rules()}, lambda: QMessageBox.information(self, "Family", f"The account for {form.full.text().strip()} is ready. Your child can choose it on the login screen."))
+        else: self.send({"do": "set", "name": name, "rules": form.rules()})
+
+    def remove(self, name, full):
+        if QMessageBox.question(self, "Family", f"Remove all rules for {full}? The account and its files stay.") == QMessageBox.StandardButton.Yes: self.send({"do": "remove", "name": name})
+
+    def send(self, change, then=lambda: None):
+        """The change goes through a pipe, so a password does not show in the list of running programs."""
+        if self.busy: return
+        p = self.busy = QProcess(self)
+
+        def done(code, _status):
+            self.busy = None; wrong = bytes(p.readAllStandardError()).decode(errors="replace").strip(); self.show_all()
+            if code == 0: then()
+            elif code not in (126, 127): QMessageBox.warning(self, "Family", wrong.split("\n")[-1] or "This did not work.")  # 126, 127: no password given
+        p.finished.connect(done); p.start("pkexec", [f"/usr/libexec/{OS_ID}-family", "--change"]); p.write(json.dumps(change).encode()); p.closeWriteChannel()
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1: sys.exit(__doc__)
+    app = QApplication(sys.argv[:1]); app.setApplicationName(f"{OS_ID}-family"); app.setDesktopFileName(f"{OS_ID}-family"); app.setWindowIcon(QIcon(f"/usr/share/{OS_ID}/logo.svg"))
+    window = Window(); window.show(); sys.exit(app.exec())

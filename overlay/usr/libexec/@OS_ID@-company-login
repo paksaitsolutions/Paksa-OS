@@ -1,0 +1,194 @@
+#!/usr/bin/python3 -I
+"""Lets people log in to @OS_NAME@ with their company account (Active Directory).
+
+  --join   reads {"domain", "user", "password", "computer", "replace"} as JSON. The password is only used to join.
+  --leave  company accounts can't log in any more. Local accounts and all files stay.
+  --apply  used after a change of the company settings (LoginGroups, AdminGroup, OfflineLoginDays)
+The programs for this are installed when a computer joins, so other computers don't carry them."""
+import json, os, re, shutil, socket, subprocess, sys
+
+STATUS, POLICY = "/var/lib/@OS_ID@/company-login.json", "/var/lib/@OS_ID@/policy/status.json"
+SSSD, SUDO, POLKIT, KEYTAB = "/etc/sssd/sssd.conf", "/etc/sudoers.d/@OS_ID@-company", "/etc/polkit-1/rules.d/48-@OS_ID@-company.rules", "/etc/krb5.keytab"
+PACKAGES = ["adcli", "sssd-ad", "sssd-tools", "libnss-sss", "libpam-sss"]
+KRB5, ROUTE = "/etc/krb5.conf", "/etc/NetworkManager/dispatcher.d/50-@OS_ID@-company"
+MADE = "# Made by @OS_NAME@ Company login"
+ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C", "DEBIAN_FRONTEND": "noninteractive"}
+DOMAIN = r"(?=.{3,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}"
+
+
+class Mistake(Exception): pass
+
+
+def run(*cmd, text=None):
+    r = subprocess.run(cmd, capture_output=True, text=True, input=text, env=ENV, errors="replace"); return r.returncode, r.stdout, r.stderr
+
+
+def must(*cmd, text=None, say=None):
+    code, out, err = run(*cmd, text=text)
+    if code: print(err or out, file=sys.stderr); raise Mistake(say or (err or out).strip().split("\n")[-1][:200])
+    return out
+
+
+def load(path):
+    try:
+        with open(path) as f: return json.load(f)
+    except (OSError, ValueError): return {}
+
+
+def write(path, text, mode):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".new", "w", opener=lambda p, f: os.open(p, f, 0o600)) as f: f.write(text); f.flush(); os.fsync(f.fileno())
+    if path == SSSD:
+        try: shutil.chown(path + ".new", "root", "sssd"); mode = 0o640  # sssd runs as its own user
+        except LookupError: pass
+    os.chmod(path + ".new", mode); os.rename(path + ".new", path)
+
+
+def config(domain, rules):
+    groups = [g.strip() for g in rules.get("LoginGroups", "").split(",") if g.strip()]; admins = rules.get("AdminGroup", "").strip(); days = int(rules.get("OfflineLoginDays") or 14)
+    if groups: access = "access_provider = simple\nsimple_allow_groups = " + ", ".join(f"{g}@{domain}" for g in dict.fromkeys([*groups, *([admins] if admins else [])]))
+    else: access = "access_provider = ad\n# The lock screen counts as logging in at the computer\nad_gpo_map_interactive = +kde, +kde-fingerprint"
+    return f"""# Written by @OS_NAME@. Changes are lost: use /etc/@OS_ID@/policy.conf
+[sssd]
+services = nss, pam
+domains = {domain}
+
+[pam]
+offline_credentials_expiration = {days}
+offline_failed_login_attempts = 5
+offline_failed_login_delay = 5
+
+[domain/{domain}]
+id_provider = ad
+ad_domain = {domain}
+krb5_realm = {domain.upper()}
+{access}
+cache_credentials = {'true' if days else 'false'}
+krb5_store_password_if_offline = {'true' if days else 'false'}
+# People log in as name@{domain}. A short name could be mistaken for a local account.
+use_fully_qualified_names = true
+fallback_homedir = /home/%u@%d
+default_shell = /bin/bash
+"""
+
+
+def administrators(domain, group):
+    """People in this company group may administer the computer, with their own password."""
+    for path in (SUDO, POLKIT):
+        if not group and os.path.exists(path): os.unlink(path)
+    if not group: return
+    who = f"{group}@{domain}"; line = f'"%{who}" ALL=(ALL:ALL) ALL\n'
+    must("visudo", "-cf", "-", text=line, say="AdminGroup has a name that can’t be used.")
+    write(SUDO, line, 0o440)
+    write(POLKIT, "polkit.addAdminRule(function(action, subject) {\n    return " + json.dumps(["unix-group:sudo", "unix-group:admin", f"unix-group:{who}"]) + ";\n});\n", 0o644)
+
+
+def apply(domain):
+    rules = load(POLICY).get("settings", {})
+    administrators(domain, rules.get("AdminGroup", "").strip()); new = config(domain, rules)
+    try:
+        with open(SSSD) as f: same = f.read() == new
+    except OSError: same = False
+    if same: return
+    write(SSSD, new, 0o600)
+    if run("systemctl", "restart", "sssd.service")[0]: raise Mistake("The login service did not start. See: journalctl -u sssd")
+
+
+def network(domain):
+    """What the domain needs to be found. Taken back by forget_network() when joining fails, and on leaving."""
+    if not os.path.exists(KRB5):  # rdns: works without reverse names, and does not trust them
+        write(KRB5, f"{MADE}\n[libdefaults]\n\tdefault_realm = {domain.upper()}\n\trdns = false\n\tdns_lookup_kdc = true\nincludedir /etc/krb5.conf.d/\nincludedir /var/lib/sss/pubconf/krb5.include.d/\n", 0o644)
+        for d in ("/etc/krb5.conf.d", "/var/lib/sss/pubconf/krb5.include.d"): os.makedirs(d, exist_ok=True)
+    if domain.endswith(".local"):  # such names are not looked up on name servers unless a network says so
+        write(ROUTE, f"""#!/bin/sh
+{MADE}
+# Looks up names in {domain} on the name servers of each network.
+case "$2" in up|vpn-up|dhcp4-change|dhcp6-change|reapply|dns-change) ;; *) exit 0 ;; esac
+[ -n "$1" ] && [ "$1" != lo ] || exit 0
+now=$(resolvectl domain "$1" | sed 's/^[^:]*://')
+case " $now " in *" ~{domain} "*) ;; *) resolvectl domain "$1" $now "~{domain}" ;; esac
+""", 0o755)
+        for card in os.listdir("/sys/class/net"): run(ROUTE, card, "up")
+
+
+def forget_network():
+    for path in (KRB5, ROUTE):
+        try:
+            with open(path) as f: mine = MADE in f.read(200)
+        except OSError: continue
+        if mine: os.unlink(path)
+
+
+def not_found(domain):
+    raise Mistake(f"No domain controller was found for {domain}. Check the name, and that this computer uses the company’s network and name server. If “Safe DNS” is on in @OS_NAME@ Center, turn it off.")
+
+
+def join(j):
+    domain, user, word, computer = (str(j.get(k, "")).strip() if k != "password" else str(j.get(k, "")) for k in ("domain", "user", "password", "computer")); domain, computer = domain.lower(), computer.lower()
+    if load(STATUS): raise Mistake("This computer already belongs to a company. Leave it first.")
+    if not re.fullmatch(DOMAIN, domain): raise Mistake("Enter the full name of the domain, such as corp.example.com.")
+    if not re.fullmatch(r"[^\x00-\x1f\"/\\\[\]:;|=,+*?<>@ -][^\x00-\x1f\"/\\\[\]:;|=,+*?<>@]{0,63}", user): raise Mistake("Enter the user name without the domain.")
+    if not word or re.search(r"[\x00\n]", word): raise Mistake("Enter the password.")
+    if not re.fullmatch(r"(?!\d+$)[a-z0-9]([a-z0-9-]{0,13}[a-z0-9])?", computer): raise Mistake("The computer name can have up to 15 letters, digits and hyphens.")
+    network(domain)
+    try: enter(domain, user, word, computer, bool(j.get("replace")))
+    except BaseException:
+        if not load(STATUS): forget_network()
+        raise
+
+
+def enter(domain, user, word, computer, replace):
+    if run("resolvectl", "query", "--legend=no", "--type=SRV", f"_ldap._tcp.{domain}")[0]: not_found(domain)
+    missing = [p for p in PACKAGES if "installed" not in run("dpkg-query", "-W", "-f=${db:Status-Status}", p)[1].split("\n")]
+    if missing:
+        print("Installing…", flush=True); run("dpkg", "--configure", "-a"); run("apt-get", "update", "-q")
+        must("apt-get", "install", "-y", "-q", "--no-install-recommends", "-o", "DPkg::Lock::Timeout=300", *missing, say="The programs for company logins could not be installed. Check the internet connection.")
+    print("Joining…", flush=True)
+    code, out, err = run("adcli", "info", domain)
+    if code: not_found(domain)
+    login = ("--domain", domain, "--login-user", user, "--stdin-password")
+    code, out, err = run("adcli", "show-computer", *login, computer, text=word)
+    if code and re.search(r"[Pp]reauthentication failed|[Pp]assword incorrect|[Cc]lient.*(revoked|not found)", err):
+        raise Mistake("The user name or password is wrong, or the account is locked.")
+    if "Clock skew" in err: raise Mistake("The clock of this computer is wrong. Set the time first.")
+    if code and re.search(r"[Cc]ouldn't (authenticate|connect)|[Cc]an't contact", err): raise Mistake("The domain controller refused the connection: " + err.strip().split("\n")[-1].split(": ", 1)[-1][:300])
+    if not code and out.strip() and not replace: raise Mistake(f"EXISTS There already is a computer “{computer}” in {domain}.")
+    old = f"{KEYTAB}.before"
+    if os.path.exists(KEYTAB): os.replace(KEYTAB, old)
+    must("adcli", "join", *login, "--computer-name", computer.upper(), "--host-fqdn", f"{computer}.{domain}", "--os-name", "@OS_NAME@", "--os-version", "@OS_VERSION@", text=word,
+         say="The domain refused this computer. The account may not be allowed to add computers.")
+    if computer != socket.gethostname():
+        before = socket.gethostname(); must("hostnamectl", "set-hostname", computer)
+        with open("/etc/hosts") as f: hosts = f.read()
+        fixed = re.sub(rf"(?m)^(127\.0\.1\.1[ \t]+).*\b{re.escape(before)}\b.*$", rf"\g<1>{computer}.{domain} {computer}", hosts)
+        if fixed != hosts: write("/etc/hosts", fixed, 0o644)
+    for f in os.listdir("/usr/lib/systemd/system"):  # sssd.service starts these parts itself
+        if re.fullmatch(r"sssd-[a-z-]+\.socket", f): run("systemctl", "disable", "--now", f); run("systemctl", "reset-failed", f)
+    run("systemctl", "enable", "sssd.service"); must("pam-auth-update", "--package", "--enable", "@OS_ID@-company-home"); apply(domain)
+    write(STATUS, json.dumps({"domain": domain, "computer": computer}), 0o644)
+
+
+def leave():
+    domain = load(STATUS).get("domain")
+    if not domain: raise Mistake("This computer does not belong to a company.")
+    run("systemctl", "disable", "--now", "sssd.service"); administrators(domain, ""); run("pam-auth-update", "--package", "--disable", "@OS_ID@-company-home")
+    run("sssctl", "cache-remove", "--override", "--stop", "--start=false")
+    forget_network()
+    for path in (SSSD, KEYTAB, STATUS):
+        if os.path.exists(path): os.unlink(path)
+    if os.path.isdir("/var/lib/sss/db"):  # saved passwords of company accounts
+        for f in os.listdir("/var/lib/sss/db"):
+            if f.endswith(".ldb") or f.startswith("ccache_"): os.unlink(f"/var/lib/sss/db/{f}")
+
+
+if __name__ == "__main__":
+    if os.getuid() != 0: sys.exit(__doc__)
+    try:
+        match sys.argv[1:]:
+            case ["--join"]: join(json.loads(sys.stdin.read(10_000)))
+            case ["--leave"]: leave()
+            case ["--apply"]:
+                if load(STATUS): apply(load(STATUS)["domain"])
+            case _: sys.exit(__doc__)
+    except Mistake as e: sys.exit(str(e))
+    except (ValueError, AttributeError): sys.exit("The request could not be read.")

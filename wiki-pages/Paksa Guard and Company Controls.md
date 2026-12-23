@@ -76,6 +76,9 @@ Edit the `[Policy]` section. Supported settings include:
 | `CloudAI` | `allow` or `block` for listed online AI service domains |
 | `BlockedSites` | Comma-separated hostnames |
 | `ScreenLockMinutes` | Enforced lock timeout from 1 to 60 minutes |
+| `LoginGroups` | Company groups that can log in, separated by commas. People in `AdminGroup` can too. Leave out: the domain decides |
+| `AdminGroup` | Company group whose members administer the computer with their own password |
+| `OfflineLoginDays` | 0 to 90 days of logging in without the company network; usually 14, 0 is never |
 | `SendLogsTo` | Log collector hostname with optional port; default is 6514 |
 | `SendLogs` | `security` or `all` journal events |
 | `LogServerCA` | Optional CA certificate path |
@@ -89,6 +92,21 @@ sudo systemctl restart paksa-policy.service
 ```
 
 If the policy contains an error, it is rejected and the previously applied settings remain. The policy validator also refuses USB storage blocking if the OS is running from USB storage or a memory card.
+
+## Company logins (Active Directory)
+
+Open **Company login** on each computer, or run it from a deployment script:
+
+```bash
+sudo /usr/libexec/paksa-company-login --join <<< '{"domain": "corp.example.com", "user": "joiner", "password": "…", "computer": "branch-014"}'
+```
+
+- The computer must use the company's name server. Use an account that can only add computers, not a domain administrator.
+- People log in as `name@domain`, so a company account can't be mistaken for a local one. Home folders are private and are made at the first login.
+- Without `LoginGroups`, the login rights in the domain's group policies apply. If those can't be read, people are refused.
+- Keep one local administrator account, for when the domain can't be reached.
+- **Leave** removes the company's settings and saved passwords from the computer. Home folders stay. Delete the computer account in the domain yourself.
+- Tested with Samba Active Directory. Windows Server is not tested yet. Microsoft Entra ID without a domain is not supported.
 
 ## Log forwarding
 

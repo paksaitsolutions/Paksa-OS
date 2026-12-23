@@ -1,0 +1,61 @@
+#!/usr/bin/python3 -I
+"""Joins this computer to a company, so that people log in with their company account (Active Directory)."""
+import json, socket, sys
+from PyQt6.QtCore import QProcess
+from PyQt6.QtGui import QIcon
+from PyQt6.QtWidgets import QApplication, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QProgressBar, QPushButton, QVBoxLayout, QWidget
+
+OS_NAME, OS_ID = "@OS_NAME@", "@OS_ID@"
+STATUS = f"/var/lib/{OS_ID}/company-login.json"
+
+
+def status():
+    try:
+        with open(STATUS) as f: return json.load(f)
+    except (OSError, ValueError): return {}
+
+
+class Window(QWidget):
+    def __init__(self):
+        super().__init__(); self.setWindowTitle("Company login"); self.setMinimumWidth(560); self.process = None
+        box = QVBoxLayout(self); box.setContentsMargins(24, 20, 24, 16); box.setSpacing(12)
+        self.title = QLabel(); font = self.title.font(); font.setPointSize(16); font.setBold(True); self.title.setFont(font); box.addWidget(self.title)
+        self.text = QLabel(); self.text.setWordWrap(True); box.addWidget(self.text); self.fields = QWidget(); form = QFormLayout(self.fields); form.setContentsMargins(0, 0, 0, 0)
+        self.domain, self.user, self.word, self.computer = QLineEdit(), QLineEdit(), QLineEdit(), QLineEdit(socket.gethostname().split(".")[0][:15]); self.word.setEchoMode(QLineEdit.EchoMode.Password); self.domain.setPlaceholderText("corp.example.com")
+        for label, w in (("Domain", self.domain), ("Name of this computer", self.computer), ("Account that may add computers", self.user), ("Its password", self.word)): form.addRow(label, w)
+        box.addWidget(self.fields); self.bar = QProgressBar(); self.bar.setRange(0, 0); self.bar.hide(); box.addWidget(self.bar); box.addStretch(1)
+        row = QHBoxLayout(); row.addStretch(1); self.button = QPushButton(); self.button.clicked.connect(self.press); [w.returnPressed.connect(self.button.click) for w in (self.domain, self.user, self.word, self.computer)]; row.addWidget(self.button); box.addLayout(row); self.show_status()
+
+    def show_status(self):
+        s = self.joined = status(); self.fields.setVisible(not s); self.button.setText("Leave…" if s else "Join")
+        self.title.setText(f"This computer belongs to {s['domain']}" if s else "Log in with a company account")
+        self.text.setText(f"On the login screen, choose “Other” and enter name@{s['domain']} with the company password. Local accounts keep working." if s else
+            "For computers of a company that uses Active Directory. Ask your IT department for these details. For a computer at home you don’t need this.")
+
+    def press(self):
+        if self.joined:
+            if QMessageBox.question(self, "Company login", f"Leave {self.joined['domain']}? Company accounts can’t log in here any more. Make sure you know the password of a local administrator. Files stay on the computer.") == QMessageBox.StandardButton.Yes: self.start("--leave")
+        else: self.start("--join")
+
+    def start(self, what, replace=False):
+        self.button.setEnabled(False); self.fields.setEnabled(False); self.bar.show(); p = self.process = QProcess(self)
+
+        def told():
+            said = bytes(p.readAllStandardOutput()).decode(errors="replace")
+            for word, text in (("Installing", "Installing what is needed. This can take a few minutes."), ("Joining", "Joining the domain. This can take a minute.")):
+                if word in said: self.text.setText(text)
+
+        def done(code, _status):
+            self.button.setEnabled(True); self.fields.setEnabled(True); self.bar.hide(); wrong = bytes(p.readAllStandardError()).decode(errors="replace").strip().split("\n")[-1]; self.show_status()
+            if code == 0: self.word.clear()
+            elif wrong.startswith("EXISTS "):
+                if QMessageBox.question(self, "Company login", wrong[7:] + " Replace it only if it is this computer, for example after a new installation. Another computer with this name could no longer log in.\n\nReplace it?") == QMessageBox.StandardButton.Yes: self.start(what, True)
+            elif code not in (126, 127): QMessageBox.warning(self, "Company login", wrong or "This did not work.")
+        p.readyReadStandardOutput.connect(told); p.finished.connect(done); p.start("pkexec", [f"/usr/libexec/{OS_ID}-company-login", what])
+        p.write(json.dumps({"domain": self.domain.text(), "user": self.user.text(), "password": self.word.text(), "computer": self.computer.text(), "replace": replace}).encode() if what == "--join" else b""); p.closeWriteChannel()
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1: sys.exit(__doc__)
+    app = QApplication(sys.argv[:1]); app.setApplicationName(f"{OS_ID}-company-login"); app.setDesktopFileName(f"{OS_ID}-company-login"); app.setWindowIcon(QIcon(f"/usr/share/{OS_ID}/logo.svg"))
+    window = Window(); window.show(); sys.exit(app.exec())

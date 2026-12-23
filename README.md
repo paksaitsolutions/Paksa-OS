@@ -35,6 +35,8 @@ Most desktop distributions focus on the desktop environment, package selection a
 | **Paksa Guard visibility** | On explicit request, Paksa AI can display the current user's personal Guard alerts read-only. It cannot decide frozen-process actions or change Guard settings. |
 | **Explicit AI security analysis** | Cloud analysis of personal Guard alerts is sent only after the user explicitly requests it; without a cloud connection, no alert data is transmitted. Analysis cannot perform containment. |
 | **Cross-application help without surveillance** | Users can review copied text, attach supported documents, or explicitly select and approve a screenshot/window context. Paksa AI does not continuously watch or control other applications. |
+| **Family** | Parents can give a child an account with screen time, a filter for adult websites, and no new apps without a parent. |
+| **Company logins** | A computer can join Active Directory, so staff log in with their company account, also without a connection for a set number of days. |
 | **Company policy controls** | Administrators can configure supported device, camera, screen-lock, site and cloud-AI restrictions and forward selected journal events to a company log server over TLS. |
 | **A focused update trust boundary** | The optional signed update channel is scoped to the Paksa desktop package rather than acting as a general replacement source for Ubuntu or Mozilla packages. |
 | **Inspectable, reproducible source** | The distribution is assembled from readable configuration, scripts and overlays, with automated checks and GitHub build provenance for ISO artifacts. |
@@ -143,6 +145,22 @@ Paksa AI supports:
 - A read-only local security posture review.
 
 It does not continuously monitor the clipboard, enumerate windows, read open documents in the background, or automate clicks inside other applications. See [Paksa AI integration](docs/CHATGPT-INTEGRATION.md) and the [Paksa AI wiki](https://paksaitsolutions.github.io/Paksa-OS/Paksa-AI).
+
+### Family: a safe account for a child
+
+Open **Family** and choose **Add a child**. A parent's password is needed for every change.
+
+| Setting | What it does |
+|---|---|
+| Screen time | Hours a day, other hours on weekends, and a bedtime. The child is warned at 10 and 2 minutes, then the screen locks and programs stay open. A parent can give 15, 30 or 60 minutes more |
+| Web | Blocks adult and harmful sites, or allows only the sites you choose. Google, Bing and YouTube use their safe mode |
+| Apps | New apps need a parent's password, and downloaded programs don't start |
+
+The child can always see their own rules. Nothing is reported to anyone, and sites that were visited are not recorded. The filter blocks most unsuitable sites, not all, and works only on this computer. Site names are looked up at Cloudflare's family service. A child who starts the computer from a USB stick gets around everything, so set a firmware password and encrypt the disk.
+
+### Company logins (Active Directory)
+
+Open **Company login**, enter the domain and an account that may add computers. Staff then choose **Other…** on the login screen and log in as `name@domain`. `LoginGroups`, `AdminGroup` and `OfflineLoginDays` in the policy file set who can log in, who can administer the computer, and how long people can work without a connection. Without `LoginGroups`, the login rules in the domain's group policies apply. Tested with a Samba Active Directory server, not yet with Windows Server or Microsoft Entra ID.
 
 ### Company policy controls
 

@@ -81,6 +81,8 @@ libpam-fprintd
 ipp-usb
 system-config-printer
 ufw
+nftables
+dnsmasq-base
 plasma-firewall
 plasma-thunderbolt
 kde-config-flatpak
