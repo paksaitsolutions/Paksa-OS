@@ -30,10 +30,13 @@ Paksa OS is a complete Linux desktop with a familiar taskbar and start menu. Thi
 
 ## AI assistant
 
-Paksa OS includes **Paksa AI**, a native desktop assistant using the official OpenAI Responses API for chat and OpenAI Realtime for spoken output. Search for **Paksa AI** in the application launcher, add your own OpenAI API key in Settings, and start a conversation with live streaming responses. Attach images for vision analysis and selectable-text PDFs for document analysis. Use push-to-talk voice input to transcribe speech, then review the transcript before sending, or use **Voice conversation** to send a recorded 24 kHz voice turn to OpenAI Realtime and receive a spoken answer. Voice conversation now keeps one Realtime connection open across multiple push-to-talk turns, preserving session context. Live microphone streaming and full-duplex interruption remain on the roadmap. Select **Read aloud** to hear an AI-generated spoken version of the latest text answer. Export chats as JSON or Markdown when you choose; conversations are not saved automatically. The key is stored in your desktop keyring; API usage is billed separately from ChatGPT subscriptions.
+Paksa OS includes **Paksa AI Free**. Basic desktop help works locally without an API key or internet connection: open installed apps, check battery/memory/disk/Wi-Fi/audio status, adjust volume, toggle Wi-Fi or Bluetooth, and lock the screen. These are allowlisted actions; Paksa AI never executes arbitrary shell commands.
 
-Paksa AI is an independent Paksa IT Solutions integration, not an official OpenAI product or partnership. No shared API key is embedded in the OS image. See [ChatGPT integration and security](docs/CHATGPT-INTEGRATION.md).
+Choose **Continue with ChatGPT** to sign in securely through OpenAI. Eligible ChatGPT Plus and Pro users can authorize their ChatGPT plan for cloud AI requests in this open-source integration. A ChatGPT Free account can sign in, but Free-plan inference is not currently available through the plan-sharing flow; free local OS assistance remains available. Alternatively, add your own OpenAI API key in Settings; API usage is billed separately. No shared API key is embedded in Paksa OS.
 
+Paksa AI also supports image and selectable-text PDF analysis, live streaming text, voice input, live Realtime voice, and on-demand spoken answers when the required cloud connection is available. Chat exports are explicit; conversations are not saved automatically. See [ChatGPT integration, free access and security](docs/CHATGPT-INTEGRATION.md).
+
+Paksa AI is an independent Paksa IT Solutions integration, not an official OpenAI product or partnership.
 ## Features
 
 **Desktop**
