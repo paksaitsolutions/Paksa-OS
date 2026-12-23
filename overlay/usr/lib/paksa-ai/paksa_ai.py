@@ -185,8 +185,8 @@ class ResponseWorker(QThread):
         chunks = []
         completed = False
         try:
-            opener = OAUTH_OPENER if self.auth_type == 'chatgpt' else urllib.request
-            with opener.open(request, timeout=180) as response:
+            response_context = oauth_urlopen(request, 180) if self.auth_type == 'chatgpt' else urllib.request.urlopen(request, timeout=180)
+            with response_context as response:
                 for raw_line in response:
                     line = raw_line.decode('utf-8', errors='replace').strip()
                     if not line or line.startswith(':') or not line.startswith('data:'):
