@@ -2641,7 +2641,7 @@ class MainWindow(QMainWindow):
         self.window_capture_request_path = returned_path
 
     def _window_capture_call_error(self, error):
-        if not self.window_capture_request_path:
+        if not self.window_capture_token:
             return
         process = self.window_capture_call_process
         self.window_capture_call_process = None
