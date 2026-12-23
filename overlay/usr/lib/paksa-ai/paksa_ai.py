@@ -1293,7 +1293,7 @@ def handle_local_command(text):
                 return True, 'No package upgrades are currently listed. This is a read-only check; no updates were installed.'
             preview = '\n'.join('• ' + name for name in packages[:25])
             suffix = '\n…and ' + str(len(packages) - 25) + ' more.' if len(packages) > 25 else ''
-            return True, 'Available package updates: ' + str(len(packages)) + '\\n' + preview + suffix + '\nNo changes were made. Open Software Center to review and install updates.'
+            return True, 'Available package updates: ' + str(len(packages)) + '\n' + preview + suffix + '\nNo changes were made. Open Software Center to review and install updates.'
         except Exception as exc:
             return True, 'Could not check updates: ' + str(exc)
     elif command in ('open software center', 'open updates', 'manage updates'):
@@ -1319,7 +1319,7 @@ def handle_local_command(text):
             if not executable:
                 return True, 'Desktop notifications are unavailable because notify-send is not installed.'
             try:
-                subprocess.run([executable, 'Paksa AI', message], stdin=subprocess.DEVNULL,
+                subprocess.run([executable, '--', 'Paksa AI', message], stdin=subprocess.DEVNULL,
                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                                text=True, timeout=5, check=True)
                 return True, 'Desktop notification sent.'
