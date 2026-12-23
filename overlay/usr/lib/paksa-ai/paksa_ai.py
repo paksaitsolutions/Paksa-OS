@@ -28,7 +28,8 @@ from PyQt6.QtGui import QDesktopServices, QPixmap
 from PyQt6.QtWidgets import (
     QApplication, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout,
     QFileDialog, QLabel, QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit,
-    QPushButton, QVBoxLayout, QWidget, QComboBox, QInputDialog, QProgressDialog
+    QPushButton, QVBoxLayout, QWidget, QComboBox, QInputDialog, QProgressDialog,
+    QListWidget, QListWidgetItem
 )
 import websocket
 import jwt
@@ -751,6 +752,91 @@ class DesktopWorkflowDialog(QDialog):
         self.workflows.pop(name, None)
         self.save_workflows()
         self.refresh_summary()
+
+
+class TaskChecklistDialog(QDialog):
+    """User-authored, persistent task steps; checklist text is never executable."""
+    SETTINGS_KEY = 'task_checklist'
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle('Paksa AI — Task checklist')
+        self.setMinimumSize(560, 420)
+        self.settings = QSettings('PaksaIT', 'PaksaAI')
+        stored = self.settings.value(self.SETTINGS_KEY, [])
+        self.tasks = []
+        if isinstance(stored, list):
+            for item in stored[:50]:
+                if isinstance(item, dict):
+                    title = item.get('title')
+                    done = item.get('done', False)
+                    if isinstance(title, str) and title.strip() and len(title) <= 300:
+                        self.tasks.append({'title': title.strip(), 'done': bool(done)})
+        self.list = QListWidget()
+        self.progress = QLabel()
+        add_button = QPushButton('Add step')
+        remove_button = QPushButton('Remove selected')
+        save_button = QPushButton('Save checklist')
+        close_button = QPushButton('Close')
+        add_button.clicked.connect(self.add_step)
+        remove_button.clicked.connect(self.remove_step)
+        save_button.clicked.connect(self.save_tasks)
+        close_button.clicked.connect(self.accept)
+        layout = QVBoxLayout(self)
+        layout.addWidget(QLabel(
+            'Turn a plan into a reviewable checklist by adding steps yourself. '
+            'Checklist entries are notes only; they do not launch apps, run commands or change files.'
+        ))
+        layout.addWidget(self.progress)
+        layout.addWidget(self.list, 1)
+        controls = QHBoxLayout()
+        for button in (add_button, remove_button, save_button, close_button):
+            controls.addWidget(button)
+        layout.addLayout(controls)
+        self.refresh()
+
+    def refresh(self):
+        self.list.clear()
+        for task in self.tasks:
+            item = QListWidgetItem(task['title'])
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(Qt.CheckState.Checked if task['done'] else Qt.CheckState.Unchecked)
+            self.list.addItem(item)
+        completed = sum(1 for task in self.tasks if task['done'])
+        self.progress.setText(str(completed) + ' of ' + str(len(self.tasks)) + ' steps completed')
+
+    def add_step(self):
+        if len(self.tasks) >= 50:
+            QMessageBox.information(self, 'Checklist full', 'A checklist can contain up to 50 steps.')
+            return
+        title, accepted = QInputDialog.getText(self, 'Add task step', 'Step description:')
+        title = title.strip()
+        if not accepted:
+            return
+        if not title or len(title) > 300 or any(ord(char) < 32 for char in title):
+            QMessageBox.warning(self, 'Invalid step', 'Enter 1–300 printable characters.')
+            return
+        self.tasks.append({'title': title, 'done': False})
+        self.refresh()
+
+    def remove_step(self):
+        index = self.list.currentRow()
+        if index < 0:
+            QMessageBox.information(self, 'Select a step', 'Select a checklist step to remove.')
+            return
+        self.tasks.pop(index)
+        self.refresh()
+
+    def save_tasks(self):
+        self.tasks = [
+            {'title': self.list.item(index).text(),
+             'done': self.list.item(index).checkState() == Qt.CheckState.Checked}
+            for index in range(self.list.count())
+        ]
+        self.settings.setValue(self.SETTINGS_KEY, self.tasks)
+        self.settings.sync()
+        completed = sum(1 for task in self.tasks if task['done'])
+        self.progress.setText(str(completed) + ' of ' + str(len(self.tasks)) + ' steps completed — saved')
 
 
 class SettingsDialog(QDialog):
@@ -1889,6 +1975,9 @@ class MainWindow(QMainWindow):
         self.save_plan_button.setToolTip('Save the latest completed task plan as a Markdown file.')
         self.save_plan_button.setEnabled(False)
         self.save_plan_button.clicked.connect(self.save_plan)
+        self.checklist_button = QPushButton('Task checklist')
+        self.checklist_button.setToolTip('Create and track a user-authored checklist. Checklist steps do not execute actions.')
+        self.checklist_button.clicked.connect(self.open_task_checklist)
         self.last_plan_text = ''
         self.pending_plan_request = False
         self.file_tools_button = QPushButton('File tools')
@@ -1956,6 +2045,7 @@ class MainWindow(QMainWindow):
         bottom.addWidget(self.status, 1)
         bottom.addWidget(self.plan_button)
         bottom.addWidget(self.save_plan_button)
+        bottom.addWidget(self.checklist_button)
         bottom.addWidget(self.send_button)
         layout = QVBoxLayout()
         layout.addLayout(top)
@@ -2079,6 +2169,9 @@ class MainWindow(QMainWindow):
 
     def open_memory(self):
         AssistantMemoryDialog(self).exec()
+
+    def open_task_checklist(self):
+        TaskChecklistDialog(self).exec()
 
     def save_plan(self):
         if not self.last_plan_text:
