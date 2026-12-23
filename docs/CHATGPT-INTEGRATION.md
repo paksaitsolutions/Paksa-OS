@@ -99,3 +99,6 @@ File deletion uses the desktop Trash through the `gio trash` utility rather than
 
 
 Paksa AI also keeps a local file-action history at `$XDG_STATE_HOME/paksa-ai/file-actions.jsonl` (or `~/.local/state/paksa-ai/file-actions.jsonl`). The directory is restricted to owner access and the log file uses mode `0600`. It records operation metadata and paths, not file contents or credentials. The File action history / Undo screen displays recent actions. Undo supports created empty folders and file rename/move operations only, and refuses to overwrite an occupied original location. Moving a file to desktop Trash is logged but is not undone by this control; restore it through the desktop Trash. History logging failures do not reverse or conceal a completed filesystem operation.
+
+
+The File action history screen supports text search across operation names, file names and recorded paths, plus All dates, Today, Last 7 days and Last 30 days filters. Multi-step undo lets the user request up to 20 supported operations in reverse order, confirms before starting, checks each operation independently and stops at the first unsafe or unavailable step. Trash actions are not included in undo and must be restored through the desktop Trash.
