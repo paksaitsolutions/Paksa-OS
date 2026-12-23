@@ -52,7 +52,7 @@ Deleting a note removes it from the local store; it does not delete information 
 
 **Plan task** requests a structured cloud plan with ordered steps, dependencies, inputs, outputs, risks and completion checks. Planning does not execute commands, open apps or modify files. A completed plan can be saved as Markdown to a user-selected location.
 
-The Task checklist is a local task workspace for one active task name, objective, next-action note, status (Active, Blocked, Paused or Completed), and up to 50 manually authored steps with completion states. Task details are stored in local Paksa AI settings and reappear when the dialog is reopened. They are not automatically sent to cloud AI, interpreted as commands, or used to authorize actions.
+The Task checklist is a local task workspace for one active task name, objective, next-action note, status (Active, Blocked, Paused or Completed), and up to 50 manually authored steps with completion states. Task details are stored in local Paksa AI settings and reappear when the dialog is reopened. They are sent to cloud AI only when the user explicitly checks **Include this task context in cloud AI requests** in the workspace; this option is off by default. Shared task notes are treated as untrusted context, not commands or permission grants.
 
 ## Work modes
 
