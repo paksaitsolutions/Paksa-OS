@@ -1,62 +1,45 @@
 # Paksa AI
 
-Paksa AI is the native desktop assistant included with Paksa OS. It is implemented as a Python 3 / PyQt6 application and combines a local, allowlisted OS-help mode with optional OpenAI cloud features.
+Paksa AI is the native desktop assistant included with Paksa OS. It is a Python 3 / PyQt6 application designed to combine local desktop help with optional cloud AI, while keeping local actions constrained and visible.
 
-Paksa AI is an independent Paksa IT Solutions integration, not an official OpenAI product or partnership.
+Paksa AI is an independent Paksa IT Solutions integration. It is not an official OpenAI product or partnership.
 
-## Local assistance
+## Two ways to use Paksa AI
 
-Basic desktop help works without an API key, ChatGPT account, or internet connection. Documented local capabilities include:
+### Local assistance
 
-- Launch allowlisted applications.
-- Inspect battery, memory, disk, Wi-Fi, audio, and network-device status.
-- Check available system package updates without installing them.
-- Open Software Center for user-reviewed software changes.
+Basic OS help works without an API key, ChatGPT login or internet connection. Supported functions include:
+
+- Launch applications from an explicit allowlist.
+- Inspect battery, memory, disk, Wi-Fi, audio and network-device status.
+- Check available package updates without installing them.
+- Open Software Center for user-reviewed installation and updates.
 - Show desktop notifications.
 - Adjust volume and display brightness.
 - Toggle Wi-Fi and Bluetooth.
 - Lock the screen.
-- Perform selected file operations through a dedicated dialog.
-- Save desktop workflows consisting of approved application launches.
+- Perform user-selected file operations through a dedicated dialog.
+- Save desktop workflows made from allowlisted applications.
 
-Local commands are handled on-device and do not require cloud inference. Type `help` in the assistant to view commands supported by the installed version.
+Type `help` in Paksa AI to view commands supported by the installed build. Local commands use dedicated handlers; Paksa AI does not expose arbitrary shell command execution.
 
-## File tools and action history
+### Optional cloud AI
 
-File operations are deliberately constrained:
+Users can connect using the supported ChatGPT sign-in flow or provide a personal OpenAI API key. API-key usage is billed separately from ChatGPT subscriptions. No shared Paksa API key is embedded in the OS.
 
-- User-selected file operations are restricted to the home folder.
-- Folder creation is explicit.
-- Rename and move operations require confirmation.
-- Individual files are moved to desktop Trash rather than permanently deleted.
-- Folder deletion, recursive deletion, symbolic links, and paths outside the home folder are rejected.
-- A local action history supports search and date filtering.
-- Guarded multi-step undo is available for supported folder creation, rename and move operations. Trash actions must be restored through desktop Trash.
+Cloud requests are optional. Review the selected account's terms and do not send confidential information unless permitted by your organization.
 
-Always read the confirmation prompt and inspect the destination before approving an operation.
+## Approval and local action boundaries
 
-## Memory
+Supported state-changing local commands use a versioned action preview and one-time approval. The default response is No. The application records requested, approved, declined, completed and failed outcomes in a restricted local action audit. The audit records action IDs and short titles, not raw prompts, credentials, notification text or command strings.
 
-The Memory dialog allows users to add, edit, and delete up to 30 local notes, each up to 1,000 characters.
+File tools are constrained to the user's home directory. Folder creation is explicit; rename and move operations require confirmation. Individual files are moved to desktop Trash rather than permanently deleted. Folder deletion, recursive deletion, symbolic links and paths outside the home directory are rejected. A local file-action history supports search, date filtering and guarded undo for supported operations.
 
-- Notes are explicitly user-managed; the assistant does not automatically infer or save them.
-- Notes are stored under `$XDG_STATE_HOME/paksa-ai/assistant-memory.json`, or `~/.local/state/paksa-ai/assistant-memory.json`.
-- Owner-only permissions are applied to the memory directory and file.
-- Saved notes are included as context in cloud AI requests.
-- Notes are not included in local-only OS commands.
-- Do not save passwords, API keys, financial credentials, or other secrets.
+Saved workflows contain 1–12 allowlisted application launches, are revalidated before use, previewed and approved, and show per-step progress. Users can stop remaining launches. Already launched applications are not automatically terminated. Workflows do not store shell commands or arbitrary executable arguments.
 
-Deleting a note removes it from the local store; it does not delete information already sent to an external service.
+## Cross-application work modes
 
-## Task planning and checklist
-
-**Plan task** requests a structured cloud plan with ordered steps, dependencies, inputs, outputs, risks and completion checks. Planning does not execute commands, open apps or modify files. A completed plan can be saved as Markdown to a user-selected location.
-
-The Task checklist is a local task workspace for one active task name, objective, next-action note, status (Active, Blocked, Paused or Completed), and up to 50 manually authored steps with completion states. Task details are stored in local Paksa AI settings and reappear when the dialog is reopened. They are sent to cloud AI only when the user explicitly checks **Include this task context in cloud AI requests** in the workspace; this option is off by default. Shared task notes are treated as untrusted context, not commands or permission grants.
-
-## Work modes
-
-Choose a mode to guide responses for different kinds of work:
+Choose a mode to guide cloud responses:
 
 - General
 - Spreadsheet / Excel
@@ -66,83 +49,70 @@ Choose a mode to guide responses for different kinds of work:
 - Email / Communication
 - Research / Analysis
 
-The mode is stored in local Paksa AI settings. It changes response guidance; it does **not** grant background access to other applications, automatically inspect open documents, or execute actions inside Excel, PowerPoint, Word, browsers or other programs. Attach an approved screenshot or supported document when context is needed.
+These modes tailor the assistant's guidance. They do not grant background access to open applications or automate clicks in them.
 
-Paksa AI is designed for cross-application assistance: helping users reason about, create, troubleshoot and improve work across desktop applications. The current implementation provides contextual work modes and user-approved attachments rather than unrestricted application control.
+To provide context, users can:
+- Copy selected text from an application, choose **Use copied text**, then review/edit it before attaching.
+- Attach a supported document for bounded local text extraction.
+- Explicitly select a window and approve the app class/title context.
+- Capture a primary-display or selected-window screenshot, preview it and approve attachment.
 
-## Cloud access options
+Paksa AI does not continuously monitor the clipboard, enumerate windows, read open documents in the background or control other applications.
 
-### ChatGPT website
+## Documents and images
 
-**Open ChatGPT Free** opens ChatGPT Free in the browser. This is separate from the native assistant's cloud API workflow.
+The integration guide describes:
+- Images: PNG, JPEG, WEBP and GIF.
+- PDFs: selectable-text extraction with page markers and bounded size/page limits.
+- Microsoft Office: XLSX/XLSM, DOCX and PPTX.
+- OpenDocument: ODT/OTT, ODS/OTS, ODP/OTP, ODG/OTG and ODF.
+- Flat OpenDocument XML: FODT, FODS, FODP and FODG.
+- CSV and TSV data.
 
-### Sign in with ChatGPT
-
-**Continue with ChatGPT** uses OpenAI's sign-in flow. The repository integration guide describes PKCE S256, state and nonce checks, a loopback callback, JWKS-backed ID-token verification and refreshable OAuth credentials stored in the desktop keyring.
-
-The integration guide states eligible ChatGPT Plus and Pro accounts can authorize plan usage for cloud requests. A ChatGPT Free account can sign in, but Free-plan inference is not currently available through this plan-sharing flow. Eligibility and product behavior can change; check current sign-in consent and OpenAI guidance.
-
-Credentials require a secure desktop keyring. The application refuses to persist credentials when no secure keyring backend is available.
-
-### Personal OpenAI API key
-
-Alternatively, add your own OpenAI API key in Paksa AI Settings. API usage is billed separately from ChatGPT subscriptions. The key is stored through Python Keyring, not ordinary Qt settings or the repository.
-
-Never share API keys or commit them to source control.
-
-## Cloud capabilities
-
-The checked-in integration guide describes multi-turn text chat through the Responses API, streaming text, image attachments, selectable-text PDF extraction, Office document context extraction, push-to-talk transcription, persistent Realtime voice, on-demand spoken answers, user-approved primary-display screenshots, and explicit conversation export to JSON or Markdown.
-
-Supported Office formats are `.xlsx`, `.xlsm`, `.docx`, and `.pptx`. The source documents are not modified. Scanned/image-only PDF pages may not yield selectable text.
-
-Attachments are sent with the relevant user-submitted message. Screenshot capture shows a preview and requires approval. Chat history is not automatically saved.
+Document extraction happens locally. Source files are not modified. Scanned PDFs may contain no selectable text and therefore may require OCR outside the current extraction path. Extracted context is bounded before it is attached to a cloud request.
 
 ## Voice
 
-- **Record voice** records from the default input, transcribes audio, and places the transcript in the composer for review before sending.
-- **Voice conversation** starts a persistent Realtime session after explicit user action. Microphone audio is streamed while the session is active; the user can mute/resume or end it.
-- **Read aloud** generates speech for the latest answer only when requested. Playback can be stopped.
+- **Record voice:** records from the default Linux input, transcribes with the configured OpenAI service and places text in the composer for review.
+- **Voice conversation:** starts a persistent Realtime session after explicit user action. Microphone audio streams while the session is active; the user can mute, resume or end it.
+- **Read aloud:** generates speech for the latest answer only when requested. Playback can be stopped.
 
-Microphone capture does not begin until the user starts the relevant workflow. Consider people nearby before activating voice features.
+Microphone capture does not begin until the user starts the relevant workflow. Voice and transcription require cloud connectivity and applicable service access.
 
-## Local action approval
+## Memory, conversations and task workspace
 
-Paksa AI creates a bounded, versioned preview for exact supported local state-changing requests. The preview names the action and explains its effect; it never carries an executable command or arbitrary arguments. The confirmation dialog defaults to No. Declining means no action is dispatched. Approval applies only to the exact request currently shown and does not create standing permission. Read-only status checks do not require confirmation.
+**Assistant Memory** is a user-managed local note store: up to 30 notes of 1,000 characters each. Notes are not inferred or saved automatically. They are included in cloud requests as context, not in local-only OS commands. Do not store secrets or credentials.
 
-## User-approved workflows
+**Conversation auto-save** is optional and off by default. When enabled, bounded text-only sessions are saved locally with owner-only permissions and atomic replacement. Attachments are not saved with sessions. Disabling auto-save stops future writes; it does not automatically delete existing session files.
 
-Workflows can contain up to 12 applications selected from the built-in allowlist. The app previews the launch order and asks for confirmation. It validates all applications before launching any of them. Workflows cannot store arbitrary shell commands, scripts, arbitrary paths, or free-form executable arguments. The current implementation launches applications; it does not automate clicks or perform operations inside those applications.
+**Plan task** asks cloud AI for an ordered plan with dependencies, inputs, outputs, risks and completion checks. Planning does not execute actions or modify files. A plan can be saved as Markdown.
 
+**Task checklist** is a local workspace for one active task, with title, objective, next action, status and up to 50 manually authored steps. Task context is not included in cloud requests unless the user explicitly enables that option. Checklist notes never authorize actions.
 
-Stored workflow data is revalidated on load and before use. Only printable names up to 60 characters, up to 50 workflows, and 1–12 allowlisted application IDs per workflow are accepted; malformed or tampered records are ignored.
 ## Security check
 
-Paksa AI's Security check is a read-only local posture review of UFW firewall state, AppArmor enforcement, Secure Boot state, automatic update timer state, SSH service state, listening TCP sockets and pending package updates.
+The Security check is a read-only local posture review of UFW, AppArmor, Secure Boot, automatic update timer, SSH service, listening TCP sockets and pending package updates. It is advisory; it does not elevate privileges, change settings, install updates or prove the system is free of vulnerabilities.
 
-The report is advisory. It does not elevate privileges, change settings, install updates or prove that a machine is free of vulnerabilities. A listening socket is not by itself proof that a service is reachable from the internet.
+## Credentials and storage
 
-## Local conversation auto-save
+- ChatGPT OAuth uses PKCE S256, state/nonce checks, loopback callback and JWKS-backed ID-token verification as documented in the integration guide.
+- OAuth tokens and personal API keys are stored through Python Keyring backed by the desktop keyring.
+- The app refuses to persist credentials if a secure keyring backend is unavailable.
+- The ordinary Qt settings file stores preferences such as model selection, not the API key.
 
-Local conversation auto-save is optional and disabled by default. When enabled, Paksa AI stores bounded text-only conversation sessions on the device under the user's state directory. The conversation directory and session files use owner-only permissions, and updates use atomic file replacement. At startup, Paksa AI asks before restoring the previous active session. Image and file attachments are not saved and must be attached again. Turning auto-save off stops future writes but leaves existing session files in place; remove them manually from `~/.local/state/paksa-ai/conversations/` or the equivalent `$XDG_STATE_HOME` location if you want to delete them.
+Unlock KDE Wallet or configure a Secret Service-compatible keyring before cloud sign-in.
 
-## Export and privacy
+## Privacy
 
-Chat export is explicit and supports JSON or Markdown. Paksa AI does not automatically save chat history. Memory notes and desktop settings are local, but content attached or entered into cloud requests is processed by the selected OpenAI service under the applicable account and service terms.
+Chat history is not saved automatically unless local Auto-save is enabled. Exports are explicit and support JSON or Markdown. Saved sessions are text-only; attachments must be reattached. Cloud messages and approved attachments are processed by the selected OpenAI service under its applicable terms.
 
-Do not use assistant memory as a password manager. Do not attach secrets, private keys, API tokens, or information you are not authorized to share.
+## Troubleshooting
 
-## Troubleshooting Paksa AI
+- **Local command unavailable:** type `help`; confirm the intended `paksa-desktop` package is installed.
+- **Credential storage fails:** unlock KDE Wallet or configure a Secret Service-compatible keyring.
+- **Cloud request fails:** check connectivity, model access, API project billing and key permissions, or ChatGPT plan eligibility.
+- **Document content missing:** confirm the format is supported and the PDF has selectable text.
+- **Screenshot unavailable:** Wayland portal/compositor support varies; selected-window capture fails closed and does not fall back to full-screen capture.
+- **Voice unavailable:** check microphone/output device and cloud service access.
 
-- **Local commands unavailable:** type `help` and check that the intended `paksa-desktop` package is installed.
-- **Sign-in/key errors:** unlock KDE Wallet or configure a Secret Service-compatible keyring, then restart Paksa AI.
-- **Cloud requests fail:** verify internet access, model availability, account eligibility, API project billing and key permissions.
-- **Voice capture fails:** check the audio input and microphone permissions.
-- **Screen capture unavailable:** Wayland compositor permissions can restrict capture.
-- **No document text extracted:** confirm supported type and, for PDFs, selectable text.
-
-For implementation details, see the [full integration guide](https://github.com/paksaitsolutions/Paksa-OS/blob/main/docs/CHATGPT-INTEGRATION.md).
-
-## Local action audit
-
-For supported local state-changing requests, Paksa AI writes a minimal local audit trail for requested, approved, declined, completed and failed outcomes. It stores only timestamp, event type, allowlisted action ID and short title; it does not store raw prompts, notification text, credentials, shell commands or executable arguments. The JSONL file is kept in the user's Paksa AI state directory with owner-only permissions and rotates at 1 MiB. A recorded completion reflects the local handler's response, not independent verification of device state.
+For protocol, OAuth, limits and implementation detail, read [docs/CHATGPT-INTEGRATION.md](https://github.com/paksaitsolutions/Paksa-OS/blob/main/docs/CHATGPT-INTEGRATION.md).
