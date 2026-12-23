@@ -26,10 +26,11 @@ gamemode
 # --- Core system ---
 sudo
 systemd-resolved
-systemd-timesyncd
+chrony
 systemd-oomd
 systemd-zram-generator
 apparmor
+apparmor-utils
 polkitd
 udisks2
 accountsservice

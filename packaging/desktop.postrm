@@ -4,6 +4,8 @@ if [ "$1" = remove ]; then
   rm -rf /usr/share/sddm/themes/@OS_ID@ /usr/share/plymouth/themes/@OS_ID@
   rm -f /usr/share/color-schemes/@OS_ID_CAP@Light.colors /usr/share/color-schemes/@OS_ID_CAP@Dark.colors
   for f in /usr/bin/ntfs-3g /usr/sbin/mount.cifs /usr/bin/gpasswd /usr/bin/newgrp /usr/bin/chfn /usr/bin/chsh /usr/lib/openssh/ssh-keysign; do dpkg-statoverride --remove "$f" || true; done
+  for f in /etc/cron.d /etc/cron.hourly /etc/cron.daily /etc/cron.weekly /etc/cron.monthly /etc/cron.yearly; do dpkg-statoverride --remove "$f" && chmod 755 "$f" || true; done
+  dpkg-statoverride --remove /etc/crontab && chmod 644 /etc/crontab || true
   for f in /usr/lib/os-release /etc/lsb-release; do
     dpkg-divert --package @OS_ID@-desktop --no-rename --divert "$f.ubuntu" --remove "$f"
     if [ -e "$f.ubuntu" ]; then mv "$f.ubuntu" "$f"; fi

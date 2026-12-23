@@ -1,0 +1,7 @@
+Name: Log in to the desktop with an expired password, to choose a new one before anything else
+Default: yes
+Priority: 300
+Account-Type: Primary
+Account:
+	[success=ignore default=1] pam_succeed_if.so quiet service in sddm:sddm-autologin
+	[success=end default=ignore] pam_exec.so quiet /usr/libexec/@OS_ID@-session --expired

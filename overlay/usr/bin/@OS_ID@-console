@@ -11,6 +11,7 @@ HELPER, SHOWN = f"/usr/libexec/{OS_ID}-console", f"/var/lib/{OS_ID}/console.json
 DAY = 86400
 REFUSED = "This needs the password of an administrator of this computer. Try again."
 SETTINGS = [  # key, label, choices or a hint
+    ("SecurityLevel", "Security rules", [("standard", "Standard"), ("strict", "Strict (CIS Benchmark)")]),
     ("UsbStorage", "USB sticks and memory cards", [("allow", "Allow"), ("read-only", "Files can be opened, not copied out"), ("block", "Block")]),
     ("UsbLock", "New USB devices while locked", [("user", "People decide themselves"), ("on", "Block")]),
     ("Camera", "Camera", [("allow", "Allow"), ("off", "Off")]),

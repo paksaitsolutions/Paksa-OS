@@ -1,0 +1,7 @@
+// Only take software from sources with a valid signature and a plausible date
+Acquire::AllowInsecureRepositories "false";
+Acquire::AllowWeakRepositories "false";
+Acquire::AllowDowngradeToInsecureRepositories "false";
+Acquire::Check-Date "true";
+// Keep changed settings files. Otherwise automatic security updates skip a package when it brings a new version of such a file.
+Dpkg::Options { "--force-confdef"; "--force-confold"; };

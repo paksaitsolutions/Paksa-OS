@@ -1,0 +1,175 @@
+#!/usr/bin/python3 -I
+"""Strict security rules for companies (SecurityLevel = strict in /etc/@OS_ID@/policy.conf), after the CIS Benchmark for Ubuntu.
+
+  on      apply them
+  off     the usual settings
+  keep    after an update: whichever of the two applies
+  remove  take out everything, also the usual settings, when the package is removed
+What it adds to files of other packages stands between two marked lines, so that it can be taken out again."""
+import grp, json, os, pwd, re, shutil, subprocess, sys, time
+
+START, END = "# @OS_NAME@ security: start", "# @OS_NAME@ security: end"
+ASIDE = "#@OS_ID@-security# "  # stands before a line of the other package that ours replaces
+SAVED = "/var/lib/@OS_ID@/strict.json"  # what to put back
+HISTORY = "@OS_ID@-password-history"
+SU_GROUP = "sugroup"  # has no members: nobody becomes root with "su". Administrators use sudo.
+BANNER = "Authorized users only. All activity may be monitored and reported.\n"
+DAYS = "365"
+
+OWN = {  # files that exist only while the rules are on
+    "/etc/sysctl.d/92-@OS_ID@-strict.conf": """# Don't pass network traffic on (no hotspot, no network for virtual machines and containers)
+net.ipv4.ip_forward = 0
+net.ipv4.conf.all.forwarding = 0
+net.ipv4.conf.default.forwarding = 0
+net.ipv6.conf.all.forwarding = 0
+net.ipv6.conf.default.forwarding = 0
+# Drop and record traffic with an impossible sender
+net.ipv4.conf.all.rp_filter = 1
+net.ipv4.conf.default.rp_filter = 1
+net.ipv4.conf.all.log_martians = 1
+net.ipv4.conf.default.log_martians = 1
+# NetworkManager handles IPv6 itself, the kernel does not need to
+net.ipv6.conf.all.accept_ra = 0
+net.ipv6.conf.default.accept_ra = 0
+""",
+    "/etc/modprobe.d/@OS_ID@-strict.conf": "# Mac disks\ninstall hfs /bin/false\nblacklist hfs\ninstall hfsplus /bin/false\nblacklist hfsplus\n",
+    "/etc/systemd/system/tmp.mount.d/@OS_ID@-strict.conf": "# The system's own options and noexec: no program can start from /tmp\n[Mount]\nOptions=mode=1777,strictatime,nosuid,nodev,noexec,size=50%%,nr_inodes=1m,x-systemd.graceful-option=usrquota\n",
+    "/etc/profile.d/@OS_ID@-strict.sh": "umask 027\n# Log out of a text console or terminal that nobody uses for 15 minutes\nTMOUT=900\nreadonly TMOUT\nexport TMOUT\n",
+}
+ADDED = {  # added to files of other packages: (lines, at the top)
+    "/etc/security/pwquality.conf": ("""minlen = 14
+minclass = 4
+dcredit = -1
+ucredit = -1
+lcredit = -1
+ocredit = -1
+difok = 2
+maxrepeat = 3
+maxsequence = 3
+dictcheck = 1
+enforcing = 1
+enforce_for_root
+""", False),
+    "/etc/login.defs": (f"PASS_MAX_DAYS {DAYS}\nUMASK 027\n", False),
+    "/etc/fstab": ("tmpfs /dev/shm tmpfs rw,nosuid,nodev,noexec 0 0\n", False),
+    "/etc/default/useradd": ("INACTIVE=45\n", False),
+    "/etc/bash.bashrc": ("umask 027\n", False),
+    "/etc/profile": ("umask 027\n", False),
+    "/etc/security/limits.d/10-coredump-debian.conf": ("* hard core 0\n", False),
+    "/etc/pam.d/su": (f"auth required pam_wheel.so use_uid group={SU_GROUP}\n", True),
+    "/etc/ufw/sysctl.conf": ("net/ipv4/conf/all/log_martians=1\nnet/ipv4/conf/default/log_martians=1\n", False),
+}
+TMP = "/etc/systemd/system/tmp.mount.d"
+REPLACED = {"/etc/ufw/sysctl.conf": r"net/ipv4/conf/(all|default)/log_martians=", "/etc/login.defs": r"(PASS_MAX_DAYS|UMASK)\b", "/etc/security/limits.d/10-coredump-debian.conf": r"\*\s+hard\s+core\b"}
+LOCKOUT = "/etc/security/faillock.conf"  # also has our usual numbers when the rules are off
+USUAL, STRICT = "deny = 8\nunlock_time = 300\n", "deny = 4\nunlock_time = 900\neven_deny_root\nroot_unlock_time = 60\n"
+
+
+def run(*cmd): return subprocess.run(cmd, capture_output=True, text=True, env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C", "DEBIAN_FRONTEND": "noninteractive"})
+
+
+def read(path):
+    try:
+        with open(path) as f: return f.read()
+    except OSError: return None
+
+
+def write(path, text, mode=None):
+    """Replaces a file at once and keeps its owner and rights."""
+    if read(path) == text: return False
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    old = os.stat(path) if os.path.exists(path) else None
+    with open(path + ".new", "w") as f:
+        os.fchmod(f.fileno(), mode or (old.st_mode & 0o7777 if old else 0o644))
+        if old: os.fchown(f.fileno(), old.st_uid, old.st_gid)
+        f.write(text); f.flush(); os.fsync(f.fileno())
+    os.rename(path + ".new", path); return True
+
+
+def add(path, lines, top=False):
+    """Puts our marked lines in a file, or takes them out when there are none."""
+    old = read(path)
+    if old is None: return False
+    new = re.sub(rf"{re.escape(START)}\n.*?{re.escape(END)}\n", "", old, flags=re.S).replace(ASIDE, "")
+    if lines:
+        if path in REPLACED: new = re.sub(rf"(?m)^(?={REPLACED[path]})", ASIDE, new)
+        block = f"{START}\n{lines}{END}\n"
+        new = block + new if top else (new if not new or new.endswith("\n") else new + "\n") + block
+    return write(path, new)
+
+
+def saved():
+    try: return json.loads(read(SAVED) or "{}")
+    except ValueError: return {}
+
+
+def people():
+    """Accounts of people on this computer that have a password: name, day of the last change, days until it must change."""
+    first = {e.pw_name for e in pwd.getpwall() if 1000 <= e.pw_uid < 60000}
+    for line in (read("/etc/shadow") or "").splitlines():
+        name, word, last, _, days, *_ = line.split(":")
+        if name in first and word[:1] == "$": yield name, last, days
+
+
+def on():
+    keep = saved(); was = json.dumps(keep); first_time_over = os.path.exists(SAVED)
+    for path, text in OWN.items(): write(path, text)
+    for path, (lines, top) in ADDED.items(): add(path, lines, top)
+    add(LOCKOUT, STRICT)
+    for path in ("/etc/issue", "/etc/issue.net"):
+        if read(path) != BANNER: keep.setdefault("banner", {})[path] = read(path) or ""; write(path, BANNER)
+    try: grp.getgrnam(SU_GROUP)
+    except KeyError: run("groupadd", "--system", SU_GROUP)
+    for path, group in (("/etc/cron.allow", "crontab"), ("/etc/at.allow", "root")):  # empty: only root plans jobs with cron and at
+        if read(path) is None:
+            write(path, "", 0o640); shutil.chown(path, group=group); keep.setdefault("allow", []).append(path)
+    oldest = int(time.time() // 86400) - int(DAYS) + 14  # an older password must change in two weeks, not at once
+    for name, last, days in people():
+        if days == DAYS and name not in keep.get("days", {}):  # before: set by an administrator. While the rules are on: a new account
+            keep.setdefault("days", {})[name] = "99999" if first_time_over else DAYS
+        if not days or int(days) > int(DAYS) or int(days) < 1:
+            keep.setdefault("days", {})[name] = days or "-1"; run("chage", "-M", DAYS, *(["-d", str(oldest)] if last and 0 < int(last) < oldest else []), name)
+    login(True)
+    if empty_passwords(False): keep["nullok"] = True
+    if json.dumps(keep) != was or not first_time_over: write(SAVED, json.dumps(keep), 0o600)
+
+
+def off(usual=True):
+    keep = saved()
+    for path in OWN:
+        if os.path.exists(path): os.unlink(path)
+    if os.path.isdir(TMP) and not os.listdir(TMP): os.rmdir(TMP)
+    for path in ADDED: add(path, "")
+    add(LOCKOUT, USUAL if usual else "")
+    for path, text in keep.get("banner", {}).items():
+        if read(path) == BANNER: write(path, text)
+    for path in keep.get("allow", []):
+        if read(path) == "": os.unlink(path)
+    now = {name: days for name, _, days in people()}
+    for name, days in keep.get("days", {}).items():
+        if now.get(name) == DAYS: run("chage", "-M", days, name)
+    login(False)
+    if keep.get("nullok"): empty_passwords(True)
+    if os.path.exists(SAVED): os.unlink(SAVED)
+
+
+def login(strict):
+    """Whether old passwords are remembered, so that nobody uses one again."""
+    if ("pam_pwhistory.so" in (read("/etc/pam.d/common-password") or "")) != strict: run("pam-auth-update", "--package", "--enable" if strict else "--disable", HISTORY)
+
+
+def empty_passwords(accept):
+    """Whether an account without a password can log in. True if this changed something."""
+    path = "/etc/pam.d/common-auth"; text = re.sub(r"(?m)^(auth\b.*\bpam_unix\.so\b.*?)[ \t]+nullok\b", r"\1", read(path) or "")
+    if accept: text = re.sub(r"(?m)^(auth\b.*\bpam_unix\.so)\b", r"\1 nullok", text)
+    return write(path, text)
+
+
+if __name__ == "__main__":
+    match sys.argv[1:]:
+        case ["on"]: on()
+        case ["off"]: off()
+        case ["keep"]: on() if os.path.exists(SAVED) else add(LOCKOUT, USUAL)
+        case ["remove"]: off(usual=False)
+        case _: sys.exit(__doc__)
+    if sys.argv[1] in ("on", "keep") and os.path.exists(SAVED) and os.path.isdir("/run/systemd/system"): run("sysctl", "-q", "-p", next(iter(OWN)))

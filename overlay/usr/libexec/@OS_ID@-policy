@@ -20,6 +20,7 @@ HOST = r"(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}"
 
 RULES = {  # name: (allowed values, usual value)
     "Company": (r"[^\x00-\x1f]{1,80}", ""),
+    "SecurityLevel": (r"standard|strict", "standard"),
     "UsbStorage": (r"allow|read-only|block", "allow"),
     "UsbLock": (r"on|user", "user"),
     "Camera": (r"allow|off", "allow"),
@@ -65,6 +66,7 @@ def load(path, trusted=True):
         disks = run("lsblk", "-snro", "NAME,TRAN", re.sub(r"\[.*", "", run("findmnt", "-no", "SOURCE", "/").strip()))
         if "usb" in disks.split() or any(read(f"/sys/block/{n}/device/type").strip() == "SD" for n in disks.split()):
             raise Mistake("UsbStorage must be “allow”, because this system runs from a USB disk or memory card")
+    if values["SecurityLevel"] == "strict" and not values["ScreenLockMinutes"]: values["ScreenLockMinutes"] = "15"
     return values
 
 
@@ -97,6 +99,8 @@ def hosts(names):
 
 def apply(p, before):
     usb, was = p["UsbStorage"], before.get("settings", {})
+    if p["SecurityLevel"] == "strict": run("/usr/libexec/@OS_ID@-strict", "on")
+    elif was.get("SecurityLevel") == "strict": run("/usr/libexec/@OS_ID@-strict", "off")
     flag("usb-block", usb == "block"); flag("usb-read-only", usb == "read-only")
     if p["UsbLock"] == "on": run("systemctl", "enable", "--now", "@OS_ID@-usb-lock.service")
     elif was.get("UsbLock") == "on": run("systemctl", "disable", "--now", "@OS_ID@-usb-lock.service")
@@ -126,6 +130,7 @@ def read(path):
 def words(p):
     """What the people who use this computer see in the Center."""
     out = []
+    if p["SecurityLevel"] == "strict": out.append("strict security rules apply, for example passwords of 14 characters with capitals, digits and symbols that change every year")
     if p["UsbStorage"] == "block": out.append("USB storage is blocked")
     if p["UsbStorage"] == "read-only": out.append("files can’t be copied to USB storage")
     if p["UsbLock"] == "on": out.append("new USB devices are blocked while locked")

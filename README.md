@@ -191,6 +191,7 @@ Computers only make outgoing connections, accept only the console whose certific
 
 An administrator can create a root-owned `/etc/paksa/policy.conf` based on [policy.example.conf](overlay/usr/share/@OS_ID@/policy.example.conf). Supported policy settings include:
 
+- Strict security rules after the CIS Benchmark (`SecurityLevel = strict`), for passwords, logins and the network. Our own check with OpenSCAP: 353 checks of level 1 met and 14 not, each [with the reason](https://paksaitsolutions.github.io/Paksa-OS/Paksa-Guard-and-Company-Controls#security-rules-after-the-cis-benchmark). This is not a certificate from CIS.
 - USB storage allow, read-only or block.
 - Blocking new USB devices while the screen is locked.
 - Camera off.
