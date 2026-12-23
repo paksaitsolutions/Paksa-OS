@@ -2671,10 +2671,10 @@ class MainWindow(QMainWindow):
         path = self.window_capture_request_path
         bus = self.window_capture_bus
         self.window_capture_timeout.stop()
-        if self.window_capture_call_process is not None:
+        if close_request and self.window_capture_call_process is not None:
             process = self.window_capture_call_process
             self.window_capture_call_process = None
-            if close_request:
+            if process.state() != QProcess.ProcessState.NotRunning:
                 process.kill()
             process.deleteLater()
         if bus is not None and path:
