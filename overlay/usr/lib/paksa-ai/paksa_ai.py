@@ -2093,7 +2093,7 @@ def _load_paksa_guard_integrity_status():
     result, checksum, failure_line = payload.get('result'), payload.get('last_checksum'), payload.get('failure_line')
     if (payload.get('schema') != 1 or type(checked_at) is not int or checked_at < 0
             or type(events) is not int or events < 0
-            or result not in ('consistent_unanchored', 'mismatch', 'empty_log')
+            or result not in ('consistent_unanchored', 'mismatch', 'empty_log', 'error')
             or not isinstance(checksum, str)
             or (checksum and not re.fullmatch(r'[0-9a-f]{64}', checksum))
             or (failure_line is not None and (type(failure_line) is not int or failure_line < 1))):
@@ -2114,6 +2114,8 @@ def _paksa_guard_integrity_note():
         if status['result'] == 'mismatch':
             freshness = ' (STALE)' if age > 26 * 3600 else ''
             check = f"Privileged Guard log check: MISMATCH DETECTED at line {status['failure_line'] or 'unknown'} (checked {checked}){freshness}. Do not treat this log as trustworthy."
+        elif status['result'] == 'error':
+            check = f"Privileged Guard log check: COULD NOT COMPLETE (checked {checked}). The log's integrity is unknown."
         elif age > 26 * 3600:
             check = f"Privileged Guard log check: STALE (last result {checked}); the scheduled check has not refreshed within 26 hours."
         elif status['result'] == 'empty_log':
