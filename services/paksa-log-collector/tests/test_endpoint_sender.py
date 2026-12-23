@@ -70,7 +70,7 @@ class AnchorTests(unittest.TestCase):
                 previous = raw
             Path(MODULE.LOG).write_bytes(b"".join(rows))
             os.chmod(MODULE.LOG, 0o600)
-            self.assertEqual(MODULE.read_batch(1), rows[1:])
+            self.assertEqual(MODULE.read_batch(1, expected_owner=os.getuid()), rows[1:])
 
     def test_tampered_local_prefix_rejected(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -104,7 +104,7 @@ class AnchorTests(unittest.TestCase):
             Path(MODULE.LOG).write_bytes(b"".join(rows))
             os.chmod(MODULE.LOG, 0o600)
             with self.assertRaises(MODULE.AnchorError):
-                MODULE.read_batch(1, "f" * 64)
+                MODULE.read_batch(1, "f" * 64, expected_owner=os.getuid())
 
 
 if __name__ == "__main__":
