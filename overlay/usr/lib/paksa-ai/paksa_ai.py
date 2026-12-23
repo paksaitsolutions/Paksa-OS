@@ -28,7 +28,7 @@ from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import (
     QApplication, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout,
     QFileDialog, QLabel, QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit,
-    QPushButton, QVBoxLayout, QWidget, QComboBox
+    QPushButton, QVBoxLayout, QWidget, QComboBox, QInputDialog
 )
 import websocket
 import jwt
@@ -68,6 +68,163 @@ def secure_keyring():
             'a Secret Service-compatible keyring, then restart Paksa AI.'
         )
     return backend
+
+
+def _safe_home_path(path):
+    """Resolve a user-selected path and reject anything outside the home directory."""
+    home = os.path.realpath(os.path.expanduser('~'))
+    resolved = os.path.realpath(os.path.abspath(path))
+    try:
+        if os.path.commonpath([home, resolved]) != home:
+            raise ValueError('For safety, Paksa AI file tools are limited to your home folder.')
+    except ValueError:
+        raise ValueError('For safety, Paksa AI file tools are limited to your home folder.')
+    return resolved
+
+
+def _safe_regular_file(path):
+    resolved = _safe_home_path(path)
+    if os.path.islink(path) or not os.path.isfile(resolved):
+        raise ValueError('Choose a regular file inside your home folder. Folders and symbolic links are not supported.')
+    return resolved
+
+
+class FileToolsDialog(QDialog):
+    """User-driven file operations; every path is chosen in a native file dialog."""
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle('Paksa AI — Safe file tools')
+        self.setMinimumWidth(460)
+        note = QLabel(
+            'File tools are limited to your home folder. Choose each file or folder '
+            'in a dialog. Paksa AI never scans your folders or changes files silently.'
+        )
+        note.setWordWrap(True)
+        create_button = QPushButton('Create a folder')
+        rename_button = QPushButton('Rename a file')
+        move_button = QPushButton('Move a file')
+        delete_button = QPushButton('Delete a file')
+        open_button = QPushButton('Open home folder')
+        create_button.clicked.connect(self.create_folder)
+        rename_button.clicked.connect(self.rename_file)
+        move_button.clicked.connect(self.move_file)
+        delete_button.clicked.connect(self.delete_file)
+        open_button.clicked.connect(self.open_home)
+        layout = QVBoxLayout(self)
+        layout.addWidget(note)
+        for button in (create_button, rename_button, move_button, delete_button, open_button):
+            layout.addWidget(button)
+        close_button = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        close_button.rejected.connect(self.reject)
+        layout.addWidget(close_button)
+
+    def report_error(self, title, error):
+        QMessageBox.warning(self, title, str(error))
+
+    def create_folder(self):
+        parent = QFileDialog.getExistingDirectory(
+            self, 'Choose where to create the folder', os.path.expanduser('~')
+        )
+        if not parent:
+            return
+        try:
+            parent = _safe_home_path(parent)
+            name, accepted = QInputDialog.getText(self, 'Create folder', 'New folder name:')
+            name = name.strip()
+            if not accepted:
+                return
+            if not name or name in ('.', '..') or '/' in name or '\\' in name or '\x00' in name:
+                raise ValueError('Enter a simple folder name without path separators.')
+            target = os.path.join(parent, name)
+            if os.path.lexists(target):
+                raise FileExistsError('A file or folder with that name already exists.')
+            os.mkdir(target, 0o755)
+            QMessageBox.information(self, 'Folder created', 'Created folder:\n' + target)
+        except (OSError, ValueError) as exc:
+            self.report_error('Could not create folder', exc)
+
+    def rename_file(self):
+        source, _ = QFileDialog.getOpenFileName(
+            self, 'Choose a file to rename', os.path.expanduser('~'), 'All files (*)'
+        )
+        if not source:
+            return
+        try:
+            source = _safe_regular_file(source)
+            name, accepted = QInputDialog.getText(
+                self, 'Rename file', 'New file name:', text=os.path.basename(source)
+            )
+            name = name.strip()
+            if not accepted:
+                return
+            if not name or name in ('.', '..') or '/' in name or '\\' in name or '\x00' in name:
+                raise ValueError('Enter a file name without path separators.')
+            target = os.path.join(os.path.dirname(source), name)
+            if os.path.lexists(target):
+                raise FileExistsError('A file with that name already exists. Nothing was overwritten.')
+            if QMessageBox.question(
+                self, 'Confirm rename', 'Rename this file?\n\n' + source + '\n→ ' + target,
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            ) != QMessageBox.StandardButton.Yes:
+                return
+            os.rename(source, target)
+            QMessageBox.information(self, 'File renamed', 'Renamed file to:\n' + target)
+        except (OSError, ValueError) as exc:
+            self.report_error('Could not rename file', exc)
+
+    def move_file(self):
+        source, _ = QFileDialog.getOpenFileName(
+            self, 'Choose a file to move', os.path.expanduser('~'), 'All files (*)'
+        )
+        if not source:
+            return
+        destination = QFileDialog.getExistingDirectory(
+            self, 'Choose the destination folder', os.path.expanduser('~')
+        )
+        if not destination:
+            return
+        try:
+            source = _safe_regular_file(source)
+            destination = _safe_home_path(destination)
+            if not os.path.isdir(destination):
+                raise ValueError('Choose an existing destination folder.')
+            target = os.path.join(destination, os.path.basename(source))
+            if os.path.lexists(target):
+                raise FileExistsError('A file with that name already exists at the destination.')
+            if QMessageBox.question(
+                self, 'Confirm move', 'Move this file?\n\n' + source + '\n→ ' + target,
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            ) != QMessageBox.StandardButton.Yes:
+                return
+            shutil.move(source, target)
+            QMessageBox.information(self, 'File moved', 'Moved file to:\n' + target)
+        except (OSError, ValueError) as exc:
+            self.report_error('Could not move file', exc)
+
+    def delete_file(self):
+        source, _ = QFileDialog.getOpenFileName(
+            self, 'Choose a file to delete', os.path.expanduser('~'), 'All files (*)'
+        )
+        if not source:
+            return
+        try:
+            source = _safe_regular_file(source)
+            if QMessageBox.warning(
+                self, 'Confirm permanent deletion',
+                'Permanently delete this file? This cannot be undone.\n\n' + source,
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            ) != QMessageBox.StandardButton.Yes:
+                return
+            os.remove(source)
+            QMessageBox.information(self, 'File deleted', 'Deleted file:\n' + source)
+        except (OSError, ValueError) as exc:
+            self.report_error('Could not delete file', exc)
+
+    def open_home(self):
+        QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.expanduser('~')))
 
 
 class SettingsDialog(QDialog):
@@ -1090,6 +1247,9 @@ class MainWindow(QMainWindow):
         self.prompt.setMaximumHeight(110)
         self.send_button = QPushButton('Send')
         self.send_button.clicked.connect(self.send_message)
+        self.file_tools_button = QPushButton('File tools')
+        self.file_tools_button.setToolTip('Create folders, rename or move files, and delete files with confirmation. Limited to your home folder.')
+        self.file_tools_button.clicked.connect(self.open_file_tools)
         self.settings_button = QPushButton('Settings')
         self.settings_button.clicked.connect(self.open_settings)
         self.new_chat_button = QPushButton('New chat')
@@ -1126,6 +1286,7 @@ class MainWindow(QMainWindow):
         top.addStretch(1)
         top.addWidget(self.new_chat_button)
         top.addWidget(self.export_button)
+        top.addWidget(self.file_tools_button)
         top.addWidget(self.settings_button)
         bottom = QHBoxLayout()
         bottom.addWidget(self.image_button)
@@ -1250,6 +1411,9 @@ class MainWindow(QMainWindow):
         self.chatgpt_signin_button.setEnabled(True)
         if not self.chatgpt_profile.get('client_id'):
             self.chatgpt_signin_button.setText('Continue with ChatGPT')
+
+    def open_file_tools(self):
+        FileToolsDialog(self).exec()
 
     def open_settings(self):
         dialog = SettingsDialog(self)
