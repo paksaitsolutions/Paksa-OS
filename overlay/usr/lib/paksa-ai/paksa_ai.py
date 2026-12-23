@@ -28,7 +28,7 @@ from PyQt6.QtGui import QDesktopServices, QPixmap
 from PyQt6.QtWidgets import (
     QApplication, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout,
     QFileDialog, QLabel, QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit,
-    QPushButton, QVBoxLayout, QWidget, QComboBox, QInputDialog
+    QPushButton, QVBoxLayout, QWidget, QComboBox, QInputDialog, QProgressDialog
 )
 import websocket
 import jwt
@@ -686,28 +686,56 @@ class DesktopWorkflowDialog(QDialog):
         if missing:
             QMessageBox.warning(self, 'Applications unavailable', 'Install or enable these applications first: ' + ', '.join(missing) + '. Nothing was launched.')
             return
-        preview = 'Run "' + name + '"?\n\n' + '\n'.join('• ' + app for app in apps)
+        preview = 'Run "' + name + '"?\\n\\n' + '\\n'.join('• ' + app for app in apps)
         if QMessageBox.question(
             self, 'Approve desktop workflow', preview,
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         ) != QMessageBox.StandardButton.Yes:
             return
+
+        progress = QProgressDialog('Preparing approved workflow…', 'Stop remaining steps', 0, len(resolved), self)
+        progress.setWindowTitle('Paksa AI — Workflow progress')
+        progress.setMinimumDuration(0)
+        progress.setAutoClose(False)
+        progress.setAutoReset(False)
+        progress.setValue(0)
         launched = []
-        try:
-            for app, command in resolved:
+        failure = ''
+        stopped = False
+        for index, (app, command) in enumerate(resolved, start=1):
+            if progress.wasCanceled():
+                stopped = True
+                break
+            progress.setLabelText('Starting step ' + str(index) + ' of ' + str(len(resolved)) + ': ' + app)
+            QApplication.processEvents()
+            if progress.wasCanceled():
+                stopped = True
+                break
+            try:
                 subprocess.Popen(
                     command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL, start_new_session=True,
                 )
                 launched.append(app)
-        except OSError as exc:
-            QMessageBox.warning(
-                self, 'Workflow partially completed',
-                'Started: ' + ', '.join(launched) + '\nCould not start ' + app + ': ' + str(exc)
-            )
-            return
-        QMessageBox.information(self, 'Workflow started', 'Started ' + str(len(launched)) + ' application(s).')
+                progress.setValue(index)
+                progress.setLabelText('Started: ' + app)
+                QApplication.processEvents()
+            except OSError as exc:
+                failure = 'Could not start ' + app + ': ' + str(exc)
+                break
+        progress.close()
+
+        summary = 'Started ' + str(len(launched)) + ' of ' + str(len(resolved)) + ' application(s).'
+        if launched:
+            summary += '\\nStarted: ' + ', '.join(launched)
+        if stopped:
+            summary += '\\nStopped by user. Remaining applications were not started.'
+        if failure:
+            summary += '\\nWorkflow stopped safely: ' + failure
+        if not stopped and not failure:
+            summary += '\\nAll workflow launch steps completed.'
+        QMessageBox.information(self, 'Workflow execution results', summary)
 
     def delete_workflow(self):
         selected = self.selected_workflow()
