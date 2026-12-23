@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Service
+X-KDE-Priority=TopLevel
+MimeType=image/jpeg;image/png;image/tiff;
+Actions=searchable;
+
+[Desktop Action searchable]
+Name=Make a searchable PDF…
+Icon=edit-find
+Exec=@OS_ID@-pdf --searchable %F

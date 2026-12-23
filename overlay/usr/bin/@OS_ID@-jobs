@@ -5,7 +5,11 @@
   --service     do the jobs that are turned on, until none is left
   --report      write the weekly report now
 Every job is off until the user turns it on. Nothing is overwritten or deleted for good."""
-import contextlib, datetime, errno, fcntl, json, os, signal, subprocess, sys, tempfile, time
+import contextlib, datetime, fcntl, json, os, signal, subprocess, sys, tempfile, time
+
+sys.path.insert(0, "/usr/lib/@OS_ID@")
+import documents
+from documents import ending, free_name, move
 
 OS_NAME, OS_ID = "@OS_NAME@", "@OS_ID@"
 HOME = os.path.expanduser("~")
@@ -23,7 +27,7 @@ KINDS = {
 }
 FOLDER = {ending: folder for folder, endings in KINDS.items() for ending in endings.split()}
 UNFINISHED = (".part", ".crdownload", ".download", ".tmp")
-TO_PDF = set("doc docx odt rtf txt xls xlsx ods csv ppt pptx odp jpg jpeg png".split())
+TO_PDF = set("doc docx odt rtf txt xls xlsx ods csv ppt pptx odp jpg jpeg png tif tiff".split())
 
 
 # ---------- Files that remember things ----------
@@ -70,30 +74,11 @@ def folder(kind):
     return path if path != os.path.realpath(HOME) and os.path.isdir(path) else None
 
 
-def free_name(path):
-    base, ending = os.path.splitext(path); n = 1
-    while os.path.lexists(path): n += 1; path = f"{base} ({n}){ending}"
-    return path
-
-
-def move(source, target):
-    """Moves within a disk and never replaces anything, not even if the target appears at the last moment."""
-    try: os.link(source, target, follow_symlinks=False)
-    except OSError as e:
-        if e.errno not in (errno.EPERM, errno.EOPNOTSUPP, errno.ENOSYS): raise
-        if os.path.lexists(target): raise FileExistsError(target) from None  # Windows disks have no links
-        return os.rename(source, target)
-    os.unlink(source)
-
-
 def plain_files(where):
     """Ordinary, finished files. Skips hidden ones, links and folders."""
     with os.scandir(where) as entries: found = [e for e in entries if e.is_file(follow_symlinks=False) and not e.name.startswith(".")]
     names = {e.name for e in found}
     return [e for e in found if not e.name.lower().endswith(UNFINISHED) and not any(e.name + u in names for u in UNFINISHED)]
-
-
-def ending(name): return os.path.splitext(name)[1][1:].lower()
 
 
 def sort_plan(days, now=None):
@@ -157,33 +142,9 @@ def looks_right(path):
     if kind in ("docx", "xlsx", "pptx", "odt", "ods", "odp"): return zipped
     if kind in ("doc", "xls", "ppt", "rtf"): return old or zipped or start.lstrip().startswith((b"{\\rtf", b"<"))
     if kind in ("jpg", "jpeg"): return start.startswith(b"\xff\xd8\xff")
+    if kind in ("tif", "tiff"): return start.startswith((b"II*\0", b"MM\0*"))
     if kind == "png": return start.startswith(b"\x89PNG\r\n\x1a\n")
     return b"\0" not in start or start.startswith((b"\xff\xfe", b"\xfe\xff"))  # text and csv
-
-
-def convert(path, out):
-    """Turns a document into a PDF, locked in: it can't reach the internet, other files or the screen, and macros are off."""
-    from importlib.machinery import SourceFileLoader
-    from importlib.util import module_from_spec, spec_from_loader
-    loader = SourceFileLoader("safely", f"/usr/bin/{OS_ID}-open-safely"); sys.dont_write_bytecode = True
-    safely = module_from_spec(spec_from_loader("safely", loader)); loader.exec_module(safely)
-    home, name = "/home/safe", "document." + ending(path)
-    cmd = ["bwrap", "--unshare-all", "--die-with-parent", "--new-session", "--cap-drop", "ALL", "--hostname", "safe", "--clearenv",
-           "--ro-bind", "/usr", "/usr", "--ro-bind", "/etc", "/etc", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", "/home", "--dir", home]
-    for link in ("/bin", "/sbin", "/lib", "/lib64"):
-        if os.path.islink(link): cmd += ["--symlink", os.readlink(link), link]
-    with tempfile.TemporaryFile("w+") as f:
-        f.write(safely.office_settings()); f.seek(0)
-        cmd += ["--ro-bind-try", "/var/cache/fontconfig", "/var/cache/fontconfig", "--ro-bind-try", "/var/lib/libreoffice", "/var/lib/libreoffice",
-                "--ro-bind-try", "/usr/lib/libreoffice", "/opt/libreoffice", "--file", str(f.fileno()), f"{home}/.config/libreoffice/4/user/registrymodifications.xcu",
-                "--ro-bind", path, f"{home}/{name}", "--bind", out, "/out", "--chdir", home, "--setenv", "HOME", home, "--setenv", "PATH", "/usr/bin",
-                "--setenv", "LANG", os.environ.get("LANG", "C.UTF-8"), "--", "/opt/libreoffice/program/soffice", "--headless", "--norestore", "--convert-to", "pdf", "--outdir", "/out", f"{home}/{name}"]
-        try: subprocess.run(cmd, pass_fds=[f.fileno()], capture_output=True, timeout=300)
-        except subprocess.TimeoutExpired: return None
-    made = f"{out}/document.pdf"
-    try:
-        with open(made, "rb") as f: return made if f.read(5) == b"%PDF-" and not os.path.islink(made) else None
-    except OSError: return None
 
 
 def make_pdfs():
@@ -194,7 +155,10 @@ def make_pdfs():
         # Wait until it has been left alone for a moment: it may still be copied, or be open in LibreOffice.
         if ending(e.name) not in TO_PDF or time.time() - e.stat(follow_symlinks=False).st_ctime < 10 or os.path.exists(f"{where}/.~lock.{e.name}#"): continue
         with tempfile.TemporaryDirectory(dir=where, prefix=".") as out:
-            made = looks_right(e.path) and convert(e.path, out)
+            made = None
+            try:
+                if looks_right(e.path): made = (documents.searchable if ending(e.name) in documents.PICTURES else documents.office_to_pdf)(e.path, out)
+            except documents.Problem: pass
             if made: move(made, free_name(f"{where}/{os.path.splitext(e.name)[0]}.pdf"))
         keep = f"{where}/{'Originals' if made else 'Could not convert'}"
         os.makedirs(keep, exist_ok=True); move(e.path, free_name(f"{keep}/{e.name}")); (good if made else bad).append(e.name)
@@ -395,7 +359,7 @@ def window():
          choice("sort", "days", [(0, "All files"), (1, "Files older than 1 day"), (3, "Files older than 3 days"), (7, "Files older than a week")], "Which files to sort"))
     card("old", "Move old downloads to Trash", "Once a day. You can restore them from Trash.", "Clean now", old_now,
          choice("old", "days", [(30, "Older than 30 days"), (90, "Older than 90 days"), (180, "Older than 180 days"), (365, "Older than a year")], "Which downloads count as old"))
-    card("pdf", "Make PDFs", "Put documents, spreadsheets, presentations or pictures in the folder “Make PDF” in your Documents. Within a minute or two a PDF appears next to them. The originals are kept.", "Open folder", open_pdf)
+    card("pdf", "Make PDFs", "Put documents, spreadsheets, presentations or pictures in the folder “Make PDF” in your Documents. Within a minute or two a PDF appears next to them. Text in scans and photos can then be searched and copied. The originals are kept.", "Open folder", open_pdf)
     clock = QTimeEdit(QTime.fromString(s["report"]["time"], "HH:mm")); clock.setAccessibleName("Time of the report")
     clock.editingFinished.connect(lambda: (s["report"].__setitem__("time", clock.time().toString("HH:mm")), store()))
     card("report", "Weekly report", "Writes a document about security, updates, disk space and what the jobs did, and saves it in Reports in your Documents.", "Write now", report_now,

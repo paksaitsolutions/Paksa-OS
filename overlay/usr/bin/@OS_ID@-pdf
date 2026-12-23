@@ -1,0 +1,367 @@
+#!/usr/bin/python3 -I
+"""PDF tools for @OS_NAME@: make scans searchable, sign, check signatures, protect, combine and shrink.
+
+  @OS_ID@-pdf [--searchable|--smaller|--combine|--protect|--sign|--check] [FILE...]
+Each result is a new file next to the original. Files are opened locked in: see /usr/lib/@OS_ID@/documents.py"""
+import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile
+
+sys.path.insert(0, "/usr/lib/@OS_ID@")
+import documents
+from documents import HOME, PICTURES, Problem, ending, free_name, is_pdf, locked, move
+
+OS_NAME, OS_ID = "@OS_NAME@", "@OS_ID@"
+KEYS = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), OS_ID, "signature")
+NICK = "signature"
+READ = """import pikepdf, sys
+def read(path):
+    try: return pikepdf.open(path)
+    except pikepdf.PasswordError: sys.exit(3)
+    except Exception: sys.exit(4)
+"""
+
+
+def inside(n): return f"{HOME}/{n}.pdf"
+
+
+def python(code, give, out=None, text=None):
+    done = locked(["python3", "-I", "-c", READ + code], give, out, text=text)
+    if done.returncode == 3: raise Problem("It has a password. Remove the password first.")
+    if done.returncode: raise Problem("The file may be damaged.")
+    return done.stdout
+
+
+def only_pdf(path):
+    if not is_pdf(path): raise Problem("It is not a PDF.")
+
+
+# ---------- What the buttons do. Each gets files and a folder for the result, and returns (result, name) ----------
+def make_searchable(files, out, languages=None):
+    if ending(files[0]) not in PICTURES: only_pdf(files[0])
+    return documents.searchable(files[0], out, languages), "searchable"
+
+
+def make_smaller(files, out):
+    only_pdf(files[0])
+    done = locked(["gs", "-q", "-dSAFER", "-dBATCH", "-dNOPAUSE", "-sDEVICE=pdfwrite", "-dPDFSETTINGS=/ebook", "-sOutputFile=/out/result.pdf", inside(0)], {files[0]: inside(0)}, out)
+    if "password" in (done.stdout + done.stderr).lower(): raise Problem("It has a password. Remove the password first.")
+    if done.returncode or not is_pdf(f"{out}/result.pdf"): raise Problem("The file may be damaged.")
+    if os.path.getsize(f"{out}/result.pdf") > os.path.getsize(files[0]) * 0.95: raise Problem("It can’t be made much smaller.")
+    return f"{out}/result.pdf", "smaller"
+
+
+def combine(files, out):
+    for f in files: only_pdf(f)
+    python("import glob\nnew = pikepdf.new()\nfor p in sorted(glob.glob('/home/safe/*.pdf')): new.pages.extend(read(p).pages)\nnew.save('/out/result.pdf')",
+           {f: f"{HOME}/{n:05d}.pdf" for n, f in enumerate(files)}, out)
+    return f"{out}/result.pdf", "combined"
+
+
+def protect(files, out, password):
+    only_pdf(files[0])
+    # The password goes in through a pipe, so it does not show in the list of running programs.
+    python("w = sys.stdin.read(); p = read('/home/safe/0.pdf')\np.save('/out/result.pdf', encryption=pikepdf.Encryption(owner=w, user=w, R=6))", {files[0]: inside(0)}, out, password)
+    return f"{out}/result.pdf", "protected"
+
+
+# ---------- Signatures ----------
+def tool(*cmd):
+    done = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
+    if done.returncode: raise Problem("The certificate can’t be used: " + (done.stderr or done.stdout).strip().split("\n")[-1][:200])
+
+
+def unlock(p12, password):
+    """(key, certificate, other certificates) from the contents of a .p12 file."""
+    from cryptography.hazmat.primitives.serialization import pkcs12
+    try: key, cert, chain = pkcs12.load_key_and_certificates(p12, password.encode() or None)
+    except ValueError: raise Problem("The password is wrong, or the certificate is damaged.") from None
+    if not key or not cert: raise Problem("The file has no certificate with a key.")
+    return key, cert, chain
+
+
+def lock(key, cert, chain, password):
+    """The contents of a .p12 file. Guessing the password is made slow."""
+    from cryptography.hazmat.primitives import hashes, serialization as ser
+    from cryptography.hazmat.primitives.serialization import pkcs12
+    how = (ser.PrivateFormat.PKCS12.encryption_builder().kdf_rounds(600_000).key_cert_algorithm(pkcs12.PBES.PBESv2SHA256AndAES256CBC).hmac_hash(hashes.SHA256()).build(password.encode()))
+    return pkcs12.serialize_key_and_certificates(NICK.encode(), key, cert, chain, how)
+
+
+def store_signature(key, cert, chain, password):
+    from cryptography.hazmat.primitives import serialization as ser
+    if cert.not_valid_after_utc < datetime.datetime.now(datetime.timezone.utc): raise Problem("This certificate has expired.")
+    os.makedirs(os.path.dirname(KEYS), mode=0o700, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=os.path.dirname(KEYS), prefix=".") as new:
+        os.mkdir(f"{new}/s", 0o700)
+        for name, data in (("signature.p12", lock(key, cert, chain, password)), ("certificate.pem", cert.public_bytes(ser.Encoding.PEM))):
+            with open(f"{new}/s/{name}", "wb", opener=lambda p, f: os.open(p, f, 0o600)) as f: f.write(data)
+        if os.path.isdir(KEYS): os.rename(KEYS, free_name(f"{KEYS} before {datetime.date.today()}"))  # the old one is kept
+        os.rename(f"{new}/s", KEYS)
+
+
+def create_signature(name, email, password):
+    """A certificate the user makes for themselves. It proves that a document did not change, not who the person is."""
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.x509.oid import ExtendedKeyUsageOID as Use, NameOID
+    key = rsa.generate_private_key(65537, 3072); now = datetime.datetime.now(datetime.timezone.utc)
+    who = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, name)] + ([x509.NameAttribute(NameOID.EMAIL_ADDRESS, email)] if email else []))
+    cert = (x509.CertificateBuilder().subject_name(who).issuer_name(who).public_key(key.public_key()).serial_number(x509.random_serial_number())
+            .not_valid_before(now - datetime.timedelta(minutes=5)).not_valid_after(now + datetime.timedelta(days=5 * 365))
+            .add_extension(x509.BasicConstraints(False, None), True)
+            .add_extension(x509.KeyUsage(True, True, False, False, False, False, False, False, False), True)
+            .add_extension(x509.ExtendedKeyUsage([Use.EMAIL_PROTECTION]), False).sign(key, hashes.SHA256()))
+    store_signature(key, cert, None, password)
+
+
+def signature_owner():
+    """(name, last day, made by the user) of the stored certificate, or None."""
+    from cryptography import x509
+    from cryptography.x509.oid import NameOID
+    try:
+        with open(f"{KEYS}/certificate.pem", "rb") as f: cert = x509.load_pem_x509_certificate(f.read())
+    except (OSError, ValueError): return None
+    name = cert.subject.get_attributes_for_oid(NameOID.COMMON_NAME)
+    return (name[0].value if name else "Unknown", cert.not_valid_after_utc.date(), cert.subject == cert.issuer)
+
+
+def sign(files, out, password, reason=""):
+    only_pdf(files[0])
+    with open(f"{KEYS}/signature.p12", "rb") as f: key, cert, chain = unlock(f.read(), password)
+    # pdfsig only takes a password where every program can see it. So it gets an open copy of the key,
+    # in a folder in memory that only this user can read, for the moment of signing.
+    with tempfile.TemporaryDirectory(dir=os.environ.get("XDG_RUNTIME_DIR") or "/dev/shm") as keys:
+        once = os.urandom(16).hex()
+        with open(f"{keys}/word", "w") as f: f.write(once)
+        with open(f"{keys}/in.p12", "wb") as f: f.write(lock(key, cert, chain, once))
+        os.mkdir(f"{keys}/store"); tool("certutil", "-N", "--empty-password", "-d", f"sql:{keys}/store")
+        tool("pk12util", "-i", f"{keys}/in.p12", "-d", f"sql:{keys}/store", "-w", f"{keys}/word", "-K", "")
+        done = locked(["pdfsig", "-nssdir", "/keys", "-nick", NICK, "-add-signature", *(["-reason", reason] if reason else []), inside(0), "/out/result.pdf"], {files[0]: inside(0), f"{keys}/store": "/keys"}, out)
+    if done.returncode or not is_pdf(f"{out}/result.pdf"):
+        print(done.stdout, done.stderr, file=sys.stderr); raise Problem("It could not be signed. The PDF may have a password or be damaged.")
+    return f"{out}/result.pdf", "signed"
+
+
+def check(path):
+    """Plain words about each signature in the file."""
+    only_pdf(path)
+    with tempfile.TemporaryDirectory() as store:  # the well-known authorities, and those an administrator added
+        tool("certutil", "-N", "--empty-password", "-d", f"sql:{store}")
+        for n, ca in enumerate(sorted(glob.glob("/usr/local/share/ca-certificates/**/*.crt", recursive=True))):
+            subprocess.run(["certutil", "-A", "-n", f"local {n}", "-t", "C,C,C", "-a", "-i", ca, "-d", f"sql:{store}"], capture_output=True)
+        done = locked(["pdfsig", "-no-ocsp", "-nssdir", "/keys", inside(0)], {path: inside(0), store: "/keys"})
+    if "does not contain any signatures" in done.stdout + done.stderr: return "This PDF is not signed."
+    parts = re.split(r"^Signature #\d+:", done.stdout, flags=re.M)[1:]
+    if not parts: raise Problem("The file may be damaged or have a password.")
+    said = []
+    for part in parts:
+        get = lambda label: (re.search(rf"- {label}: (.*)", part) or [None, ""])[1].strip()
+        name, when = get("Signer Certificate Common Name") or "someone without a name", get("Signing Time")
+        good, whole = "Signature is Valid" in part, "Total document signed" in part
+        trusted = "Certificate is Trusted" in part
+        said.append(f"Signed by “{name}”" + (f" on {when}" if when else "") + ".\n" + (
+            "✗ The document was changed after signing, or the signature is broken. Don’t trust it." if not good else
+            "✓ The signed part was not changed." + ("" if whole else "\n⚠ Something was added after this signature. Check what is new.") +
+            ("\n✓ A known authority confirms the name." if trusted else "\n⚠ Nobody confirms the name: anyone can make a certificate with any name. Ask the person by phone or in person if it matters.")))
+    return "\n\n".join(said)
+
+
+def do(action, files, *more):
+    """Runs one action and puts the result next to the original. Returns its path."""
+    for f in files:
+        if not os.path.isfile(f): raise Problem("The file is not there any more.")
+    folder, name = os.path.split(files[0])
+    if not os.access(folder, os.W_OK): folder = os.path.expanduser("~")  # for example a USB stick that can't be written to
+    with tempfile.TemporaryDirectory(dir=folder, prefix=".") as out:
+        made, word = action(files, out, *more)
+        target = free_name(f"{folder}/{os.path.splitext(name)[0]} ({word}).pdf"); os.chmod(made, 0o600 if word == "protected" else 0o644 & ~UMASK); move(made, target)
+    return target
+
+
+UMASK = os.umask(0); os.umask(UMASK)
+
+
+def check_named(path): return f"{os.path.basename(path)}\n\n{check(path)}"
+
+
+def certificate_file(path, theirs, password=None):
+    """Tries the password of a certificate file. With a new password it is also stored."""
+    with open(path, "rb") as f: opened = unlock(f.read(), theirs)
+    if password: store_signature(*opened, password)
+
+
+JOBS = {f.__name__: f for f in (make_searchable, make_smaller, combine, protect, sign, check_named, create_signature, certificate_file)}
+
+
+def work():
+    """One job for the window, in a process of its own so that the window never freezes. Passwords come through a pipe."""
+    name, files, more = json.load(sys.stdin); said = {}
+    try: said["result"] = (do(JOBS[name], files, *more) if files else JOBS[name](*more)) or ""
+    except Problem as e: said["problem"] = str(e)
+    print(json.dumps(said))
+
+
+# ---------- Window ----------
+def window(action, files):
+    from PyQt6.QtCore import Qt, QThread, pyqtSignal
+    from PyQt6.QtGui import QIcon
+    from PyQt6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
+                                 QListWidget, QListWidgetItem, QMessageBox, QProgressBar, QPushButton, QToolButton, QVBoxLayout, QWidget)
+
+    class Work(QThread):
+        done = pyqtSignal(str, str)
+
+        def __init__(self, job): super().__init__(); self.job = job
+
+        def run(self):
+            try: said = json.loads(subprocess.run([f"/usr/bin/{OS_ID}-pdf", "--work"], input=json.dumps(self.job), stdout=subprocess.PIPE, text=True).stdout)
+            except (OSError, ValueError): said = {"problem": "Something went wrong. The original file is unchanged."}
+            self.done.emit(said.get("result", ""), said.get("problem", ""))
+
+    app = QApplication(sys.argv[:1]); app.setApplicationName(f"{OS_ID}-pdf"); app.setDesktopFileName(f"{OS_ID}-pdf"); app.setWindowIcon(QIcon(f"/usr/share/{OS_ID}/logo.svg"))
+    win = QWidget(); win.setWindowTitle("PDF tools"); win.resize(760, 560); win.setAcceptDrops(True); box = QVBoxLayout(win); box.setContentsMargins(24, 20, 24, 16); box.setSpacing(12)
+    title = QLabel("What do you want to do?"); font = title.font(); font.setPointSize(16); font.setBold(True); title.setFont(font); box.addWidget(title)
+    listing = QListWidget(); listing.setAccessibleName("Files"); listing.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove); listing.setMaximumHeight(150)
+    row = QHBoxLayout(); add = QPushButton(QIcon.fromTheme("document-open"), "Choose files…"); clear = QPushButton("Clear"); status = QLabel("Choose files, or drop them here."); status.setWordWrap(True)
+    row.addWidget(add); row.addWidget(clear); row.addWidget(status, 1); box.addLayout(row); box.addWidget(listing)
+    grid = QGridLayout(); grid.setSpacing(10); box.addLayout(grid, 1); busy = QProgressBar(); busy.setRange(0, 0); busy.hide(); box.addWidget(busy)
+    buttons, state = [], {}
+
+    def chosen(): return [listing.item(i).data(Qt.ItemDataRole.UserRole) for i in range(listing.count())]
+
+    def take(paths):
+        for p in paths:
+            p = os.path.abspath(p)
+            if os.path.isfile(p) and (ending(p) == "pdf" or ending(p) in PICTURES) and p not in chosen():
+                item = QListWidgetItem(os.path.basename(p)); item.setData(Qt.ItemDataRole.UserRole, p); item.setToolTip(p); listing.addItem(item)
+        status.setText("" if listing.count() else "Choose files, or drop them here.")
+
+    def say(text, icon=QMessageBox.Icon.Information): m = QMessageBox(icon, "PDF tools", text, parent=win); m.setTextFormat(Qt.TextFormat.PlainText); m.exec()
+
+    def ask(heading, note, fields, ok):
+        """A small form. fields: [(label, widget)]. Returns True if the user agreed."""
+        d = QDialog(win); d.setWindowTitle(heading); form = QFormLayout(d); about = QLabel(note); about.setWordWrap(True); about.setMinimumWidth(420); form.addRow(about)
+        for label, w in fields: form.addRow(label, w)
+        b = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel); b.button(QDialogButtonBox.StandardButton.Ok).setText(ok)
+        b.accepted.connect(d.accept); b.rejected.connect(d.reject); form.addRow(b); state.setdefault("forms", []).append(d)  # else its fields are gone when they are read or shown again
+        return d.exec() == QDialog.DialogCode.Accepted
+
+    def secret(): w = QLineEdit(); w.setEchoMode(QLineEdit.EchoMode.Password); return w
+
+    def two_secrets(heading, note, fields, ok, least=8):
+        while True:
+            one, two = secret(), secret()
+            if not ask(heading, note, [*fields, ("Password", one), ("Again", two)], ok): return None
+            if len(one.text()) < least: say(f"Choose a password of at least {least} characters.")
+            elif one.text() != two.text(): say("The two passwords are not the same.")
+            else: return one.text()
+
+    def start(jobs, finished):
+        """Does the jobs one after another without freezing the window."""
+        made, wrong, todo = [], [], list(jobs)
+
+        def step():
+            if not todo:
+                busy.hide(); [b.setEnabled(True) for b in buttons]; status.setText(""); return finished(made, wrong)
+            name, job = todo.pop(0); status.setText(f"Working on {name}…"); state["work"] = w = Work(job)
+
+            def ended(result, problem): (wrong.append(f"{name}: {problem}") if problem else made.append(result)); w.wait(); step()
+            w.done.connect(ended); w.start()
+        [b.setEnabled(False) for b in buttons]; busy.show(); step()
+
+    def finished(made, wrong):
+        text = ("Saved:\n" + "\n".join("• " + os.path.basename(p) for p in made) if made else "") + ("\n\n" if made and wrong else "") + "\n".join(wrong)
+        m = QMessageBox(QMessageBox.Icon.Warning if wrong else QMessageBox.Icon.Information, "PDF tools", text, parent=win); m.setTextFormat(Qt.TextFormat.PlainText); m.addButton(QMessageBox.StandardButton.Close)
+        show = m.addButton("Open", QMessageBox.ButtonRole.ActionRole) if made else None; m.exec()
+        if show and m.clickedButton() is show: subprocess.Popen(["xdg-open", made[0]], start_new_session=True)
+
+    def each(action, *more): start([(os.path.basename(f), [action, [f], more]) for f in chosen()], finished)
+
+    def on_searchable():
+        known = documents.installed_languages(); pick = QComboBox(); pick.addItem("Find out by itself", None)
+        names = {"eng": "English", "ara": "Arabic", "urd": "Urdu", "deu": "German", "spa": "Spanish", "fra": "French", "hin": "Hindi", "ita": "Italian", "por": "Portuguese", "rus": "Russian", "tur": "Turkish"}
+        for code in dict.fromkeys(["eng", *known, *(f"{c}+eng" for c in known if c != "eng")]): pick.addItem(" and ".join(names[c] for c in code.split("+")), code)
+        if ask("Make text searchable", "Recognises the text in scans and photos, so you can search and copy it. Check important numbers yourself: it can misread them. Urdu works in Naskh letters, not in Nastaliq or handwriting.", [("Language of the text", pick)], "Start"): each("make_searchable", pick.currentData())
+
+    def on_combine():
+        files = chosen()
+        if len(files) < 2: return say("Choose at least two PDFs. Drag them in the list to change the order.")
+        start([(f"{len(files)} files", ["combine", files, []])], finished)
+
+    def on_protect():
+        password = two_secrets("Protect with a password", "Nobody can open the new file without this password. If you forget it, nobody can help. Send it by phone or another way than the file.", [], "Protect")
+        if password: each("protect", password)
+
+    def on_signature(then=lambda: None):
+        """Creates or imports a signature, and then goes on with what the user wanted."""
+        def ready(_, wrong):
+            show_owner()
+            if wrong: say(wrong[0].split(": ", 1)[1], QMessageBox.Icon.Warning)
+            else: then()
+        m = QMessageBox(QMessageBox.Icon.Question, "Your signature", "How do you want to set up your signature?\n\n"
+            "• Create one: takes a moment. It proves that a document was not changed, but nobody confirms your name. Fine among people who know each other.\n\n"
+            "• Use a certificate file (.p12 or .pfx) from your company or a certificate authority: others can also check that it is really you.", parent=win)
+        new = m.addButton("Create one", QMessageBox.ButtonRole.AcceptRole); old = m.addButton("Use a certificate file", QMessageBox.ButtonRole.ActionRole); m.addButton(QMessageBox.StandardButton.Cancel); m.exec()
+        if m.clickedButton() is new:
+            name, email = QLineEdit(), QLineEdit()
+            password = two_secrets("Create your signature", "You need this password each time you sign.", [("Your full name", name), ("Email (optional)", email)], "Create")
+            if not password: return
+            if not name.text().strip(): return say("Enter your name.")
+            start([("your signature", ["create_signature", [], [name.text().strip()[:64], email.text().strip()[:128], password]])], ready)
+        elif m.clickedButton() is old:
+            path = QFileDialog.getOpenFileName(win, "Certificate file", os.path.expanduser("~"), "Certificates (*.p12 *.pfx)")[0]; theirs = secret()
+            if not path or not ask("Password of the certificate file", "You got this password together with the file.", [("Password", theirs)], "Next"): return
+
+            def opened(_, wrong):
+                if wrong: return ready(_, wrong)
+                password = two_secrets("Choose a password for signing", "You need this password each time you sign.", [], "Save")
+                if password: start([("your signature", ["certificate_file", [], [path, theirs.text(), password]])], ready)
+            start([("the certificate", ["certificate_file", [], [path, theirs.text()]])], opened)
+
+    def on_sign():
+        owner = signature_owner()
+        if not owner or owner[1] < datetime.date.today(): return on_signature(on_sign)
+        password, reason = secret(), QLineEdit(); reason.setPlaceholderText("For example: I agree to this contract")
+        if ask("Sign", f"You sign as “{owner[0]}”. Read the document first: a signature can be binding.", [("Signature password", password), ("Reason (optional)", reason)], "Sign"): each("sign", password.text(), reason.text().strip()[:200])
+
+    def on_check():
+        def told(made, wrong): say("\n\n———\n\n".join(made + wrong))
+        start([(os.path.basename(f), ["check_named", [], [f]]) for f in chosen()], told)
+
+    def on_arrange():
+        if not shutil.which("pdfarranger"): return say("PDF Arranger is not installed. You can get it from Discover.")
+        subprocess.Popen(["pdfarranger", *chosen()], start_new_session=True)
+
+    actions = {"--searchable": ("edit-find", "Make text searchable", "For scans and photos", on_searchable), "--sign": ("document-sign", "Sign", "With your digital signature", on_sign),
+               "--check": ("security-high", "Check signatures", "Who signed, and was it changed?", on_check), "--protect": ("document-encrypt", "Protect with a password", "Only people who know it can open it", on_protect),
+               "--combine": ("document-multiple", "Combine", "Several PDFs into one", on_combine), "--smaller": ("zoom-out", "Make smaller", "Easier to send by email", lambda: each("make_smaller")),
+               "--arrange": ("view-pages-overview", "Arrange pages", "Move, rotate or remove pages", on_arrange)}
+
+    def pressed(run, need=True):
+        if need and not listing.count(): choose()
+        if listing.count() or not need: run()
+
+    def choose(): take(QFileDialog.getOpenFileNames(win, "Choose files", "", "PDFs and pictures (*.pdf *.jpg *.jpeg *.png *.tif *.tiff)")[0])
+    for i, (key, (icon, name, about, run)) in enumerate(actions.items()):
+        b = QToolButton(); b.setText(f"{name}\n{about}"); b.setIcon(QIcon.fromTheme(icon, QIcon.fromTheme("application-pdf"))); b.setIconSize(b.iconSize() * 1.6); b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        b.setSizePolicy(b.sizePolicy().Policy.Expanding, b.sizePolicy().Policy.Expanding); b.setMinimumHeight(64); b.clicked.connect(lambda _, r=run: pressed(r)); grid.addWidget(b, i // 2, i % 2); buttons.append(b)
+    mine = QToolButton(); mine.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon); mine.setIcon(QIcon.fromTheme("user-identity")); mine.setIconSize(mine.iconSize() * 1.6); mine.setMinimumHeight(64)
+    mine.setSizePolicy(mine.sizePolicy().Policy.Expanding, mine.sizePolicy().Policy.Expanding); mine.clicked.connect(lambda: on_signature()); grid.addWidget(mine, 3, 1); buttons.append(mine)
+
+    def show_owner():
+        owner = signature_owner(); mine.setText(f"My signature\n{owner[0]}, until {owner[1]:%B %Y}" if owner else "My signature\nNot set up yet")
+    show_owner(); add.clicked.connect(choose); clear.clicked.connect(lambda: (listing.clear(), take([])))
+    win.dragEnterEvent = lambda e: e.acceptProposedAction() if e.mimeData().hasUrls() else None
+    win.dropEvent = lambda e: take([u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()])
+    take(files); win.show()
+    if action:
+        from PyQt6.QtCore import QTimer
+        QTimer.singleShot(200, lambda: pressed(actions[action][3]))
+    return app.exec()
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--work"]: sys.exit(work())
+    args = sys.argv[1:]; wanted = args.pop(0) if args and args[0] in ("--searchable", "--smaller", "--combine", "--protect", "--sign", "--check") else None
+    if any(a.startswith("--") for a in args): sys.exit(__doc__)
+    sys.exit(window(wanted, args))

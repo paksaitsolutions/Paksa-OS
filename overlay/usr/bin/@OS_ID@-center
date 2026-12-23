@@ -283,7 +283,7 @@ class Center(QWidget):
             ("wine", "Run Windows apps", ["xdg-open", "appstream://com.usebottles.bottles"]),
             ("internet-web-browser", "Ask Paksa AI", ["/usr/bin/python3", "/usr/lib/paksa-ai/paksa_ai.py"]),
             ("office-calendar", "Daily jobs", [f"{OS_ID}-jobs"]), ("libreoffice-calc", "Make a spreadsheet", ["libreoffice", "--calc"]),
-            ("libreoffice-impress", "Make a presentation", ["libreoffice", "--impress"]), ("scanner", "Scan a document", ["skanlite"]),
+            ("application-pdf", "Sign or edit a PDF", [f"{OS_ID}-pdf"]), ("scanner", "Scan a document", ["skanlite"]),
         ]
         if LIVE:
             tiles[7] = (f"/usr/share/{OS_ID}/logo.svg", f"Install {OS_NAME}", ["sudo", "-E", "calamares"])

@@ -158,6 +158,23 @@ dbus-bin
 libglib2.0-bin
 python3-keyring
 python3-pypdf
+python3-pikepdf
+ocrmypdf
+tesseract-ocr-eng
+tesseract-ocr-osd
+tesseract-ocr-ara
+tesseract-ocr-urd
+tesseract-ocr-hin
+tesseract-ocr-deu
+tesseract-ocr-fra
+tesseract-ocr-spa
+tesseract-ocr-ita
+tesseract-ocr-por
+tesseract-ocr-rus
+tesseract-ocr-tur
+ghostscript
+poppler-utils
+libnss3-tools
 python3-openpyxl
 python3-docx
 python3-websocket
@@ -177,6 +194,7 @@ ark
 7zip
 gwenview
 okular
+pdfarranger
 kde-spectacle
 kamoso
 vlc
@@ -192,6 +210,8 @@ libreoffice-math
 libreoffice-kf6
 
 evolution
+kleopatra
+homebank
 gimp
 kolourpaint
 kdenlive

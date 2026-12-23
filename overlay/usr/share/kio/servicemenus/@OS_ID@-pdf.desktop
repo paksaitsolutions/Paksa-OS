@@ -1,0 +1,37 @@
+[Desktop Entry]
+Type=Service
+X-KDE-Priority=TopLevel
+X-KDE-Submenu=PDF tools
+Icon=application-pdf
+MimeType=application/pdf;
+Actions=sign;check;protect;searchable;combine;smaller;
+
+[Desktop Action sign]
+Name=Sign…
+Icon=document-sign
+Exec=@OS_ID@-pdf --sign %F
+
+[Desktop Action check]
+Name=Check signatures
+Icon=security-high
+Exec=@OS_ID@-pdf --check %F
+
+[Desktop Action protect]
+Name=Protect with a password…
+Icon=document-encrypt
+Exec=@OS_ID@-pdf --protect %F
+
+[Desktop Action searchable]
+Name=Make text searchable…
+Icon=edit-find
+Exec=@OS_ID@-pdf --searchable %F
+
+[Desktop Action combine]
+Name=Combine…
+Icon=document-multiple
+Exec=@OS_ID@-pdf --combine %F
+
+[Desktop Action smaller]
+Name=Make smaller
+Icon=zoom-out
+Exec=@OS_ID@-pdf --smaller %F

@@ -27,6 +27,7 @@ Place supported files in the **Make PDF** folder under Documents. The job can co
 
 - Conversion runs using Bubblewrap isolation with separate namespaces, dropped capabilities, no network and restricted file access.
 - Macros are disabled in the LibreOffice conversion settings.
+- Text in pictures is recognized, so it can be searched and copied. See [PDF tools](Desktop-and-Applications#pdf-tools).
 - The original file is kept.
 - Successful conversions are placed alongside the source in the Make PDF folder.
 - Failed or unsupported files are moved to a **Could not convert** folder for review.

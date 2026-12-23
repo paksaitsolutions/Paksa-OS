@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=PDF tools
+Comment=Sign, protect, combine and shrink PDFs, and make scans searchable
+Exec=@OS_ID@-pdf %F
+Icon=application-pdf
+Categories=Office;
+MimeType=application/pdf;
+Keywords=pdf;sign;signature;ocr;scan;text;password;encrypt;merge;combine;compress;certificate;

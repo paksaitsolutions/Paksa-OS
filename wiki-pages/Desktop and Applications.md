@@ -33,18 +33,50 @@ Daily Jobs provides optional, user-session chores. Every job starts disabled. Us
 
 The History tab records work. File sorting avoids overwriting names and supports undo when paths remain available. Old downloads go to desktop Trash rather than permanent deletion. See [Daily Jobs](Daily-Jobs).
 
+## PDF tools
+
+Open **PDF tools**, or right-click a PDF. Each result is a new file next to the original, and nothing is sent anywhere.
+
+| Tool | What it does |
+|---|---|
+| Sign | Adds your digital signature. Create one yourself, or use a certificate file (`.p12`, `.pfx`) from your company or a certificate authority |
+| Check signatures | Says in plain words who signed, whether the document was changed, and whether a known authority confirms the name |
+| Protect with a password | Encrypts the PDF with AES-256 |
+| Make text searchable | Recognises the text in scans and photos, on your own computer. Finds out by itself if it is English, Urdu, Arabic, Hindi or Russian; choose German, French, Spanish, Italian, Portuguese or Turkish yourself, unless it is the language of your computer. Urdu works in Naskh letters, not in Nastaliq or handwriting |
+| Combine, Make smaller, Arrange pages | Joins PDFs, shrinks them for email, and moves, rotates or removes pages |
+
+- A signature you create yourself proves that a document was not changed. It does not prove who you are, because nobody confirms your name. For that, use a certificate from your company or a certificate authority. Which signatures are legally binding depends on your country.
+- Companies with their own certificate authority can put its certificate (PEM format, ending in `.crt`) in `/usr/local/share/ca-certificates/` and run `sudo update-ca-certificates`. **Check signatures** then confirms the names of their staff. This also makes the computer trust websites with certificates from that authority.
+- **Check signatures** works offline, so it cannot tell if a certificate was cancelled early.
+- Your key is stored encrypted with your signature password in `~/.local/share/paksa/signature/`. Nobody can recover a forgotten password.
+- Text recognition can misread letters and numbers. Check amounts and account numbers yourself.
+
+## Encrypted email
+
+Evolution can sign and encrypt email in both common ways:
+
+- **With a certificate (S/MIME)**, common in companies: import your `.p12` file in Evolution under **Edit → Preferences → Certificates**, then choose it in your account under **Security**.
+- **With OpenPGP**, common among private users: create a key pair in **Kleopatra**, exchange public keys with the other person, then choose your key in your Evolution account under **Security**. Kleopatra also encrypts files.
+
+Only the content is encrypted. The subject, sender and receiver stay readable.
+
+## Home budget
+
+**HomeBank** keeps track of your income, spending and budget. The data stays on your computer.
+
 ## Included application categories
 
 | Category | Examples from the package manifest |
 |---|---|
 | Web and communication | Firefox, Evolution |
 | Office and productivity | LibreOffice Writer, Calc, Impress, Draw, Math |
-| Documents and text | Okular, Kate |
+| Documents and text | Okular, PDF tools, PDF Arranger, Kate |
+| Home budget | HomeBank |
 | Graphics and photography | GIMP, Gwenview, KolourPaint |
 | Video and audio | VLC, Elisa, Kdenlive, OBS Studio |
 | Phone and peripherals | KDE Connect, Skanlite, printer tools |
 | Remote access and downloads | KRDC, qBittorrent |
-| Passwords and encrypted files | KeePassXC, Plasma Vault |
+| Passwords and encrypted files | KeePassXC, Plasma Vault, Kleopatra |
 | Backup and recovery | Kup, Timeshift |
 | Security | ClamAV, UFW, AppArmor and Paksa Guard |
 | Games | KPatience, KMines |

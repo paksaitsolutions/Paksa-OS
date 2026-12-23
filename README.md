@@ -54,7 +54,7 @@ These are implementation goals and current source capabilities, not a claim that
 
 Paksa OS provides a KDE Plasma desktop with taskbar, application launcher, desktop icons, window snapping, coordinated light/dark themes, wallpapers, login screen and boot branding. It includes a live session and a Calamares graphical installer.
 
-The package manifest includes Firefox, Evolution, LibreOffice, Okular, Kate, GIMP, Gwenview, KolourPaint, VLC, Elisa, Kdenlive, OBS Studio, KDE Connect, Skanlite, KRDC, qBittorrent, KeePassXC, Plasma Vault, Kup, Timeshift and selected utilities. The exact package set is defined in [config/packages.list](config/packages.list).
+The package manifest includes Firefox, Evolution, LibreOffice, Okular, PDF tools, PDF Arranger, HomeBank, Kleopatra, Kate, GIMP, Gwenview, KolourPaint, VLC, Elisa, Kdenlive, OBS Studio, KDE Connect, Skanlite, KRDC, qBittorrent, KeePassXC, Plasma Vault, Kup, Timeshift and selected utilities. The exact package set is defined in [config/packages.list](config/packages.list).
 
 ![Paksa OS Center](docs/images/center.png)
 
@@ -106,6 +106,20 @@ Daily Jobs is an optional user-session service. Every job is off by default and 
 | Reminders | Displays one-time, daily, weekday or selected-weekday notifications. |
 
 History is local and bounded. Sorting can be undone when the original and destination paths remain available. Trash items are restored through the desktop Trash. Daily Jobs does not silently overwrite files.
+
+### PDF tools: sign, protect and search
+
+For contracts, bank letters and forms, at home or at work. Open **PDF tools**, or right-click a PDF.
+
+| Tool | What it does |
+|---|---|
+| Sign | Adds your digital signature. Create one yourself, or use a certificate file (`.p12`, `.pfx`) from your company or a certificate authority |
+| Check signatures | Says in plain words who signed, whether the document was changed, and whether a known authority confirms the name |
+| Protect with a password | Encrypts the PDF with AES-256 |
+| Make text searchable | Recognises the text in scans and photos, on your own computer. Finds out by itself if it is English, Urdu, Arabic, Hindi or Russian; choose German, French, Spanish, Italian, Portuguese or Turkish yourself, unless it is the language of your computer. Urdu works in Naskh letters, not in Nastaliq or handwriting |
+| Combine, Make smaller, Arrange pages | Joins PDFs, shrinks them for email, and moves, rotates or removes pages |
+
+Each result is a new file, and nothing is sent anywhere. Files are opened locked in, without internet or your other files, because a PDF can be harmful.
 
 ### Paksa AI: assistance without unrestricted command execution
 
