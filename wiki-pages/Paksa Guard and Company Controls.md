@@ -148,3 +148,9 @@ The sender stores a journal cursor and retries after connection failures. It may
 ## Operational recommendation
 
 Pilot Guard and policy settings on representative hardware first. Define who reviews alerts, how frozen programs are handled, where events are retained, and how false positives are escalated. For central monitoring, use a separately administered log collector and protect the signing and administration credentials.
+
+## Scheduled event-log checks
+
+Paksa Guard's `--check-log` command validates event structure and the previous-record hash links. The desktop package schedules this check shortly after boot and approximately hourly. Its result is published as `/var/lib/@OS_ID@-guard/log-integrity.json`, a root-owned read-only status file that Paksa AI can inspect without privileged execution. A mismatch is an integrity warning; missing or stale results are not passes.
+
+The current event format does not keep an independently protected checksum of the final record. A clean check therefore confirms internal link consistency only; it cannot rule out a final-record edit or tail truncation. Local event logs are not immutable against a privileged attacker. Use an independently administered log collector for stronger evidence retention.
