@@ -2583,7 +2583,6 @@ class MainWindow(QMainWindow):
             request_path,
             'org.freedesktop.portal.Request',
             'Response',
-            self,
             self._on_window_capture_response,
         ):
             QMessageBox.warning(self, 'Window capture unavailable', 'Could not subscribe to the desktop permission response.')
