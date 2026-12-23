@@ -145,3 +145,8 @@ The Security check dialog runs local status commands only. It does not elevate p
 ## Local action audit
 
 For exact supported local state-changing requests, Paksa AI records the request, the user's approval or decline, and the local handler's reported outcome. The JSONL audit is stored at `$XDG_STATE_HOME/paksa-ai/local-action-audit.jsonl` (or `~/.local/state/paksa-ai/local-action-audit.jsonl`) with owner-only directory and file permissions. Records contain a timestamp, event type, allowlisted action ID and short display title only. Raw prompts, notification bodies, credentials, shell commands and executable arguments are not recorded. The log rotates when it grows beyond 1 MiB, retaining one previous file. Audit-write failure does not grant permission, block an otherwise approved action, or change its execution result. The recorded outcome reflects the local handler's response and is not independent proof of the resulting device state.
+
+
+## Reviewing local action history
+
+The **Action history** button opens a read-only viewer for the local action audit. It lists newest entries first and supports text search by action title or ID, filtering by requested, approved, declined, completed or failed event, and manual refresh. It reads both the current audit and the single rotated file, skipping malformed or oversized records. The viewer does not provide controls to replay, approve, undo or execute an action. The reported completed/failed status is based on the local handler's response, not independent device-state verification.
