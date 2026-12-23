@@ -123,7 +123,7 @@ def _save_assistant_memory(items):
         descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(descriptor, 'w', encoding='utf-8') as output:
             json.dump([item.strip() for item in items], output, ensure_ascii=False, indent=2)
-            output.write('\\n')
+            output.write('\n')
         os.replace(temporary, path)
         os.chmod(path, 0o600)
     finally:
@@ -1857,6 +1857,12 @@ class MainWindow(QMainWindow):
         self.plan_button = QPushButton('Plan task')
         self.plan_button.setToolTip('Ask Paksa AI to produce a structured, step-by-step plan. Planning does not execute actions.')
         self.plan_button.clicked.connect(lambda: self.send_message(planning=True))
+        self.save_plan_button = QPushButton('Save plan')
+        self.save_plan_button.setToolTip('Save the latest completed task plan as a Markdown file.')
+        self.save_plan_button.setEnabled(False)
+        self.save_plan_button.clicked.connect(self.save_plan)
+        self.last_plan_text = ''
+        self.pending_plan_request = False
         self.file_tools_button = QPushButton('File tools')
         self.file_tools_button.setToolTip('Create folders, rename or move files, and delete files with confirmation. Limited to your home folder.')
         self.file_tools_button.clicked.connect(self.open_file_tools)
@@ -1921,6 +1927,7 @@ class MainWindow(QMainWindow):
         bottom.addWidget(self.stop_audio_button)
         bottom.addWidget(self.status, 1)
         bottom.addWidget(self.plan_button)
+        bottom.addWidget(self.save_plan_button)
         bottom.addWidget(self.send_button)
         layout = QVBoxLayout()
         layout.addLayout(top)
@@ -2044,6 +2051,24 @@ class MainWindow(QMainWindow):
 
     def open_memory(self):
         AssistantMemoryDialog(self).exec()
+
+    def save_plan(self):
+        if not self.last_plan_text:
+            QMessageBox.information(self, 'No saved plan', 'Create a task plan before saving it.')
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self, 'Save Paksa AI task plan', 'paksa-ai-plan.md', 'Markdown files (*.md)'
+        )
+        if not path:
+            return
+        if not path.lower().endswith('.md'):
+            path += '.md'
+        try:
+            with open(path, 'w', encoding='utf-8') as output:
+                output.write(self.last_plan_text.rstrip() + '\n')
+            self.status.setText('Task plan saved')
+        except OSError as exc:
+            QMessageBox.warning(self, 'Could not save plan', str(exc))
 
     def open_settings(self):
         dialog = SettingsDialog(self)
@@ -2670,8 +2695,11 @@ class MainWindow(QMainWindow):
         self.pending_attachments.clear()
         self.prompt.clear()
         self.send_button.setEnabled(False)
+        self.pending_plan_request = bool(planning)
+        if planning:
+            self.save_plan_button.setEnabled(False)
         self.status.setText(('Planning with ' if planning else 'Thinking with ') + ('your ChatGPT plan…' if auth_type == 'chatgpt' else 'OpenAI API…'))
-        memory_context = '\\n'.join(_load_assistant_memory())
+        memory_context = '\n'.join(_load_assistant_memory())
         self.worker = ResponseWorker(api_key, model, list(self.messages), auth_type=auth_type, profile=self.chatgpt_profile, memory_context=memory_context, planning=planning)
         self.transcript.appendPlainText('Paksa AI')
         self.worker.chunk_received.connect(self.on_chunk)
@@ -2689,6 +2717,10 @@ class MainWindow(QMainWindow):
 
     def on_success(self, answer):
         self.messages.append({'role': 'assistant', 'content': answer})
+        if self.pending_plan_request:
+            self.last_plan_text = answer
+            self.save_plan_button.setEnabled(True)
+        self.pending_plan_request = False
         cursor = self.transcript.textCursor()
         cursor.movePosition(cursor.MoveOperation.End)
         cursor.insertText('\n\n')
@@ -2696,6 +2728,7 @@ class MainWindow(QMainWindow):
         self.status.setText('Ready')
 
     def on_failure(self, error):
+        self.pending_plan_request = False
         if self.messages and self.messages[-1].get('role') == 'user':
             self.messages.pop()
         cursor = self.transcript.textCursor()
