@@ -604,6 +604,98 @@ def _record_local_action_event(request, event):
         return False
 
 
+def _read_local_action_audit(limit=500):
+    path = _local_action_audit_path()
+    if not os.path.isfile(path):
+        return []
+    entries = []
+    for candidate in (path + '.1', path):
+        if not os.path.isfile(candidate):
+            continue
+        try:
+            with open(candidate, 'r', encoding='utf-8') as history:
+                for line in history:
+                    if len(line) > 4096:
+                        continue
+                    try:
+                        item = json.loads(line)
+                    except (json.JSONDecodeError, UnicodeDecodeError):
+                        continue
+                    if not isinstance(item, dict):
+                        continue
+                    event = item.get('event')
+                    action_id = item.get('action_id')
+                    title = item.get('title')
+                    timestamp = item.get('timestamp')
+                    if (event not in ('requested', 'approved', 'declined', 'completed', 'failed')
+                            or not isinstance(action_id, str) or not re.fullmatch(r'[a-z0-9_.-]{1,80}', action_id)
+                            or not isinstance(title, str) or not title or len(title) > 160
+                            or not isinstance(timestamp, str) or len(timestamp) > 40):
+                        continue
+                    entries.append({'timestamp': timestamp, 'event': event, 'action_id': action_id, 'title': title})
+        except OSError:
+            continue
+    return entries[-max(1, min(int(limit), 1000)):]
+
+
+class LocalActionHistoryDialog(QDialog):
+    """Read-only view of minimal local action approval audit records."""
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle('Paksa AI — Local action history')
+        self.setMinimumSize(680, 460)
+        self.search = QLineEdit()
+        self.search.setPlaceholderText('Search action title or ID')
+        self.event_filter = QComboBox()
+        self.event_filter.addItems(['All events', 'Requested', 'Approved', 'Declined', 'Completed', 'Failed'])
+        self.entries = _read_local_action_audit()
+        self.list = QListWidget()
+        self.summary = QLabel()
+        self.search.textChanged.connect(self.refresh)
+        self.event_filter.currentTextChanged.connect(self.refresh)
+        note = QLabel(
+            'Read-only audit of supported local actions. Entries contain action metadata only, '
+            'not prompts, credentials or command text. Outcomes reflect the local handler response.'
+        )
+        note.setWordWrap(True)
+        filters = QHBoxLayout()
+        filters.addWidget(self.search, 1)
+        filters.addWidget(self.event_filter)
+        layout = QVBoxLayout(self)
+        layout.addWidget(note)
+        layout.addLayout(filters)
+        layout.addWidget(self.summary)
+        layout.addWidget(self.list, 1)
+        buttons = QHBoxLayout()
+        refresh_button = QPushButton('Refresh')
+        close_button = QPushButton('Close')
+        refresh_button.clicked.connect(self.reload)
+        close_button.clicked.connect(self.accept)
+        buttons.addWidget(refresh_button)
+        buttons.addStretch(1)
+        buttons.addWidget(close_button)
+        layout.addLayout(buttons)
+        self.refresh()
+
+    def reload(self):
+        self.entries = _read_local_action_audit()
+        self.refresh()
+
+    def refresh(self):
+        query = self.search.text().strip().casefold()
+        selected = self.event_filter.currentText().lower()
+        matches = [entry for entry in reversed(self.entries)
+                   if (selected == 'all events' or entry['event'] == selected)
+                   and (not query or query in entry['title'].casefold() or query in entry['action_id'].casefold())]
+        self.list.clear()
+        for entry in matches:
+            self.list.addItem(
+                entry['timestamp'] + '  |  ' + entry['event'].upper() + '  |  '
+                + entry['title'] + '  [' + entry['action_id'] + ']'
+            )
+        self.summary.setText(str(len(matches)) + ' matching events · ' + str(len(self.entries)) + ' loaded')
+
+ 
 def _read_file_history(limit=100):
     path = _file_history_path()
     if not os.path.isfile(path):
@@ -2509,6 +2601,9 @@ class MainWindow(QMainWindow):
         self.memory_button = QPushButton('Memory')
         self.memory_button.setToolTip('Review, edit, add or delete local assistant memory notes.')
         self.memory_button.clicked.connect(self.open_memory)
+        self.action_history_button = QPushButton('Action history')
+        self.action_history_button.setToolTip('Review local action requests, approvals, declines and handler outcomes.')
+        self.action_history_button.clicked.connect(self.open_action_history)
         self.workflows_button = QPushButton('Workflows')
         self.workflows_button.setToolTip('Create and run approved desktop workflows using allowlisted applications.')
         self.workflows_button.clicked.connect(self.open_workflows)
@@ -2585,6 +2680,7 @@ class MainWindow(QMainWindow):
         top.addWidget(self.auto_save_button)
         top.addWidget(self.file_tools_button)
         top.addWidget(self.workflows_button)
+        top.addWidget(self.action_history_button)
         top.addWidget(self.memory_button)
         top.addWidget(self.settings_button)
         bottom = QHBoxLayout()
@@ -2811,6 +2907,10 @@ class MainWindow(QMainWindow):
     def open_file_tools(self):
         FileToolsDialog(self).exec()
 
+
+    def open_action_history(self):
+        dialog = LocalActionHistoryDialog(self)
+        dialog.exec()
 
     def open_workflows(self):
         DesktopWorkflowDialog(self).exec()
