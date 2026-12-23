@@ -15,5 +15,5 @@ if findmnt -no OPTIONS /tmp | grep -qw noexec; then  # oscap starts helpers from
   mount -o remount,bind,exec /tmp; echo "Ignore the rule about noexec on /tmp: it is set, but not for this check."
 fi
 oscap xccdf eval --profile "xccdf_org.ssgproject.content_profile_cis_level${level}_workstation" --report "$report" "$rules" > "$out" || [ $? = 2 ]
-awk -F'\t' '$1 == "Title" {t = $2} $1 == "Result" {n[$2]++; if ($2 == "fail") print "fail  " t} END {print ""; for (r in n) print n[r], r}' "$out"
+awk -F'\r?\t' '$1 == "Title" {t = $2} $1 == "Result" {n[$2]++; if ($2 == "fail") print "fail  " t} END {print ""; for (r in n) print n[r], r}' "$out"
 echo "All details: $report"
