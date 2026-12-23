@@ -2013,18 +2013,25 @@ def _system_status():
 def _load_paksa_guard_alerts(limit=20):
     """Read only this user's Paksa Guard event feed; never access the root event log."""
     path = f'/var/lib/paksa-guard/users/{os.getuid()}.json'
+    descriptor = -1
     try:
-        info = os.lstat(path)
+        flags = os.O_RDONLY | getattr(os, 'O_CLOEXEC', 0) | getattr(os, 'O_NOFOLLOW', 0)
+        descriptor = os.open(path, flags)
+        info = os.fstat(descriptor)
         if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
             return None, 'The personal Guard alert file is not a safe, user-owned file.'
         if info.st_size > 65536:
             return None, 'The personal Guard alert file is larger than the permitted read limit.'
-        with open(path, 'r', encoding='utf-8') as source:
+        with os.fdopen(descriptor, 'r', encoding='utf-8') as source:
+            descriptor = -1
             payload = json.load(source)
     except FileNotFoundError:
         return [], ''
     except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         return None, 'Paksa Guard alerts could not be read safely.'
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
     if not isinstance(payload, list):
         return None, 'The Paksa Guard alert file has an unexpected format.'
     events = []
@@ -2084,6 +2091,7 @@ def handle_local_command(text):
             '• Maintenance: check for available system updates (read-only); open the software center to install updates.\n'
             '• Workflows: create and run saved desktop routines from allowlisted apps using the Workflows button.\n'
             '• Notifications: say “notify me <message>” to show a desktop notification.\n'
+            '• Security: “review security alerts” reads your personal Paksa Guard alerts (read-only).\n'
             'These are local, allowlisted actions. Paksa AI never runs arbitrary shell commands.'
         )
     if command in ('system status', 'show system status', 'check system status', 'system info', 'computer status', 'device status', 'battery status', 'what is my battery level', 'how much disk space', 'how much ram', 'how is my computer'):
