@@ -91,3 +91,5 @@ Do not publish exploitable vulnerabilities in public issues. Use GitHub's privat
 ## Guard event-log verification
 
 Paksa Guard performs a scheduled, local check of event structure and hash links. Paksa AI can read the root-owned status file through a read-only interface and does not need root privileges. The check distinguishes mismatch, unavailable, stale and internally consistent results. Internal consistency is not proof of tamper-proof integrity: the final event is not independently anchored, and privileged attackers can alter local logs. For higher assurance, forward events to an independently administered log collector.
+
+A stronger future design is specified in [Guard remote log anchoring](../docs/GUARD-REMOTE-ANCHORING.md). It requires a separately administered collector and signed durable receipts. Existing syslog-over-TLS forwarding does not provide those guarantees; remote anchoring is not yet implemented.
