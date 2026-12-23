@@ -9,7 +9,7 @@ out = pathlib.Path(sys.argv[1])
 conf = dict(re.findall(r'^(\w+)="([^"]*)"', (ROOT / "config/os.conf").read_text(), re.M))
 NAME, REPO, ACCENT = conf["OS_NAME"], conf["OS_URL"], conf["ACCENT"]
 MENU = ["Home", "Getting Started", "System Requirements", "Download and Verify", "Install and First Boot", "Desktop and Applications", "Paksa AI",
-        "Security and Privacy", "Troubleshooting", "Updates and Signing", "Customization", "Build from Source", "Architecture", "Contributing"]
+        "Security and Privacy", "Paksa Guard and Company Controls", "Daily Jobs", "Troubleshooting", "Updates and Signing", "Customization", "Build from Source", "Architecture", "Contributing"]
 
 CSS = """
 :root{color-scheme:light dark;--bg:#fff;--soft:#f3f6f6;--text:#1c2526;--dim:#566365;--line:#dbe3e3;--link:#0d6b60;--accent:ACCENT}
