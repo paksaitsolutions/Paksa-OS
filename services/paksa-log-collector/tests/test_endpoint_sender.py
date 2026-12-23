@@ -75,11 +75,16 @@ class AnchorTests(unittest.TestCase):
     def test_tampered_local_prefix_rejected(self):
         with tempfile.TemporaryDirectory() as folder:
             MODULE.LOG = str(Path(folder) / "events.jsonl")
-            first = json.dumps({"id": 1, "time": 1, "level": "notice", "title": "x",
-                                "text": "x", "uid": None, "frozen": [], "previous": hashlib.sha256(b"").hexdigest()}).encode() + b"\n"
+            original_first = json.dumps({"id": 1, "time": 1, "level": "notice", "title": "x",
+                                         "text": "original", "uid": None, "frozen": [],
+                                         "previous": hashlib.sha256(b"").hexdigest()}).encode() + b"\\n"
+            changed_first = json.dumps({"id": 1, "time": 1, "level": "notice", "title": "x",
+                                        "text": "tampered", "uid": None, "frozen": [],
+                                        "previous": hashlib.sha256(b"").hexdigest()}).encode() + b"\\n"
             second = json.dumps({"id": 2, "time": 1, "level": "notice", "title": "x",
-                                 "text": "changed", "uid": None, "frozen": [], "previous": hashlib.sha256(first).hexdigest()}).encode() + b"\n"
-            Path(MODULE.LOG).write_bytes(first + second)
+                                 "text": "second", "uid": None, "frozen": [],
+                                 "previous": hashlib.sha256(original_first).hexdigest()}).encode() + b"\\n"
+            Path(MODULE.LOG).write_bytes(changed_first + second)
             os.chmod(MODULE.LOG, 0o600)
             with self.assertRaises(MODULE.AnchorError):
                 MODULE.read_batch(1)
