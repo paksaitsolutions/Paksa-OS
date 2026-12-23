@@ -130,3 +130,7 @@ For protocol, OAuth, limits and implementation detail, read [docs/CHATGPT-INTEGR
 ## Reviewing local action history
 
 Use **Action history** in the Paksa AI toolbar to inspect local action events. The viewer shows newest entries first and supports search by action title or ID, event filtering and manual refresh. It is read-only: it cannot replay actions, approve requests or change system state. It reads the active and one rotated audit file and ignores malformed records.
+
+## Local Paksa Guard incident report
+
+Ask Paksa AI **incident report**, **review security incident** or **show security incident report** to build a local chronological review of the current user's Guard alerts. It summarizes the time window, severity totals and repeated titles, then lists the individual observations with any recorded frozen-process count and user decision. The report uses up to 50 events from the personal feed. It does not infer causality, prove compromise, access the privileged event log or control processes.
