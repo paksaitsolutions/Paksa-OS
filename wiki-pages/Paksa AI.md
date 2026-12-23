@@ -142,3 +142,7 @@ Do not use assistant memory as a password manager. Do not attach secrets, privat
 - **No document text extracted:** confirm supported type and, for PDFs, selectable text.
 
 For implementation details, see the [full integration guide](https://github.com/paksaitsolutions/Paksa-OS/blob/main/docs/CHATGPT-INTEGRATION.md).
+
+## Local action audit
+
+For supported local state-changing requests, Paksa AI writes a minimal local audit trail for requested, approved, declined, completed and failed outcomes. It stores only timestamp, event type, allowlisted action ID and short title; it does not store raw prompts, notification text, credentials, shell commands or executable arguments. The JSONL file is kept in the user's Paksa AI state directory with owner-only permissions and rotates at 1 MiB. A recorded completion reflects the local handler's response, not independent verification of device state.
