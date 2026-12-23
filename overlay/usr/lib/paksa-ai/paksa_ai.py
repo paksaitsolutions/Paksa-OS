@@ -638,7 +638,7 @@ LOCAL_APPS = {
     'terminal': ['konsole'], 'console': ['konsole'],
     'text editor': ['kate'], 'kate': ['kate'],
     'calculator': ['kcalc'], 'settings': ['systemsettings'],
-    'system settings': ['systemsettings'], 'software center': ['plasma-discover'],
+    'system settings': ['systemsettings'], 'system monitor': ['plasma-systemmonitor'], 'software center': ['plasma-discover'],
     'software': ['plasma-discover'], 'screenshot': ['spectacle'],
     'photos': ['gwenview'], 'video player': ['vlc'],
     'music player': ['elisa'], 'office': ['libreoffice'],
@@ -724,7 +724,7 @@ def handle_local_command(text):
             '• Controls: volume up/down/mute/unmute; Wi-Fi on/off; Bluetooth on/off; lock screen.\n'
             'These are local, allowlisted actions. Paksa AI never runs arbitrary shell commands.'
         )
-    if command in ('system status', 'system info', 'computer status', 'device status', 'battery status', 'how is my computer'):
+    if command in ('system status', 'show system status', 'check system status', 'system info', 'computer status', 'device status', 'battery status', 'what is my battery level', 'how much disk space', 'how much ram', 'how is my computer'):
         try:
             return True, _system_status()
         except Exception as exc:
@@ -733,8 +733,10 @@ def handle_local_command(text):
     response = ''
     commands = {
         'volume up': (['wpctl', 'set-volume', '@DEFAULT_AUDIO_SINK@', '5%+'], 'Volume increased by 5%.'),
+        'turn volume up': (['wpctl', 'set-volume', '@DEFAULT_AUDIO_SINK@', '5%+'], 'Volume increased by 5%.'),
         'increase volume': (['wpctl', 'set-volume', '@DEFAULT_AUDIO_SINK@', '5%+'], 'Volume increased by 5%.'),
         'volume down': (['wpctl', 'set-volume', '@DEFAULT_AUDIO_SINK@', '5%-'], 'Volume decreased by 5%.'),
+        'turn volume down': (['wpctl', 'set-volume', '@DEFAULT_AUDIO_SINK@', '5%-'], 'Volume decreased by 5%.'),
         'decrease volume': (['wpctl', 'set-volume', '@DEFAULT_AUDIO_SINK@', '5%-'], 'Volume decreased by 5%.'),
         'mute': (['wpctl', 'set-mute', '@DEFAULT_AUDIO_SINK@', '1'], 'Audio muted.'),
         'mute volume': (['wpctl', 'set-mute', '@DEFAULT_AUDIO_SINK@', '1'], 'Audio muted.'),
@@ -742,12 +744,19 @@ def handle_local_command(text):
         'unmute volume': (['wpctl', 'set-mute', '@DEFAULT_AUDIO_SINK@', '0'], 'Audio unmuted.'),
         'wifi on': (['nmcli', 'radio', 'wifi', 'on'], 'Wi-Fi enabled.'),
         'turn wifi on': (['nmcli', 'radio', 'wifi', 'on'], 'Wi-Fi enabled.'),
+        'turn on wifi': (['nmcli', 'radio', 'wifi', 'on'], 'Wi-Fi enabled.'),
         'wifi off': (['nmcli', 'radio', 'wifi', 'off'], 'Wi-Fi disabled.'),
         'turn wifi off': (['nmcli', 'radio', 'wifi', 'off'], 'Wi-Fi disabled.'),
+        'turn off wifi': (['nmcli', 'radio', 'wifi', 'off'], 'Wi-Fi disabled.'),
         'bluetooth on': (['bluetoothctl', 'power', 'on'], 'Bluetooth enabled.'),
+        'turn on bluetooth': (['bluetoothctl', 'power', 'on'], 'Bluetooth enabled.'),
         'bluetooth off': (['bluetoothctl', 'power', 'off'], 'Bluetooth disabled.'),
+        'turn off bluetooth': (['bluetoothctl', 'power', 'off'], 'Bluetooth disabled.'),
         'lock screen': (['loginctl', 'lock-session'], 'Locking the screen.'),
         'lock my computer': (['loginctl', 'lock-session'], 'Locking the screen.'),
+        'lock my screen': (['loginctl', 'lock-session'], 'Locking the screen.'),
+        'brightness up': (['brightnessctl', 'set', '+5%'], 'Screen brightness increased by 5%.'),
+        'brightness down': (['brightnessctl', 'set', '5%-'], 'Screen brightness decreased by 5%.'),
     }
     if command in commands:
         action, response = commands[command]
