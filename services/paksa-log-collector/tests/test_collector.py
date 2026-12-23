@@ -73,7 +73,7 @@ class CollectorTests(unittest.TestCase):
 
     def test_rejects_interior_batch_mutation_even_when_final_line_unchanged(self):
         first = self.event_line(1, b"")
-        second = self.event_line(2, (first + "\\n").encode())
+        second = self.event_line(2, (first + "\n").encode())
         payload = self.batch([first, second])
         self.collector.accept("test-device", payload)
         changed_first = self.event_line(1, b"", "mutated first event")
@@ -124,7 +124,7 @@ class CollectorTests(unittest.TestCase):
     def test_rejects_gap_after_existing_checkpoint(self):
         first = self.event_line(1, b"")
         self.collector.accept("test-device", self.batch([first]))
-        third = self.event_line(3, (first + "\\n").encode())
+        third = self.event_line(3, (first + "\n").encode())
         with self.assertRaisesRegex(Reject, "sequence gap"):
             self.collector.accept("test-device", self.batch([third], first=3))
 
