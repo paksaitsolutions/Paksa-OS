@@ -35,5 +35,5 @@ rel=$(apt-ftparchive -o APT::FTPArchive::Release::Origin="$OS_NAME" -o APT::FTPA
 printf '%s\n' "$rel" > dists/stable/Release
 "${g[@]}" --local-user "$key" --digest-algo SHA512 --clearsign -o dists/stable/InRelease dists/stable/Release
 "${g[@]}" --local-user "$key" --digest-algo SHA512 --armor --detach-sign -o dists/stable/Release.gpg dists/stable/Release
-printf '<!doctype html><meta charset="utf-8"><title>%s updates</title><p>Updates for <a href="%s">%s</a>. Installed computers get them automatically.</p>\n' "$OS_NAME" "$OS_URL" "$OS_NAME" > index.html
+[ -e index.html ] || printf '<!doctype html><meta charset="utf-8"><title>%s updates</title><p>Updates for <a href="%s">%s</a>. Installed computers get them automatically.</p>\n' "$OS_NAME" "$OS_URL" "$OS_NAME" > index.html
 echo "Ready to publish $OS_ID-desktop $new, signed with $key"

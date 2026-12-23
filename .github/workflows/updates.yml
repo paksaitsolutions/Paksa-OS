@@ -20,13 +20,18 @@ jobs:
           mode=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type) || mode=unknown
           [ "$mode" = workflow ] || { echo "::error::In Settings > Pages, set Source to 'GitHub Actions'. It is now '$mode', so the next push would replace the updates with the README."; exit 1; }
       - uses: actions/checkout@v7
-      - run: sudo apt-get update -q && sudo apt-get install -y -q shellcheck python3-yaml librsvg2-bin imagemagick fonts-inter
+      - run: sudo apt-get update -q && sudo apt-get install -y -q shellcheck python3-yaml librsvg2-bin imagemagick fonts-inter python3-markdown
       - run: scripts/check.sh --packages
       - run: scripts/package.sh packages
       - uses: actions/upload-artifact@v7
         with:
           name: packages
           path: packages/
+      - run: scripts/build-site.py site
+      - uses: actions/upload-artifact@v7
+        with:
+          name: site
+          path: site/
   # Separate, so the signing key is never on the computer that builds. The "updates" environment asks for approval first.
   sign:
     needs: build
@@ -40,6 +45,10 @@ jobs:
         with:
           name: packages
           path: packages
+      - uses: actions/download-artifact@v8
+        with:
+          name: site
+          path: site
       - run: scripts/publish-updates.sh packages site
         env:
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
@@ -48,6 +57,7 @@ jobs:
           path: site
   publish:
     needs: sign
+    concurrency: website
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

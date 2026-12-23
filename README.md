@@ -205,6 +205,7 @@ overlay/    Files copied into the system
 packaging/  Install and removal scripts for the Paksa OS packages
 scripts/    Build steps
 docs/       Guides, and images used in this README
+wiki-pages/ Pages of the project website, https://paksaitsolutions.github.io/Paksa-OS/
 ```
 
 Everything Paksa OS adds is in two packages: `paksa-desktop` (theme, defaults, security settings, Paksa OS Center and Paksa AI) and `paksa-installer`, which removes itself after installation. Run `scripts/package.sh` to build only these, in seconds and without root. To try your build on an installed system, run `sudo apt install ./output/packages/paksa-desktop_*.deb` on it. See [docs/UPDATES.md](docs/UPDATES.md) for publishing signed updates to everyone.

@@ -1,0 +1,36 @@
+# Builds the project website from wiki-pages/, and keeps the published updates that share the same address.
+name: Website
+on:
+  push:
+    branches: [main]
+    paths: ["wiki-pages/**", "docs/images/**", "config/os.conf", "scripts/build-site.py", "scripts/keep-updates.sh", ".github/workflows/website.yml"]
+  workflow_run:         # pages may have changed while an update waited for approval
+    workflows: [Publish updates]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency: website    # never at the same time as publishing updates
+jobs:
+  website:
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - run: sudo apt-get update -q && sudo apt-get install -y -q python3-markdown gnupg gpgv curl
+      - run: scripts/build-site.py site
+      - run: scripts/keep-updates.sh site
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - uses: actions/deploy-pages@v5
+        id: deploy
