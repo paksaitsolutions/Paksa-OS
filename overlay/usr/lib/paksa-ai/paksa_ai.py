@@ -424,6 +424,150 @@ class FileToolsDialog(QDialog):
         QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.expanduser('~')))
 
 
+class DesktopWorkflowDialog(QDialog):
+    """Saved, user-approved workflows composed only of allowlisted desktop apps."""
+    SETTINGS_KEY = 'desktop_workflows'
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle('Paksa AI — Desktop workflows')
+        self.setMinimumWidth(520)
+        self.settings = QSettings('PaksaIT', 'PaksaAI')
+        self.workflows = self.settings.value(self.SETTINGS_KEY, {})
+        if not isinstance(self.workflows, dict):
+            self.workflows = {}
+        self.summary = QLabel()
+        self.summary.setWordWrap(True)
+        create_button = QPushButton('Create workflow')
+        run_button = QPushButton('Run workflow')
+        delete_button = QPushButton('Delete workflow')
+        close_button = QPushButton('Close')
+        create_button.clicked.connect(self.create_workflow)
+        run_button.clicked.connect(self.run_workflow)
+        delete_button.clicked.connect(self.delete_workflow)
+        close_button.clicked.connect(self.accept)
+        layout = QVBoxLayout(self)
+        layout.addWidget(QLabel('Build repeatable desktop routines from installed, allowlisted apps. No shell commands or scripts are accepted.'))
+        layout.addWidget(self.summary)
+        for button in (create_button, run_button, delete_button, close_button):
+            layout.addWidget(button)
+        self.refresh_summary()
+
+    def refresh_summary(self):
+        if not self.workflows:
+            self.summary.setText('No saved workflows yet.')
+            return
+        lines = []
+        for name, apps in sorted(self.workflows.items()):
+            if isinstance(apps, list):
+                lines.append(name + ': ' + ' → '.join(str(app) for app in apps))
+        self.summary.setText('\n'.join(lines) if lines else 'No valid saved workflows.')
+
+    def save_workflows(self):
+        self.settings.setValue(self.SETTINGS_KEY, self.workflows)
+        self.settings.sync()
+
+    def create_workflow(self):
+        name, accepted = QInputDialog.getText(self, 'New workflow', 'Workflow name:')
+        name = name.strip()
+        if not accepted:
+            return
+        if not name or len(name) > 60 or any(ord(char) < 32 for char in name):
+            QMessageBox.warning(self, 'Invalid name', 'Use a name of 1–60 printable characters.')
+            return
+        if name in self.workflows:
+            QMessageBox.warning(self, 'Name already exists', 'Choose a different workflow name.')
+            return
+        apps = []
+        choices = sorted(LOCAL_APPS)
+        while True:
+            app, chosen = QInputDialog.getItem(
+                self, 'Add application', 'Choose an application. Cancel when the workflow is complete:',
+                choices, 0, False
+            )
+            if not chosen:
+                break
+            if app not in LOCAL_APPS:
+                QMessageBox.warning(self, 'Unsupported application', 'That application is not allowlisted.')
+                return
+            apps.append(app)
+            if len(apps) >= 12:
+                break
+        if not apps:
+            QMessageBox.information(self, 'No applications selected', 'The workflow was not saved.')
+            return
+        self.workflows[name] = apps
+        self.save_workflows()
+        self.refresh_summary()
+        QMessageBox.information(self, 'Workflow saved', 'Saved workflow "' + name + '" with ' + str(len(apps)) + ' application(s).')
+
+    def selected_workflow(self):
+        names = sorted(name for name, apps in self.workflows.items() if isinstance(apps, list) and apps)
+        if not names:
+            QMessageBox.information(self, 'No workflows', 'Create a workflow first.')
+            return None
+        name, accepted = QInputDialog.getItem(self, 'Select workflow', 'Workflow:', names, 0, False)
+        return (name, self.workflows[name]) if accepted else None
+
+    def run_workflow(self):
+        selected = self.selected_workflow()
+        if not selected:
+            return
+        name, apps = selected
+        if len(apps) > 12 or any(app not in LOCAL_APPS for app in apps):
+            QMessageBox.warning(self, 'Workflow rejected', 'This workflow contains unsupported entries. Nothing was launched.')
+            return
+        resolved = []
+        missing = []
+        for app in apps:
+            command = LOCAL_APPS[app]
+            executable = shutil.which(command[0])
+            if not executable:
+                missing.append(app)
+            else:
+                resolved.append((app, [executable] + command[1:]))
+        if missing:
+            QMessageBox.warning(self, 'Applications unavailable', 'Install or enable these applications first: ' + ', '.join(missing) + '. Nothing was launched.')
+            return
+        preview = 'Run "' + name + '"?\n\n' + '\n'.join('• ' + app for app in apps)
+        if QMessageBox.question(
+            self, 'Approve desktop workflow', preview,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        ) != QMessageBox.StandardButton.Yes:
+            return
+        launched = []
+        try:
+            for app, command in resolved:
+                subprocess.Popen(
+                    command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL, start_new_session=True,
+                )
+                launched.append(app)
+        except OSError as exc:
+            QMessageBox.warning(
+                self, 'Workflow partially completed',
+                'Started: ' + ', '.join(launched) + '\nCould not start ' + app + ': ' + str(exc)
+            )
+            return
+        QMessageBox.information(self, 'Workflow started', 'Started ' + str(len(launched)) + ' application(s).')
+
+    def delete_workflow(self):
+        selected = self.selected_workflow()
+        if not selected:
+            return
+        name, _ = selected
+        if QMessageBox.question(
+            self, 'Delete workflow', 'Delete the saved workflow "' + name + '"?',
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        ) != QMessageBox.StandardButton.Yes:
+            return
+        self.workflows.pop(name, None)
+        self.save_workflows()
+        self.refresh_summary()
+
+
 class SettingsDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -1429,6 +1573,9 @@ class MainWindow(QMainWindow):
         self.file_tools_button = QPushButton('File tools')
         self.file_tools_button.setToolTip('Create folders, rename or move files, and delete files with confirmation. Limited to your home folder.')
         self.file_tools_button.clicked.connect(self.open_file_tools)
+        self.workflows_button = QPushButton('Workflows')
+        self.workflows_button.setToolTip('Create and run approved desktop workflows using allowlisted applications.')
+        self.workflows_button.clicked.connect(self.open_workflows)
         self.settings_button = QPushButton('Settings')
         self.settings_button.clicked.connect(self.open_settings)
         self.new_chat_button = QPushButton('New chat')
@@ -1466,6 +1613,7 @@ class MainWindow(QMainWindow):
         top.addWidget(self.new_chat_button)
         top.addWidget(self.export_button)
         top.addWidget(self.file_tools_button)
+        top.addWidget(self.workflows_button)
         top.addWidget(self.settings_button)
         bottom = QHBoxLayout()
         bottom.addWidget(self.image_button)
@@ -1593,6 +1741,10 @@ class MainWindow(QMainWindow):
 
     def open_file_tools(self):
         FileToolsDialog(self).exec()
+
+
+    def open_workflows(self):
+        DesktopWorkflowDialog(self).exec()
 
     def open_settings(self):
         dialog = SettingsDialog(self)
