@@ -1,38 +1,44 @@
 # Download and Verify
 
-## Build artifact from GitHub Actions
+## Build an ISO with GitHub Actions
 
-The repository defines a manual GitHub Actions workflow:
+The repository defines a manually triggered **Build ISO** workflow.
 
-1. Open the repository's **Actions** tab.
-2. Select **Build ISO**.
-3. Choose **Run workflow** on the intended branch/commit.
-4. Wait for the workflow to finish successfully.
-5. Open that run and download the artifact named `iso`.
-6. Extract the artifact and locate the ISO and its SHA-256 checksum.
+1. Open [Actions → Build ISO](https://github.com/paksaitsolutions/Paksa-OS/actions/workflows/build.yml).
+2. Select **Run workflow** on the branch and commit you intend to test.
+3. Wait for the workflow to finish successfully.
+4. Open the workflow run and download the artifact named `iso`.
+5. Extract the artifact to access the ISO and SHA-256 checksum.
 
-Workflow: [Build ISO](https://github.com/paksaitsolutions/Paksa-OS/actions/workflows/build.yml)
-
-The workflow runs on an Ubuntu 24.04 GitHub-hosted runner, invokes `sudo ./build.sh`, uploads the `output/` directory as an artifact, and generates a GitHub build-provenance attestation for the ISO.
+The workflow runs on an Ubuntu 24.04 GitHub-hosted runner, executes `sudo ./build.sh`, uploads `output/`, and creates a GitHub build-provenance attestation for the ISO. An artifact exists only after a successful run.
 
 ## Verify provenance
 
-Install the [GitHub CLI](https://cli.github.com/) and run from the directory containing the ISO:
+Install the [GitHub CLI](https://cli.github.com/) and verify the exact ISO filename:
 
 ```bash
 gh attestation verify paksa-1.0-amd64.iso --repo paksaitsolutions/Paksa-OS
 ```
 
-Use the exact ISO filename produced by the workflow if it differs. Attestation verification checks that the artifact was built in the repository's GitHub Actions context.
+Use the actual filename produced by the workflow if it differs. Provenance verification checks that the artifact was built in the expected repository workflow context.
 
-## Verify the checksum
+## Verify file integrity
+
+From the directory containing the ISO and checksum file:
 
 ```bash
 sha256sum -c paksa-1.0-amd64.iso.sha256
 ```
 
-The filename must match the generated checksum file and ISO. A successful checksum confirms file integrity against that checksum; by itself it does not prove who produced the ISO. Provenance attestation provides a separate source check.
+A successful checksum confirms that the ISO matches the checksum file. A checksum alone does not establish who produced the file; provenance provides a separate origin check.
 
-## Important
+## Safe handling
 
-An artifact is only available after a successful workflow run. Check the run's commit SHA and branch before using the ISO. Treat third-party mirrors and files without a matching checksum/attestation as unverified.
+- Check the workflow's branch and commit SHA before using the artifact.
+- Do not use an ISO from an unknown mirror or file-sharing link.
+- Do not install an unverified image on a computer containing important data.
+- Re-verify after copying the ISO to removable media if you suspect corruption.
+
+## Release status
+
+A defined workflow is not the same as a published release. Check the repository's Actions and Releases pages for an actual successful build and release record.
