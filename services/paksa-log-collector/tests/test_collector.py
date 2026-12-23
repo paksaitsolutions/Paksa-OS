@@ -71,6 +71,16 @@ class CollectorTests(unittest.TestCase):
         second = self.collector.accept("test-device", payload)
         self.assertEqual(first, second)
 
+    def test_rejects_interior_batch_mutation_even_when_final_line_unchanged(self):
+        first = self.event_line(1, b"")
+        second = self.event_line(2, (first + "\\n").encode())
+        payload = self.batch([first, second])
+        self.collector.accept("test-device", payload)
+        changed_first = self.event_line(1, b"", "mutated first event")
+        payload["event_lines"] = [changed_first, second]
+        with self.assertRaisesRegex(Reject, "reused with different content"):
+            self.collector.accept("test-device", payload)
+
     def test_rejects_sequence_gap(self):
         line = self.event_line(2, b"")
         with self.assertRaisesRegex(Reject, "sequence gap"):
