@@ -13,7 +13,7 @@ rm -r "${FS:?}${debs:?}"
 printf 'export USERNAME="live"\nexport USERFULLNAME="Live session"\nexport HOST="%s"\nexport BUILD_SYSTEM="Ubuntu"\nexport FLAVOUR="%s"\n' "$OS_ID" "$OS_ID" > "$FS/etc/casper.conf"
 
 say "Validating Paksa AI runtime"
-in_fs python3 -c "import ast, PyQt6, keyring, pypdf, websocket; ast.parse(open('/usr/lib/paksa-ai/paksa_ai.py').read()); print('Paksa AI dependencies OK')"
+in_fs python3 -c "import ast, PyQt6, keyring, pypdf, websocket, jwt; ast.parse(open('/usr/lib/paksa-ai/paksa_ai.py').read()); print('Paksa AI dependencies OK')"
 
 say "System identity"
 # Drop Ubuntu's help links and news from the console login message.
