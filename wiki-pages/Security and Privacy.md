@@ -1,108 +1,89 @@
 # Security and Privacy
 
-Paksa OS applies security-focused system defaults. These controls reduce common risks but do not make any operating system invulnerable.
+Paksa OS combines Ubuntu security foundations with Paksa-specific controls. Security is layered: no single setting, scanner or monitoring service can guarantee that a computer is safe.
 
-## Security controls described by the project
+## Security layers
 
-| Control | Purpose / scope |
+| Layer | Purpose |
 |---|---|
-| Paksa Guard | Watches for signs of an attack on this computer and freezes the clearest ones, see below |
-| Office defaults | LibreOffice blocks unsigned macros and warns about hidden information before a document is shared or signed |
-| UFW firewall | Enabled in the customization step, with incoming traffic blocked by default |
-| AppArmor | Mandatory access-control framework for supported profiles/services |
-| Automatic updates | Uses unattended-upgrades for relevant updates |
-| Secure Boot support | Includes signed shim/GRUB boot components; firmware and platform configuration still matter |
-| Wayland | Provides application isolation boundaries compared with legacy X11; X11 apps can have weaker isolation |
-| Firefox hardening | Firefox installed from Mozilla's signed repository, with source pinning |
-| Login lockout | PAM configuration includes lockout after repeated incorrect passwords |
-| Kernel/network defaults | Additional hardening sysctl and kernel settings are shipped in the overlay |
-| ClamAV | On-demand file/folder scanning and updated signatures |
-| Safe open | Opens selected files in a restricted environment, as described by the README |
-| Metadata cleaning | Creates a metadata-cleaned copy using MAT2 tooling |
-| USB lock | Optional USB-device blocking while the session is locked |
-| Camera control | Provides a control to disable supported USB and most built-in cameras |
-| Thunderbolt control | KDE Thunderbolt controls can authorize devices |
-| Wi-Fi privacy | Uses per-network randomized hardware addresses |
-| Full-disk encryption | Installer README describes an encryption option; verify it in the exact installer build |
+| UFW | Host firewall enabled during customization, with incoming traffic blocked by default |
+| AppArmor | Mandatory access control for supported applications and services |
+| Unattended upgrades | Installs configured security updates |
+| Secure Boot support | Includes signed shim/GRUB boot components; firmware and key enrollment still matter |
+| Wayland | Provides stronger application isolation than legacy X11 in supported workflows |
+| Firefox policies | Applies browser security/privacy defaults; Firefox is installed from Mozilla's signed repository with source pinning |
+| PAM lockout | Includes lockout configuration after repeated incorrect passwords |
+| Kernel/sysctl/modprobe settings | Applies additional system hardening and restricts selected legacy drivers/features |
+| ClamAV | On-demand file/folder scanning with signature updates |
+| Open safely | Uses Bubblewrap isolation for supported documents and images, restricting network and access to unrelated files |
+| Metadata cleaning | Uses MAT2 to create a cleaned copy of selected files |
+| Paksa Guard | Watches selected attack indicators and can freeze certain suspicious process groups |
+| Company policy | Applies supported organization-defined device, camera, website, cloud-AI and screen-lock settings |
+| TLS event forwarding | Can forward selected journal events to a company log collector over TLS |
 
-Some protections are optional or depend on hardware, packages, desktop session, and user settings. The Security check is a status report, not a substitute for an audit.
+Some features are optional or hardware-dependent. Check the actual machine and current policy.
 
-## Paksa Guard: attack detection
+## Paksa Guard
 
-Paksa Guard is a service on the computer itself. It has no network access and sends nothing anywhere. Open **Paksa OS Center > Attacks** to see what it noticed.
+Paksa Guard is a local system service. Current source checks include:
+- Changes to planted decoy files that may indicate ransomware-like behavior.
+- Shells connected to non-local TCP sockets.
+- Executables running from selected unusual temporary or memory-backed locations.
+- Changes to selected system persistence, authentication, SSH, package-source and user autostart locations.
+- Repeated failed authentication events.
+- New administrator accounts.
+- Previously enabled firewall, AppArmor or automatic update protections becoming disabled.
 
-| Sign | What Guard does |
-|---|---|
-| A program changes hidden decoy files, as ransomware does | Freezes the program and asks you to stop it or let it continue |
-| A command line is connected directly to another computer | Freezes it and asks you |
-| Many wrong passwords in 10 minutes | Tells you |
-| A new administrator, a new remote login key, or changed administrator rules | Tells you |
-| A new program that starts with the computer or when you log in | Tells you |
-| The firewall, AppArmor or automatic updates were turned off | Tells you |
-| A program runs from a temporary folder or from memory only | Tells you |
-| Installed programs no longer match their packages (checked weekly) | Tells you |
+For selected high-confidence behavior, Guard can freeze a process group and show an event in Paksa OS Center. The user can stop the process or allow it to continue. A warning is not proof of malware; legitimate administrative and development tools can create unusual signals.
 
-The decoy files are called `.000-accounts.xlsx` and `.zzz-payroll.docx`. They are hidden, tiny and safe to ignore or delete.
+Guard is not a complete EDR suite. It does not claim comprehensive behavioral coverage, threat-intelligence correlation, automatic remediation or protection against every exploit.
 
-**For administrators:** events are in the journal (`journalctl -u paksa-guard`) and in `/var/lib/paksa-guard/events.jsonl`. Each line holds a checksum of the line before. `sudo /usr/libexec/paksa-guard --check-log` finds changed or removed lines and prints the last checksum. An attacker with full control could rewrite the whole log, so send events to another computer if you need proof.
+### Event integrity
 
-**Limits:** Guard recognises common behaviour, not every attack. Ransomware can lock some files before it reaches a decoy. Keep backups on a disk that is not always connected. Guard is not a certified security product and does not replace a company's monitoring or an independent audit.
+Guard writes local events to a restricted JSONL file. Each event contains a checksum of the previous line, making later modification or deletion detectable by the checker. Events are also written to the system journal.
 
-## Company settings
+This is a tamper-evident local chain, not a signed audit ledger. A privileged attacker who can rewrite both state and verification context may defeat local evidence. For higher assurance, forward events to an independently administered log server.
 
-Administrators can manage a computer with one file. Copy `/usr/share/paksa/policy.example.conf` to `/etc/paksa/policy.conf`, change it and save. It applies at once and again at every start, so any tool that can copy a file can manage many computers.
+## Company controls
 
-| Setting | What it does |
-|---|---|
-| `UsbStorage` | `read-only`: files can be opened but not copied out. `block`: USB storage and memory cards don't work. Both also block file transfer from phones and cameras |
-| `UsbLock` | Blocks every new USB device while the screen is locked |
-| `Camera` | Turns off USB cameras and most built-in ones |
-| `CloudAI` | Blocks online AI services, including the cloud part of Paksa AI. Its local help keeps working |
-| `BlockedSites` | Blocks more sites by name |
-| `ScreenLockMinutes` | Locks the screen after this time. People can't change it in the settings |
-| `SendLogsTo`, `SendLogs` | Sends security events, or the whole journal, to a log server: syslog over TLS (RFC 5425) |
+The administrator can configure `/etc/paksa/policy.conf` using the example in `/usr/share/paksa/policy.example.conf`. Supported controls include USB storage allow/read-only/block, USB device blocking while locked, camera off, website blocking, online AI domain blocking, screen-lock timeout and selected journal forwarding over TLS.
 
-- Check a file first: `sudo /usr/libexec/paksa-policy --check FILE`. If the file has a mistake, the settings from before stay and Paksa OS Center shows a warning.
-- People see in **Paksa OS Center > Security** that the computer is managed, and what is set.
-- Give people a **Standard** account. Someone with administrator rights can change all of this.
-- The log server's certificate is always checked. While the server can't be reached, events wait on the computer. After a lost connection a few lines can arrive twice.
-- Site blocking works by name on the computer. It does not cover a company proxy, other AI services or someone who knows how to go around it, so also block sites in the company's firewall or proxy.
-- USB rules apply to devices connected after the change.
-- Company logins (Active Directory, LDAP) are not part of this file yet.
+The policy file must be owned by root and not writable by group or others. Invalid policy is rejected; previously applied settings remain. Domain blocking through the hosts file is not a substitute for DNS, proxy or firewall enforcement at network level.
 
-## Paksa AI security boundaries
+## Paksa AI safeguards
 
-- Local OS tasks use an allowlist; Paksa AI does not execute arbitrary shell commands.
-- File tools are constrained to the home directory and reject symbolic links and recursive deletion.
-- Moves and renames require confirmation.
-- Saved workflows are limited to allowlisted application launches, previewed and approved before execution.
-- Task plans and checklist entries do not execute actions.
-- Screenshot capture requires explicit approval and attachment to a subsequent user message.
-- The local security posture dialog is read-only.
-- API keys and OAuth tokens are stored in a secure desktop keyring rather than plain Qt settings.
+- Local OS operations use explicit handlers and allowlists; arbitrary shell execution is not provided.
+- Supported state-changing actions require one-time approval.
+- File tools are limited to the user's home folder and reject symbolic links and recursive deletion.
+- Moves and renames require confirmation; files sent to Trash are not permanently deleted by the assistant.
+- Workflows contain only allowlisted application launches and require preview/approval.
+- Screenshot and selected-window context require explicit user approval.
+- Task planning and checklists do not execute actions.
+- Credentials are stored in a secure desktop keyring, not ordinary settings.
 
-These controls do not remove the need to review prompts and inspect what is shared.
+These are application-level safeguards. They are not a real-time malware detector for arbitrary AI-generated code or processes. Treat attached content as untrusted.
 
-## Data and network behavior
+## Privacy and network behavior
 
-The README states that Paksa OS adds no telemetry of its own. The OS and its applications still use network services for updates, repositories, browsing, OpenAI access, and other user-requested features.
+The project does not add general Paksa analytics telemetry by default. Normal operating-system traffic still occurs for package repositories, browser use and user-requested services.
 
-When cloud AI is enabled, user messages and selected attachments are sent to the configured OpenAI service. User-managed memory notes are included as context in cloud requests. Chat export happens only when explicitly requested, and conversation history is not automatically persisted by Paksa AI.
+If an administrator configures company event forwarding, the selected system journal events are sent to the configured server using syslog over TLS (RFC 5425). Optional client certificates support mutual TLS. The company controls the destination and retention policy.
 
-Read the applicable service terms and privacy policies before sending organization or personal data.
+When cloud AI is used, the user's submitted text and approved attachments are sent to the selected OpenAI service. Paksa AI memory notes are included only as context in cloud requests. Review provider terms before sharing personal, business or regulated data.
 
-## Practical security checklist
+## Recommended operating practice
 
-1. Install updates from trusted sources.
-2. Use a strong, unique login password.
-3. Enable full-disk encryption during installation when appropriate and supported.
-4. Keep backups and test restoration.
-5. Review firewall, AppArmor and Secure Boot status.
-6. Avoid unknown scripts and untrusted packages.
-7. Do not store credentials in Paksa AI memory.
-8. Verify downloaded ISO provenance.
-9. Keep the update-signing private key offline and tightly controlled.
+1. Keep security updates enabled and review update failures.
+2. Use unique passwords and secure the recovery path.
+3. Enable disk encryption where supported and appropriate.
+4. Keep offline or versioned backups and test restoration.
+5. Review Guard alerts; do not blindly stop or continue a frozen program.
+6. Forward important events to an independently controlled log server for managed devices.
+7. Keep update-signing keys offline and tightly controlled.
+8. Install software from trusted repositories and publishers.
+9. Do not store credentials in Paksa AI memory.
+10. Test security features in a disposable VM before deployment.
 
-## Report a vulnerability
+## Vulnerability reporting
 
-Do not publish exploitable vulnerabilities in public issues. Use the repository's **Security → Report a vulnerability** feature and include reproducible steps, impact and affected version. See [SECURITY.md](https://github.com/paksaitsolutions/Paksa-OS/blob/main/SECURITY.md).
+Do not publish exploitable vulnerabilities in public issues. Use GitHub's private **Security → Report a vulnerability** feature. Include affected version, reproducible steps and impact. See [SECURITY.md](https://github.com/paksaitsolutions/Paksa-OS/blob/main/SECURITY.md).
