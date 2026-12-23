@@ -1,0 +1,377 @@
+#!/usr/bin/python3 -I
+"""@OS_NAME@ Guard: notices signs of an attack on this computer and stops the clearest ones.
+
+  (no option)             watch continuously, as a system service
+  --verify                compare installed programs with their packages, once
+  --check-log             tell whether the log was changed afterwards
+  --resolve stop|continue ID   decide about programs that were frozen
+Everything stays on this computer. Events also go to the system journal, where a company's log collector can read them."""
+import collections, ctypes, fcntl, glob, hashlib, json, os, pwd, re, select, signal, stat, struct, subprocess, sys, time
+
+STATE = "/var/lib/@OS_ID@-guard"
+LOG = f"{STATE}/events.jsonl"
+DECOYS = (".000-accounts.xlsx", ".zzz-payroll.docx")
+SHELLS = {"sh", "bash", "dash", "zsh", "fish", "ksh", "busybox"}
+OPENERS = {"python", "perl", "ruby", "php", "lua", "nc", "ncat", "socat"}  # often used to hand a shell to the network
+LEVELS = {"critical": 2, "warning": 4, "notice": 5}
+
+
+def read(path, size=-1):
+    try:
+        with open(path, "rb") as f: return f.read(size).decode(errors="replace")
+    except OSError:
+        return ""
+
+
+def link(path):
+    try: return os.readlink(path)
+    except OSError: return ""
+
+
+def clean(text, limit=160):
+    """File and program names can contain anything, so keep them on one printable line."""
+    return "".join(c if c.isprintable() else "?" for c in str(text))[:limit]
+
+
+def people():
+    return [p for p in pwd.getpwall() if 1000 <= p.pw_uid < 60000 and os.path.isdir(p.pw_dir)]
+
+
+# ---------- Log: each line holds a checksum of the one before, so removing or changing lines shows ----------
+class Log:
+    def __init__(self):
+        os.makedirs(f"{STATE}/users", exist_ok=True)
+
+    def add(self, level, title, text, uid=None, frozen=()):
+        """uid: the person it concerns. Without one, everyone who uses the computer is told."""
+        with open(LOG, "a+b") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            f.seek(0); last = None
+            for last in f: pass
+            event = {"id": (json.loads(last)["id"] + 1) if last else 1, "time": int(time.time()), "level": level, "title": title,
+                     "text": text, "uid": uid, "frozen": list(frozen), "previous": hashlib.sha256(last or b"").hexdigest()}
+            f.write(json.dumps(event).encode() + b"\n"); f.flush(); os.fsync(f.fileno())
+        os.chmod(LOG, 0o600)
+        print(f"<{LEVELS[level]}>event={event['id']} level={level} title={json.dumps(title)} text={json.dumps(text)}", flush=True)
+        for p in people():
+            if uid in (None, p.pw_uid): self.show(p, event)
+        return event["id"]
+
+    @staticmethod
+    def show(person, event):
+        """The part of the log this person may see, for @OS_NAME@ Center."""
+        path = f"{STATE}/users/{person.pw_uid}.json"
+        try: events = json.loads(read(path))
+        except ValueError: events = []
+        events = [e for e in events if e["id"] != event["id"]] + [{k: event.get(k) for k in ("id", "time", "level", "title", "text", "frozen", "decided")}]
+        with open(path + ".new", "w") as f:
+            os.fchmod(f.fileno(), 0o600); json.dump(sorted(events, key=lambda e: e["id"])[-50:], f)
+        os.chown(path + ".new", person.pw_uid, person.pw_gid)
+        os.rename(path + ".new", path)
+
+
+def check_log():
+    before, n = b"", 0
+    try:
+        with open(LOG, "rb") as f:
+            for n, line in enumerate(f, 1):
+                try: event = json.loads(line)
+                except ValueError: event = {}
+                if event.get("id") != n or event.get("previous") != hashlib.sha256(before).hexdigest():
+                    print(f"The log was changed at or just before line {n}."); return 1
+                before = line
+    except FileNotFoundError:
+        pass
+    print(f"{n} events, no changes found. Last checksum: {hashlib.sha256(before).hexdigest()}")
+    return 0
+
+
+# ---------- Programs ----------
+def started(pid):
+    """When a program started: a number can be used again, but not with the same start time."""
+    parts = read(f"/proc/{pid}/stat").rpartition(")")[2].split()
+    return parts[19] if len(parts) > 19 else ""
+
+
+def family(pid):
+    """The app a program belongs to: every program in the same app scope, or else the same terminal session."""
+    group = read(f"/proc/{pid}/cgroup").strip().rpartition("::")[2]
+    if re.search(r"/app\.slice/.+\.(scope|service)$", group):
+        return ("cgroup", group)
+    parts = read(f"/proc/{pid}/stat").rpartition(")")[2].split()
+    sid = parts[3] if len(parts) > 3 else "0"
+    # A login session's first program is the desktop itself, so don't take that whole session.
+    return ("session", sid) if sid not in ("0", "1") and read(f"/proc/{sid}/comm").strip() in SHELLS | {"python3", "perl"} else ("pid", str(pid))
+
+
+def members(who):
+    kind, value = who
+    if kind == "cgroup":
+        found = [p for f in [f"/sys/fs/cgroup{value}/cgroup.procs"] + glob.glob(f"/sys/fs/cgroup{glob.escape(value)}/**/cgroup.procs", recursive=True) for p in read(f).split()]
+    elif kind == "session":
+        found = [p for p in os.listdir("/proc") if p.isdigit() and (read(f"/proc/{p}/stat").rpartition(")")[2].split() + [""] * 4)[3] == value]
+    else:
+        found = [value]
+    return {int(p) for p in found} - {0, 1, os.getpid()}
+
+
+def freeze(who):
+    frozen = {}
+    for _ in range(5):  # again, in case it was just starting another program
+        new = members(who) - set(frozen)
+        if not new: break
+        for pid in new:
+            frozen[pid] = started(pid)
+            try: os.kill(pid, signal.SIGSTOP)
+            except ProcessLookupError: frozen[pid] = ""
+    return [[pid, start] for pid, start in frozen.items() if start]
+
+
+def resolve(decision, number):
+    with open(LOG, "rb") as f: event = next((e for e in map(json.loads, f) if e["id"] == number), None)
+    if not event or not event["frozen"]: sys.exit("Nothing was frozen in that event.")
+    for pid, start in event["frozen"]:
+        if started(pid) == start:
+            os.kill(pid, signal.SIGKILL if decision == "stop" else signal.SIGCONT)
+    event["decided"] = decision
+    for p in people():
+        if event["uid"] in (None, p.pw_uid): Log.show(p, event)
+    Log().add("notice", "The frozen program was " + ("closed" if decision == "stop" else "allowed to continue"), f"This was decided for event {number}.", event["uid"])
+
+
+# ---------- Ransomware: decoy files that nobody has a reason to change ----------
+class Decoys:
+    ADD, NOFOLLOW, OPEN_PERM, MODIFY, CLOSE_WRITE = 1, 4, 0x10000, 2, 8
+    GONE = 0x400 | 0x800  # inotify: deleted or renamed
+
+    def __init__(self, guard):
+        self.guard, self.libc = guard, ctypes.CDLL(None, use_errno=True)
+        self.fan = self.libc.fanotify_init(1 | 2 | 4, os.O_RDONLY | os.O_CLOEXEC | os.O_LARGEFILE)
+        if self.fan < 0: raise OSError(ctypes.get_errno(), "fanotify_init")
+        self.ino = self.libc.inotify_init1(os.O_CLOEXEC | os.O_NONBLOCK)
+        self.watched, self.names, self.readers, self.gone, self.done = {}, {}, collections.deque(maxlen=200), collections.deque(maxlen=50), {}
+
+    def find(self):
+        for p in people():
+            for name in DECOYS:
+                for path in [f"{p.pw_dir}/{name}"] + glob.glob(f"{glob.escape(p.pw_dir)}/*/{name}"):
+                    try: s = os.lstat(path)
+                    except OSError: continue
+                    if not stat.S_ISREG(s.st_mode) or s.st_uid != p.pw_uid or self.watched.get(path) == s.st_ino: continue
+                    raw = os.fsencode(path)
+                    if self.libc.fanotify_mark(self.fan, self.ADD | self.NOFOLLOW, ctypes.c_uint64(self.OPEN_PERM | self.MODIFY | self.CLOSE_WRITE), -100, raw) < 0: continue
+                    wd = self.libc.inotify_add_watch(self.ino, raw, self.GONE | 0x02000000)
+                    self.watched[path] = s.st_ino; self.names[wd] = (path, p.pw_uid)
+
+    def fan_event(self):
+        """Answer first: the program that opens a decoy waits for it."""
+        data = os.read(self.fan, 24 * 64)
+        for size, _v, _r, _m, mask, fd, pid in struct.iter_unpack("=IBBHQii", data[:len(data) // 24 * 24]):
+            if fd < 0: continue
+            path, uid = link(f"/proc/self/fd/{fd}"), os.fstat(fd).st_uid
+            if mask & self.OPEN_PERM:
+                self.readers.append((time.monotonic(), family(pid), self.name(pid), path))
+                os.write(self.fan, struct.pack("=iI", fd, 1))
+            if mask & (self.MODIFY | self.CLOSE_WRITE) and pid != os.getpid():
+                # The program may have ended already; then the note from when it opened the file still tells which app it was.
+                if mask & self.MODIFY: self.attack(*self.who(path, pid), uid)
+            os.close(fd)
+
+    def who(self, path, pid):
+        if started(pid): return family(pid), self.name(pid)
+        return next(((who, name) for _t, who, name, p in reversed(self.readers) if p == path), (None, "A program"))
+
+    def gone_event(self):
+        data, at = os.read(self.ino, 8192), 0
+        while at < len(data):
+            wd, _mask, _cookie, length = struct.unpack_from("=iIII", data, at); at += 16 + length
+            path, uid = self.names.pop(wd, (None, None))
+            if not path: continue
+            self.watched.pop(path, None); now = time.monotonic()
+            # Copying files in locked form and deleting the originals: read first, deleted right after. Deleting a folder yourself looks different.
+            reader = next(((who, name) for t, who, name, p in reversed(self.readers) if p == path and now - t < 15), None)
+            if not reader: continue
+            self.gone.append((now, reader[0]))
+            if sum(who == reader[0] and now - t < 60 for t, who in self.gone) >= 2: self.attack(*reader, uid)
+
+    @staticmethod
+    def name(pid):
+        return clean(os.path.basename(link(f"/proc/{pid}/exe")) or read(f"/proc/{pid}/comm").strip() or "A program", 40)
+
+    def attack(self, who, name, uid):
+        if who and time.monotonic() - self.done.get(who, -60) < 60: return
+        self.done[who] = time.monotonic()
+        frozen = freeze(who) if who else []
+        text = f"“{name}” started changing decoy files that nobody should touch, as ransomware does when it locks files. "
+        text += "It is frozen. If you don’t know it, choose Stop it." if frozen else "It had already ended. Disconnect from the network and check your files."
+        self.guard.log.add("critical", "Possible ransomware stopped" if frozen else "Possible ransomware", text, uid, frozen)
+
+
+# ---------- Changes that attackers make to stay in control ----------
+WATCHED = {  # what it is: (level, files and folders)
+    "A program was set to start with the computer": ("warning", ["/etc/systemd/system", "/etc/cron.d", "/etc/cron.hourly", "/etc/cron.daily", "/etc/cron.weekly",
+        "/etc/crontab", "/var/spool/cron/crontabs", "/etc/rc.local", "/etc/init.d", "/etc/udev/rules.d", "/etc/NetworkManager/dispatcher.d", "/etc/profile.d"]),
+    "The rules for administrators or passwords changed": ("critical", ["/etc/sudoers", "/etc/sudoers.d", "/etc/pam.d", "/etc/polkit-1/rules.d"]),
+    "A hidden library is loaded into every program": ("critical", ["/etc/ld.so.preload"]),
+    "The list of software sources changed": ("warning", ["/etc/apt/sources.list", "/etc/apt/sources.list.d", "/etc/apt/trusted.gpg.d", "/usr/local/share/ca-certificates"]),
+    "Remote login settings changed": ("warning", ["/etc/ssh/sshd_config", "/etc/ssh/sshd_config.d", "/root/.ssh/authorized_keys"]),
+}
+PERSONAL = {
+    "A program was set to start when you log in": ("warning", [".config/autostart", ".config/systemd/user", ".config/plasma-workspace/env"]),
+    "Someone can now log in with a new key": ("critical", [".ssh/authorized_keys"]),
+    "Your command line settings changed": ("notice", [".bashrc", ".profile", ".bash_profile", ".zshrc", ".xprofile"]),
+}
+
+
+def snapshot(paths):
+    found = {}
+    for top in paths:
+        todo = [(top, 0)]
+        while todo and len(found) < 5000:
+            path, depth = todo.pop()
+            try: s = os.lstat(path)
+            except OSError: continue
+            if stat.S_ISDIR(s.st_mode):
+                if depth < 3:
+                    try: todo += [(f"{path}/{n}", depth + 1) for n in os.listdir(path)]
+                    except OSError: pass
+            elif stat.S_ISLNK(s.st_mode): found[path] = link(path)
+            elif stat.S_ISREG(s.st_mode): found[path] = f"{s.st_ino} {s.st_size} {s.st_mtime_ns} {s.st_mode} {s.st_uid}"
+    return found
+
+
+class Guard:
+    def __init__(self):
+        self.log = Log()
+        self.seen, self.fails, self.told = {}, collections.deque(maxlen=100), {}
+        self.decoys = Decoys(self)
+        try: self.before = json.loads(read(f"{STATE}/before.json"))
+        except ValueError: self.before = {}
+        self.journal = subprocess.Popen(["journalctl", "-f", "-n0", "-o", "json", "--output-fields=MESSAGE,_COMM", "_COMM=sshd", "_COMM=sshd-session", "_COMM=sudo", "_COMM=su",
+            "_COMM=login", "_COMM=sddm-helper", "_COMM=kcheckpass", "_COMM=kscreenlocker_g", "_COMM=polkit-agent-he"], stdout=subprocess.PIPE)
+        os.set_blocking(self.journal.stdout.fileno(), False); self.rest = b""
+
+    def once(self, key, seconds=3600):
+        now = time.monotonic()
+        if now - self.told.get(key, -seconds) < seconds: return False
+        self.told[key] = now; return True
+
+    # Wrong passwords
+    def journal_event(self):
+        data = self.journal.stdout.read()
+        if data == b"": raise RuntimeError("journalctl ended")
+        *lines, self.rest = (self.rest + (data or b"")).split(b"\n")
+        for line in lines:
+            try: entry = json.loads(line)
+            except ValueError: continue
+            sign = "Failed password" if entry.get("_COMM", "").startswith("sshd") else "authentication failure;"  # each wrong password once
+            more = re.search(r"(\d+) more authentication failure", str(entry.get("MESSAGE")))  # Linux puts repeated ones on one line
+            if more or sign in str(entry.get("MESSAGE")): self.fails.extend([time.monotonic()] * (min(int(more[1]), 20) if more else 1))
+            if locked := re.search(r"login failures for user (\S+) account temporarily locked", str(entry.get("MESSAGE"))):
+                if self.once(("locked", locked[1]), 1800):
+                    self.log.add("warning", "Someone may be guessing a password", f"The account “{clean(locked[1], 40)}” was locked for a while after several wrong passwords. If that wasn’t you, change your password and check who can reach this computer.")
+                    self.told["password"] = time.monotonic()  # the same thing, so say it once
+        recent = sum(time.monotonic() - t < 600 for t in self.fails)
+        if recent >= 6 and self.once("password", 1800):
+            self.log.add("warning", "Someone may be guessing a password", f"{recent} wrong passwords in 10 minutes. If that wasn’t you, change your password and check who can reach this computer.")
+
+    # Changes since last time, also from before the computer was restarted
+    def changes(self):
+        now, old = {}, self.before
+        installing = self.installing()
+        for title, (level, paths) in WATCHED.items(): now[title] = (level, None, snapshot(paths))
+        for p in people():
+            for title, (level, paths) in PERSONAL.items(): now[f"{p.pw_uid}:{title}"] = (level, p.pw_uid, snapshot([f"{p.pw_dir}/{x}" for x in paths]))
+        admins = {u for g in ("sudo", "admin", "root") for line in read("/etc/group").splitlines() if line.startswith(g + ":") for u in line.split(":")[-1].split(",") if u}
+        admins |= {f[0] for f in (line.split(":") for line in read("/etc/passwd").splitlines()) if len(f) > 2 and f[2] == "0"}
+        now["admins"] = ("critical", None, {a: "" for a in sorted(admins)})
+        for key, (level, uid, files) in now.items():
+            if key not in old: continue  # the first look only learns
+            new = [f for f in files if old[key].get(f) != files[f]]
+            if not new: continue
+            if key == "admins":
+                self.log.add("critical", "There is a new administrator", f"“{clean(', '.join(new))}” can now change everything on this computer. If you didn’t do this, disconnect from the network and get help.")
+                continue
+            title = key.partition(":")[2] if uid else key
+            names = clean(", ".join(new[:3])) + (f" and {len(new) - 3} more" if len(new) > 3 else "")
+            if uid is None and installing: self.log.add("notice", title, f"Changed while software was being installed or updated: {names}")
+            else: self.log.add(level, title, f"Changed: {names}. If you or an app you installed did this, all is well.", uid)
+        self.before = {k: v[2] for k, v in now.items()}
+        if self.before != old:
+            with open(f"{STATE}/before.json.new", "w") as f: os.fchmod(f.fileno(), 0o600); json.dump(self.before, f)
+            os.rename(f"{STATE}/before.json.new", f"{STATE}/before.json")
+
+    @staticmethod
+    def installing():
+        try: return time.time() - os.stat("/var/lib/dpkg/status").st_mtime < 120 or any(read(f"/proc/{p}/comm").strip() == "dpkg" for p in os.listdir("/proc") if p.isdigit())
+        except OSError: return False
+
+    # Protections that were on and are now off
+    def protections(self):
+        now = {"The firewall": "ENABLED=yes" in read("/etc/ufw/ufw.conf"), "App protection (AppArmor)": bool(read("/sys/kernel/security/apparmor/profiles", 10)),
+               "Automatic updates": 'Unattended-Upgrade "1"' in read("/etc/apt/apt.conf.d/20auto-upgrades")}
+        for name, on in now.items():
+            if self.seen.get(name) and not on:
+                self.log.add("critical", f"{name} was turned off", "Attackers do this to go unnoticed. If it wasn’t you or your administrator, turn it on again in @OS_NAME@ Center.")
+        self.seen.update(now)
+
+    # Programs that behave like an intruder
+    def programs(self):
+        remote = {}
+        for table in ("tcp", "tcp6"):
+            for line in read(f"/proc/net/{table}").splitlines()[1:]:
+                f = line.split(); address = f[2].split(":")[0]
+                local = address.endswith("7F") if table == "tcp" else address in ("0" * 31 + "1", "00000000000000000000000001000000") or address.startswith("0000000000000000FFFF0000") and address.endswith("7F")
+                if f[3] == "01" and not local: remote[f"socket:[{f[9]}]"] = True
+        for pid in filter(str.isdigit, os.listdir("/proc")):
+            exe = link(f"/proc/{pid}/exe")
+            if not exe: continue
+            name = os.path.basename(exe.removesuffix(" (deleted)"))
+            if name in SHELLS and remote and link(f"/proc/{pid}/fd/0") in remote and link(f"/proc/{pid}/fd/1") in remote and self.once(("remote", pid, started(pid)), 10**9):
+                who, uid = family(pid), os.stat(f"/proc/{pid}").st_uid
+                frozen = freeze(who)
+                if frozen:
+                    self.log.add("critical", "Someone was controlling this computer from the network", f"A command line ({clean(name)}) was connected directly to another computer, as attackers do after a break-in. It is frozen. "
+                        "If you don’t know why it was there, choose Stop it and disconnect from the network.", uid if uid >= 1000 else None, frozen)
+            hidden = exe.startswith("/memfd:") or exe.startswith(("/dev/shm/", "/run/shm/")) or exe.startswith(("/tmp/", "/var/tmp/")) and "/.mount_" not in exe
+            if hidden and self.once(("hidden", pid, started(pid)), 10**9) and self.once(("hidden", exe)):
+                try: uid = os.stat(f"/proc/{pid}").st_uid
+                except OSError: continue
+                self.log.add("warning", "A program is running from an unusual place", f"“{clean(name)}” runs from {clean(exe)}. Installed apps don’t do this, but harmful ones often do.", uid if uid >= 1000 else None)
+
+    def run(self):
+        slow = 0
+        while True:
+            if time.monotonic() >= slow:
+                slow = time.monotonic() + 20
+                self.decoys.find(); self.changes(); self.protections()
+            self.programs()
+            end = time.monotonic() + 3
+            while (left := end - time.monotonic()) > 0:
+                for fd in select.select([self.decoys.fan, self.decoys.ino, self.journal.stdout], [], [], left)[0]:
+                    if fd == self.decoys.fan: self.decoys.fan_event()
+                    elif fd == self.decoys.ino: self.decoys.gone_event()
+                    else: self.journal_event()
+
+
+def verify():
+    """Programs whose content differs from what their package installed. Settings files are meant to be changed, so they don't count."""
+    out = subprocess.run(["dpkg", "--verify"], capture_output=True, text=True, errors="replace", env={"LC_ALL": "C", "PATH": "/usr/sbin:/usr/bin:/sbin:/bin"}).stdout
+    changed = []
+    for line in out.splitlines():
+        m = re.match(r"(\S+)\s+(c )?\s*(/.*)$", line)
+        if m and m[1][2:3] == "5" and not m[2] and re.match(r"/(usr/)?(s?bin|lib|lib64|libexec)/|/boot/", m[3]) and not m[3].endswith((".pyc", ".cache")): changed.append(m[3])
+    key = f"{STATE}/verified"; known = read(key).split("\n")
+    new = [f for f in changed if f not in known]
+    if new: Log().add("critical", "System programs were changed", f"These no longer match what was installed: {clean(', '.join(new[:5]), 400)}{f' and {len(new) - 5} more' if len(new) > 5 else ''}. If your administrator didn’t do this, stop using the computer and get help.")
+    with open(key, "w") as f: f.write("\n".join(changed))
+    print(f"Checked. {len(changed)} changed, {len(new)} new.")
+
+
+if __name__ == "__main__":
+    match sys.argv[1:]:
+        case []: Guard().run()
+        case ["--verify"]: verify()
+        case ["--check-log"]: sys.exit(check_log())
+        case ["--resolve", ("stop" | "continue") as decision, number] if number.isdigit(): resolve(decision, int(number))
+        case _: sys.exit(__doc__)

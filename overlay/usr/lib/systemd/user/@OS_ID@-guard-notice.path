@@ -1,0 +1,11 @@
+[Unit]
+Description=Notice new events from @OS_NAME@ Guard
+ConditionUser=!@system
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Path]
+PathChanged=/var/lib/@OS_ID@-guard/users/%U.json
+
+[Install]
+WantedBy=graphical-session.target

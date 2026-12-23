@@ -1,7 +1,7 @@
 #!/usr/bin/python3 -I
 """@OS_NAME@ Center: a welcome page and a plain-language security check."""
-import datetime, glob, os, re, shutil, subprocess, sys
-from PyQt6.QtCore import Qt, QProcess, QThread, QSettings, pyqtSignal
+import datetime, glob, json, os, re, shutil, subprocess, sys
+from PyQt6.QtCore import QFileSystemWatcher, Qt, QProcess, QThread, QSettings, pyqtSignal
 from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import (QApplication, QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QMessageBox,
     QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QTabWidget, QToolButton, QVBoxLayout, QWidget)
@@ -11,8 +11,9 @@ HELPER = f"/usr/libexec/{OS_ID}-helper"
 PHONE = f"/var/lib/{OS_ID}/phone-allowed"
 CAMERA_OFF = f"/etc/modprobe.d/{OS_ID}-camera-off.conf"
 USB_BLOCKED = f"/run/{OS_ID}-usb-lock/blocked"
+EVENTS = f"/var/lib/{OS_ID}-guard/users/{os.getuid()}.json"
 LIVE = "boot=casper" in open("/proc/cmdline").read()
-GOOD, WARN, INFO = "security-high", "security-medium", "dialog-information"
+GOOD, WARN, INFO, BAD = "security-high", "security-medium", "dialog-information", "security-low"
 
 
 def run(*cmd, timeout=60):
@@ -36,6 +37,20 @@ def check_firewall():
     if on:
         return GOOD, "Firewall is on", "Connections from other devices are blocked unless you allow them.", "Settings", ["systemsettings", "kcm_firewall"]
     return WARN, "Firewall is off", "Other devices on your network may be able to reach this computer.", "Turn on", ["pkexec", HELPER, "firewall-on"]
+
+
+def guard_events():
+    """What Guard noticed for this person, newest first."""
+    try: return json.loads(read(EVENTS))[::-1]
+    except ValueError: return []
+
+
+def check_guard():
+    if run("systemctl", "is-active", f"{OS_ID}-guard.service").strip() != "active":
+        return WARN, "Attack detection is off", "Nothing is watching for ransomware or break-ins.", "Turn on", ["pkexec", HELPER, "guard-on"]
+    if any(e["frozen"] and not e["decided"] for e in guard_events()):
+        return WARN, "A program was frozen", "It behaved like an attack. Decide what to do with it on the Attacks page.", "Show", "attacks"
+    return GOOD, "Attack detection is on", "Watches for ransomware, break-ins and changes that attackers make. Nothing leaves this computer.", "Show events", "attacks"
 
 
 def check_updates():
@@ -163,8 +178,8 @@ def check_boot():
     return INFO, f"Last startup took {match.group(1)}", "Time from switching on until the system was ready.", None, None
 
 
-SECURITY = [check_firewall, check_updates, check_isolation, check_secure_boot, check_malware, check_safe_dns, check_phone, check_usb, check_camera, check_encryption, check_restore]
-ALERTS = [check_firewall, check_updates, check_isolation, check_malware]  # worth interrupting someone for
+SECURITY = [check_guard, check_firewall, check_updates, check_isolation, check_secure_boot, check_malware, check_safe_dns, check_phone, check_usb, check_camera, check_encryption, check_restore]
+ALERTS = [check_guard, check_firewall, check_updates, check_isolation, check_malware]  # worth interrupting someone for
 SPEED = [check_power, check_memory, check_space, check_startup, check_boot]
 CHECKS = SECURITY + SPEED
 
@@ -210,6 +225,8 @@ class Center(QWidget):
         self.cards, self.summaries = [], []
         self.tabs.addTab(self.check_page(SECURITY), QIcon.fromTheme("security-high"), "Security")
         self.tabs.addTab(self.check_page(SPEED), QIcon.fromTheme("speedometer"), "Speed")
+        self.tabs.addTab(self.attacks_page(), QIcon.fromTheme(GOOD), "Attacks")
+        self.tabs.currentChanged.connect(lambda page: self.show_attacks() if page == 3 else None)
         self.log = QPlainTextEdit(); self.log.setReadOnly(True); self.log.setMaximumHeight(130); self.log.hide()
         box = QVBoxLayout(self); box.addWidget(self.tabs); box.addWidget(self.log)
         self.refresh()
@@ -219,6 +236,8 @@ class Center(QWidget):
             return self.start_scan()
         if command == "phone":
             return self.connect_phone()
+        if command == "attacks":
+            return self.tabs.setCurrentIndex(3)
         if not shutil.which(command[0]):
             return QMessageBox.warning(self, OS_NAME, f"{command[0]} is not installed. You can get it from Discover.")
         if command[0] in ("pkexec", "powerprofilesctl"):
@@ -277,7 +296,43 @@ class Center(QWidget):
         area = QScrollArea(); area.setWidgetResizable(True); area.setFrameShape(QFrame.Shape.NoFrame); area.setWidget(inner); box.addWidget(area, 1)
         return page
 
+    def attacks_page(self):
+        page = QWidget(); box = QVBoxLayout(page); box.setContentsMargins(24, 20, 24, 16); box.setSpacing(10)
+        head = QHBoxLayout(); self.attacks_title = QLabel(); font = self.attacks_title.font(); font.setPointSize(16); font.setBold(True); self.attacks_title.setFont(font)
+        self.network = QPushButton(); self.network.clicked.connect(lambda: self.launch(["pkexec", HELPER, "network-on" if self.offline else "network-off"]))
+        head.addWidget(self.attacks_title, 1); head.addWidget(self.network); box.addLayout(head)
+        area = QScrollArea(); area.setWidgetResizable(True); area.setFrameShape(QFrame.Shape.NoFrame); self.attacks_area = area; box.addWidget(area, 1)
+        self.watcher = QFileSystemWatcher([os.path.dirname(EVENTS)] if os.path.isdir(os.path.dirname(EVENTS)) else [], self)
+        self.watcher.directoryChanged.connect(self.show_attacks)
+        self.show_attacks(); return page
+
+    def show_attacks(self, *_):
+        events = guard_events(); inner = QWidget(); cards = QVBoxLayout(inner); cards.setContentsMargins(0, 0, 0, 0)
+        self.attacks_title.setText("Recent events" if events else "No signs of an attack")
+        self.tabs.setTabIcon(3, QIcon.fromTheme(WARN if any(e["level"] != "notice" for e in events) else GOOD))
+        self.offline = run("nmcli", "networking").strip() == "disabled"
+        self.network.setText("Reconnect to the network" if self.offline else "Disconnect from the network")
+        for e in events:
+            card = Card(self.launch); icon = {"critical": BAD, "warning": WARN}.get(e["level"], INFO)
+            when = f"{datetime.datetime.fromtimestamp(e['time']):%d %B %Y, %H:%M}"
+            decided = {"stop": " You closed it.", "continue": " You let it continue."}.get(e["decided"], "")
+            waiting = e["frozen"] and not e["decided"]
+            card.show_result(icon, e["title"], f"{e['text']}{decided}\n{when}", "Stop it" if waiting else None, ["pkexec", HELPER, "guard-stop", str(e["id"])])
+            card.text.setTextFormat(Qt.TextFormat.PlainText)
+            if waiting:
+                more = QPushButton("Let it continue"); more.clicked.connect(lambda _, n=e["id"]: self.let_continue(n)); card.layout().addWidget(more)
+            cards.addWidget(card)
+        if not events:
+            cards.addWidget(QLabel("Events appear here when something looks like an attack."))
+        cards.addStretch(1); self.attacks_area.setWidget(inner)
+
+    def let_continue(self, number):
+        sure = QMessageBox.question(self, OS_NAME, "Only continue if you know this program and started it yourself. If it is ransomware, it will go on locking your files.\n\nLet it continue?",
+                                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
+        if sure == QMessageBox.StandardButton.Yes: self.launch(["pkexec", HELPER, "guard-continue", str(number)])
+
     def refresh(self, *_):
+        self.show_attacks()
         if self.checker and self.checker.isRunning(): return
         self.warnings = [0, 0]; self.checker = Checker(self)
         self.checker.result.connect(self.show_check); self.checker.finished.connect(self.show_summary); self.checker.start()
@@ -304,18 +359,18 @@ class Center(QWidget):
         else: self.log.setPlainText("The scan could not finish:\n\n" + found)
 
 
-def notify(title, text):
-    """Shows a notification and opens the Security page if the user clicks it."""
+def notify(title, text, page="--security", urgent=False):
+    """Shows a notification and opens a page of this app if the user clicks it. An urgent one stays until then."""
     from gi.repository import Gio, GLib
     name, path = "org.freedesktop.Notifications", "/org/freedesktop/Notifications"
     bus, loop = Gio.bus_get_sync(Gio.BusType.SESSION), GLib.MainLoop()
     text = text.replace("&", "&amp;").replace("<", "&lt;")
     ours = bus.call_sync(name, path, name, "Notify", GLib.Variant("(susssasa{sv}i)", (f"{OS_NAME} Center", 0, "security-medium",
-        title, text, ["default", "Open", "open", "Open Security"], {"desktop-entry": GLib.Variant("s", f"{OS_ID}-center")}, 0)), None, 0, 30000).unpack()[0]
+        title, text, ["default", "Open", "open", "Show"], {"desktop-entry": GLib.Variant("s", f"{OS_ID}-center"), "urgency": GLib.Variant("y", 2 if urgent else 1)}, 0)), None, 0, 30000).unpack()[0]
 
     def answered(_bus, _sender, _path, _interface, signal, values):
         if values.unpack()[0] != ours: return
-        if signal == "ActionInvoked": subprocess.Popen([f"/usr/bin/{OS_ID}-center", "--security"], start_new_session=True)
+        if signal == "ActionInvoked": subprocess.Popen([f"/usr/bin/{OS_ID}-center", page], start_new_session=True)
         loop.quit()
     bus.signal_subscribe(name, name, None, path, None, 0, answered)
     GLib.timeout_add_seconds(3600, loop.quit); loop.run()
@@ -331,7 +386,17 @@ def alerts():
     elif new: notify(f"{len(new)} security items need attention", ". ".join(r[1] for r in new) + ".")
 
 
+def guard_news():
+    settings = QSettings(OS_ID, "center"); seen = settings.value("guard_seen", 0, int); events = guard_events()
+    new = [e for e in events if e["id"] > seen and e["level"] != "notice"]
+    if events: settings.setValue("guard_seen", events[0]["id"]); settings.sync()
+    if not new or os.fork(): return  # the notification waits for a click in the background, so the next event is not held up
+    worst = next((e for e in new if e["level"] == "critical"), new[0]); others = len(new) - 1
+    notify(worst["title"], worst["text"] + (f" There {'is' if others == 1 else 'are'} {others} more." if others else ""), "--attacks", worst["level"] == "critical")
+
+
 def main():
+    if "--guard" in sys.argv: return guard_news()
     if "--alerts" in sys.argv: return alerts()
     if "--usb-blocked" in sys.argv:
         names = read(USB_BLOCKED).split("\n")[0:3]
@@ -342,6 +407,7 @@ def main():
         return 0
     window = Center()
     if "--security" in sys.argv: window.tabs.setCurrentIndex(1)
+    if "--attacks" in sys.argv: window.tabs.setCurrentIndex(3)
     window.show()
     if "--scan" in sys.argv:
         window.tabs.setCurrentIndex(1)

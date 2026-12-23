@@ -1,0 +1,10 @@
+[Unit]
+Description=Check installed programs every week
+
+[Timer]
+OnCalendar=weekly
+RandomizedDelaySec=1d
+Persistent=yes
+
+[Install]
+WantedBy=timers.target

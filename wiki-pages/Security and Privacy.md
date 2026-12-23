@@ -6,6 +6,8 @@ Paksa OS applies security-focused system defaults. These controls reduce common 
 
 | Control | Purpose / scope |
 |---|---|
+| Paksa Guard | Watches for signs of an attack on this computer and freezes the clearest ones, see below |
+| Office defaults | LibreOffice blocks unsigned macros and warns about hidden information before a document is shared or signed |
 | UFW firewall | Enabled in the customization step, with incoming traffic blocked by default |
 | AppArmor | Mandatory access-control framework for supported profiles/services |
 | Automatic updates | Uses unattended-upgrades for relevant updates |
@@ -24,6 +26,27 @@ Paksa OS applies security-focused system defaults. These controls reduce common 
 | Full-disk encryption | Installer README describes an encryption option; verify it in the exact installer build |
 
 Some protections are optional or depend on hardware, packages, desktop session, and user settings. The Security check is a status report, not a substitute for an audit.
+
+## Paksa Guard: attack detection
+
+Paksa Guard is a service on the computer itself. It has no network access and sends nothing anywhere. Open **Paksa OS Center > Attacks** to see what it noticed.
+
+| Sign | What Guard does |
+|---|---|
+| A program changes hidden decoy files, as ransomware does | Freezes the program and asks you to stop it or let it continue |
+| A command line is connected directly to another computer | Freezes it and asks you |
+| Many wrong passwords in 10 minutes | Tells you |
+| A new administrator, a new remote login key, or changed administrator rules | Tells you |
+| A new program that starts with the computer or when you log in | Tells you |
+| The firewall, AppArmor or automatic updates were turned off | Tells you |
+| A program runs from a temporary folder or from memory only | Tells you |
+| Installed programs no longer match their packages (checked weekly) | Tells you |
+
+The decoy files are called `.000-accounts.xlsx` and `.zzz-payroll.docx`. They are hidden, tiny and safe to ignore or delete.
+
+**For administrators:** events are in the journal (`journalctl -u paksa-guard`) and in `/var/lib/paksa-guard/events.jsonl`. Each line holds a checksum of the line before. `sudo /usr/libexec/paksa-guard --check-log` finds changed or removed lines and prints the last checksum. An attacker with full control could rewrite the whole log, so send events to another computer if you need proof.
+
+**Limits:** Guard recognises common behaviour, not every attack. Ransomware can lock some files before it reaches a decoy. Keep backups on a disk that is not always connected. Guard is not a certified security product and does not replace a company's monitoring or an independent audit.
 
 ## Paksa AI security boundaries
 

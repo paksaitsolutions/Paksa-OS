@@ -1,0 +1,16 @@
+[Unit]
+Description=Compare installed programs with their packages
+ConditionKernelCommandLine=!boot=casper
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/@OS_ID@-guard --verify
+StateDirectory=@OS_ID@-guard
+Nice=19
+IOSchedulingClass=idle
+CPUWeight=idle
+ProtectSystem=strict
+ProtectHome=yes
+PrivateNetwork=yes
+PrivateDevices=yes
+NoNewPrivileges=yes

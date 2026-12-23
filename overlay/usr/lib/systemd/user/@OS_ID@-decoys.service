@@ -1,0 +1,12 @@
+[Unit]
+Description=Place decoy files that reveal ransomware
+ConditionUser=!@system
+# Documents, Pictures and so on are created just before this, at the first login.
+After=graphical-session-pre.target xdg-user-dirs.service graphical-session.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/@OS_ID@-decoys
+
+[Install]
+WantedBy=graphical-session.target

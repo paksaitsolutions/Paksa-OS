@@ -1,0 +1,33 @@
+[Unit]
+Description=@OS_NAME@ Guard, notices signs of an attack
+After=local-fs.target systemd-journald.service
+
+[Service]
+ExecStart=/usr/libexec/@OS_ID@-guard
+Restart=always
+RestartSec=5
+StateDirectory=@OS_ID@-guard
+Nice=-5
+# Watch files, look at running programs, freeze them. Nothing else, and no network.
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_SYS_PTRACE CAP_DAC_READ_SEARCH CAP_KILL CAP_CHOWN
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateDevices=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+IPAddressDeny=any
+MemoryMax=200M
+OOMScoreAdjust=-900
+
+[Install]
+WantedBy=multi-user.target

@@ -88,6 +88,9 @@ Get more from the Discover app store, which connects to [Flathub](https://flathu
 | Hardened kernel settings | Turns off or restricts features that attacks often use, and blocks over 40 old drivers |
 | Fewer root rights | Removes full system rights from programs that don't need them |
 | Limited software sources | Mozilla's source can only update Firefox, never the rest of the system |
+| Attack detection (Paksa Guard) | Freezes programs that act like ransomware or give someone on the network a command line, and tells you about password guessing, new administrators, new login keys, programs set to start by themselves and protections that were turned off |
+| Attack log | Keeps what was noticed on this computer in a log that shows if someone changed it. Events also go to the system journal, where a company's log collector can read them |
+| Safer office defaults | LibreOffice runs macros only if they are signed by someone you trust, and warns about hidden information before you share or sign a document |
 | Security alerts | Checks every day and tells you if a protection is off or a restart is needed |
 | Virus scanner (ClamAV) | Right-click any file or folder and choose **Scan for viruses**. Virus lists update themselves |
 | Open safely | Right-click a document or picture you don't trust and choose **Open safely**. It opens without internet, macros or access to your other files |

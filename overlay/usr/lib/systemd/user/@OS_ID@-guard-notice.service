@@ -1,0 +1,7 @@
+[Unit]
+Description=Tell the user what @OS_NAME@ Guard noticed
+
+[Service]
+ExecStart=/usr/bin/@OS_ID@-center --guard
+# Notifications wait for a click after the service itself is done.
+KillMode=process

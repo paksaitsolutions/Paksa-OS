@@ -2,8 +2,9 @@
 set -e
 if [ "$1" = remove ]; then
   systemctl disable @OS_ID@-app-store.timer clamav-freshclam-once.timer || true
-  systemctl disable --now @OS_ID@-usb-lock.service || true
-  systemctl --global disable @OS_ID@-alerts.timer @OS_ID@-usb-blocked.path || true
+  systemctl disable --now @OS_ID@-usb-lock.service @OS_ID@-guard.service @OS_ID@-guard-verify.timer || true
+  rm -f /var/lib/@OS_ID@/guard-added
+  systemctl --global disable @OS_ID@-alerts.timer @OS_ID@-usb-blocked.path @OS_ID@-decoys.service @OS_ID@-guard-notice.path || true
   pam-auth-update --package --remove @OS_ID@-lockout-check @OS_ID@-lockout-count
   update-alternatives --remove default.plymouth /usr/share/plymouth/themes/@OS_ID@/@OS_ID@.plymouth
 fi
