@@ -1,98 +1,113 @@
 # Architecture
 
-Paksa OS is assembled from a minimal Ubuntu base, a curated apt package set, a project overlay, two Paksa-owned Debian packages, and a bootable ISO image.
+Paksa OS is assembled from an Ubuntu base, curated package manifest, Paksa filesystem overlay, two Paksa Debian packages and a bootable live ISO.
 
-## High-level build architecture
+## Build flow
 
 ```text
 config/os.conf + config/packages.list
-                 |
-                 v
-       scripts/10-bootstrap.sh
-          Minimal Ubuntu rootfs
-                 |
-                 v
-       scripts/20-packages.sh
-        Ubuntu package installation
-                 |
-                 v
-       scripts/25-browser.sh
-       Mozilla Firefox repository
-                 |
-                 v
-       scripts/30-customize.sh
-       Paksa packages + system setup
-                 |
-                 v
-        scripts/40-iso.sh
-     SquashFS + BIOS/UEFI boot files
-                 |
-                 v
-            output/*.iso
+                |
+                v
+      10-bootstrap.sh
+       Ubuntu rootfs
+                |
+                v
+      20-packages.sh
+     apt package install
+                |
+                v
+      25-browser.sh
+  Mozilla signed repository
+                |
+                v
+     30-customize.sh
+ Paksa packages + system setup
+                |
+                v
+       40-iso.sh
+  SquashFS + BIOS/UEFI boot
+                |
+                v
+         output/*.iso
 ```
 
-## Technology stack
+## Main layers
 
-| Layer | Technology |
+| Layer | Technology / role |
 |---|---|
-| Base distribution | Ubuntu 26.04 LTS (configured as `resolute`) |
+| Base | Ubuntu 26.04 LTS, suite `resolute` |
 | Package management | APT and Debian packages |
-| Desktop environment | KDE Plasma |
-| Display/login | Wayland/X11 sessions and SDDM |
-| Graphical installer | Calamares |
+| Desktop | KDE Plasma, SDDM, Wayland and X11 sessions |
 | Live environment | casper |
+| Installer | Calamares |
 | Boot | GRUB, shim and signed EFI components |
 | Filesystem image | SquashFS with zstd compression |
-| ISO generation | xorriso |
-| Native Paksa AI | Python 3, PyQt6 |
-| AI text API | OpenAI Responses API over HTTPS |
-| Realtime voice | OpenAI Realtime API over WebSocket |
-| Local secrets | Python Keyring / desktop secret service |
+| ISO creation | xorriso |
+| Paksa AI | Python 3, PyQt6, OpenAI Responses and Realtime APIs |
+| Local credential storage | Python Keyring and desktop secret service |
+| Paksa Guard | Python service using Linux process, fanotify/inotify, procfs and journal signals |
+| Daily Jobs | Python/PyQt6 user-session service and local state |
+| Company log forwarding | systemd journal to syslog over TLS |
 | Automation | GitHub Actions |
 
 ## Repository layout
 
 ```text
-.github/workflows/   CI, ISO build, update publish, Paksa AI validation
-branding/            Generated logo, wallpapers, boot and installer art
-config/              OS identity, package list and public update key
-docs/                Maintainer guides and Paksa AI integration guide
-overlay/             Files installed into the target root filesystem
-packaging/           Debian package lifecycle hooks and theme generation
-scripts/             Bootstrap, package install, customization, ISO and update scripts
-README.md            Project overview and end-user entry point
-CONTRIBUTING.md      Contribution workflow
-SECURITY.md          Private security reporting policy
-LICENSE              GPL-3.0 project license
+.github/workflows/  CI, Paksa AI validation, ISO, updates and website
+branding/           Artwork generation and custom assets
+config/             OS identity, package manifest and public update key
+docs/               Integration/maintainer guides and screenshots
+overlay/            Files installed into the target root filesystem
+packaging/          Debian package lifecycle and theme generation
+scripts/            Bootstrap, package, customization, ISO and publishing
+wiki-pages/         Markdown source for the documentation website
+README.md           Project overview and developer entry point
 ```
 
-## The two Paksa packages
+## Paksa packages
 
-### `paksa-desktop`
+### paksa-desktop
 
-Persistent package containing desktop integration, themes, branding, system defaults, security configuration, Paksa OS Center and Paksa AI. It stays installed and is targeted by the signed Paksa update channel.
+Persistent package containing the desktop theme and defaults, Paksa OS Center, Paksa AI, Paksa Guard, Daily Jobs, policy service, desktop actions and system integration. It is the target of the optional signed Paksa update channel.
 
-### `paksa-installer`
+### paksa-installer
 
-Live-session/installer package containing Calamares configuration and live-session integration. It is removed after installation; the installed OS keeps the desktop package.
+Live-session package containing Calamares configuration, installer desktop entry and live-session integration. It is removed after installation; the persistent desktop package remains.
 
-## Paksa AI internal architecture
+## Paksa Guard architecture
 
-Paksa AI is a native PyQt6 application in `overlay/usr/lib/paksa-ai/paksa_ai.py`.
+Guard is a system service. It uses Linux kernel interfaces and system information to watch selected signals:
+- fanotify/inotify on planted decoy files for suspicious modification/deletion behavior.
+- procfs and socket tables to identify shell processes with non-local network-connected standard streams and selected unusual executable locations.
+- system journal events for authentication failures.
+- periodic snapshots of selected system/user persistence and security configuration paths.
+- checks for previously enabled firewall, AppArmor and automatic updates becoming disabled.
 
-- GUI manages chat, settings, attachments, voice, memory, task planning, workflow approval and local OS tools.
-- Responses API requests use HTTPS and bearer credentials.
-- Realtime voice uses a persistent WebSocket session with PCM audio.
-- OAuth uses an authorization-code flow with PKCE and token verification.
-- Secrets are stored using the desktop keyring.
-- Local task execution is constrained by allowlists and guarded operations.
-- User-managed assistant memory is stored locally and included only as cloud-request context.
-- Document extraction runs locally before selected content is attached to a cloud request.
+For selected high-confidence signals, Guard freezes the related process group. Paksa OS Center displays the event and offers a human decision. The event log is local, access-restricted and hash-chained line by line; system journal emission allows configured enterprise forwarding.
 
-See [Paksa AI](Paksa-AI) and the checked-in [integration guide](https://github.com/paksaitsolutions/Paksa-OS/blob/main/docs/CHATGPT-INTEGRATION.md).
+This is a focused local detection system, not a claim of comprehensive EDR coverage or guaranteed malware identification.
 
-## Package update model
+## Daily Jobs architecture
 
-The optional update repository publishes only the Paksa desktop package. Its Release metadata is signed using the configured GPG key. The public key is embedded in the installed package and APT uses it to verify repository metadata. Ubuntu and Mozilla software continue to update from their own configured sources.
+Daily Jobs runs as a user-session service. User preferences are stored under XDG config, and bounded history/state under XDG state. Jobs include file sorting, moving old downloads to desktop Trash, sandboxed PDF conversion, weekly DOCX reporting and reminders. Jobs are individually opt-in. File moves avoid replacement and can be undone when paths remain available.
 
-The custom repository is pinned to the Paksa desktop package rather than being allowed to replace arbitrary system packages.
+## Paksa AI architecture
+
+The native assistant combines:
+- PyQt6 user interface and local allowlisted OS handlers.
+- OpenAI Responses API over HTTPS for cloud text and supported attachments.
+- Realtime API over WebSocket for live voice.
+- PKCE OAuth and JWKS-backed ID-token verification for ChatGPT sign-in.
+- Python Keyring for tokens and API keys.
+- Local extraction of bounded document context before cloud submission.
+- User-managed local notes, optional text-only conversation auto-save and approval-gated workflows.
+
+Paksa AI does not provide arbitrary shell execution or unrestricted application automation.
+
+## Company policy architecture
+
+A root-owned `/etc/paksa/policy.conf` is validated by the policy service. Supported settings are applied through system configuration, state flags and systemd integration. Optional log forwarding reads selected system journal events and sends RFC 5425 syslog over TLS, with server verification and optional client certificates.
+
+## Update trust model
+
+The optional Paksa APT repository signs its Release metadata using a maintainer-controlled GPG key. The public key is embedded in the package and APT source. APT preferences pin that source to `paksa-desktop`, so it cannot replace arbitrary Ubuntu or Mozilla packages. The signing workflow runs in a protected GitHub environment separate from the package build job.
