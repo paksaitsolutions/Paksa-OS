@@ -103,14 +103,13 @@ class CollectorTests(unittest.TestCase):
         with self.assertRaisesRegex(Reject, "not enrolled"):
             self.collector.accept("unknown-device", self.batch([line]))
 
-    def test_rejects_rollback_after_checkpoint(self):
+    def test_rejects_gap_after_existing_checkpoint(self):
         first = self.event_line(1, b"")
         self.collector.accept("test-device", self.batch([first]))
-        second = self.event_line(2, (first + "\n").encode())
-        payload = self.batch([second], first=2)
-        payload["first_event"] = 1
-        with self.assertRaises(Reject):
-            self.collector.accept("test-device", payload)
+        third = self.event_line(3, (first + "\\n").encode())
+        with self.assertRaisesRegex(Reject, "sequence gap"):
+            self.collector.accept("test-device", self.batch([third], first=3))
+
 
 
 if __name__ == "__main__":
