@@ -1,36 +1,41 @@
 # Build from Source
 
-This guide describes the repository's current build process. The main build script expects root privileges and uses Ubuntu packaging/build tools.
+This guide describes the current repository build. The ISO build uses Ubuntu tooling, privileged mount/chroot operations and an internet connection.
 
 ## Host requirements
 
-The README describes Ubuntu 24.04 or newer as the build host. GitHub Actions currently uses an Ubuntu 24.04 runner.
+- Ubuntu 24.04 or newer (the CI workflow currently uses Ubuntu 24.04).
+- 64-bit host.
+- At least 30 GB free disk space as project guidance.
+- Working network access to Ubuntu package mirrors and Mozilla's package source.
+- Permission to install packages, mount filesystems and use chroot.
 
-Plan for at least 30 GB of free disk space, an internet connection, a 64-bit host, and permission to install packages and mount/chroot filesystems. Build dependencies include debootstrap, squashfs-tools, xorriso, mtools, dosfstools, GRUB, shim, librsvg, ImageMagick, fonts, Python and GPG. The main script attempts to install missing dependencies.
+The build script installs/checks dependencies such as debootstrap, squashfs-tools, xorriso, mtools, dosfstools, GRUB, shim, librsvg, ImageMagick, fonts, Python and GPG.
 
-## Clone
+## Clone and inspect
 
 ```bash
 git clone https://github.com/paksaitsolutions/Paksa-OS.git
 cd Paksa-OS
 ```
 
-## Validate
+Review `config/os.conf`, `config/packages.list`, and the `overlay/` tree before building.
+
+## Run source checks
 
 ```bash
 scripts/check.sh
 ```
 
-The checks validate shell syntax, run ShellCheck when installed, parse supported Python/JSON/XML/YAML and desktop-entry files where applicable, check duplicate package entries, and scan for an accidentally committed private GPG key.
+The validation script checks shell syntax, runs ShellCheck when available, parses supported Python/JSON/XML/YAML and desktop-entry files, checks duplicate package entries, scans for an accidentally committed private GPG key, and validates the generated website when Python Markdown is installed.
 
-CI also runs:
+To check package names against the configured Ubuntu suite:
 
 ```bash
 scripts/check.sh --packages
-scripts/package.sh
 ```
 
-The `--packages` option checks package names against the configured Ubuntu release repositories and needs network access.
+This check requires network access and can take longer.
 
 ## Build a full ISO
 
@@ -38,57 +43,63 @@ The `--packages` option checks package names against the configured Ubuntu relea
 sudo ./build.sh
 ```
 
-The script executes numbered scripts in order. The ISO and SHA-256 checksum are written to `output/`.
-
-For quicker development builds with larger compression output:
+For faster development builds with lower compression effort:
 
 ```bash
 sudo FAST=1 ./build.sh
 ```
 
-## Test with QEMU
+The ISO and SHA-256 checksum are written to `output/`.
 
-Install QEMU and OVMF as needed, then run:
-
-```bash
-./run-vm.sh
-```
-
-The default VM uses a 40 GB virtual disk, 4 GB RAM and 4 CPUs.
-
-## Build only the project packages
+## Build Paksa packages only
 
 ```bash
 scripts/package.sh
 ```
 
-This does not require root. Packages are written to `output/packages/` by default.
+This does not require root. It generates the Paksa Debian packages under `output/packages/` by default.
 
-For a test installation on a compatible Ubuntu-based system, the README documents:
+The persistent package is `paksa-desktop`; the live installer package is `paksa-installer`. Test package installation only in a disposable Ubuntu-based VM because the desktop package changes system configuration and installs privileged services.
+
+## Test in QEMU
+
+Install QEMU and OVMF, build the ISO, then run:
 
 ```bash
-sudo apt install ./output/packages/paksa-desktop_*.deb
+./run-vm.sh
 ```
 
-Only test this on a disposable VM or test machine. The desktop package changes system branding, desktop defaults, security settings, and related configuration.
+The helper expects `/usr/share/ovmf/OVMF.fd` and creates a 40 GB virtual disk if needed. Adjust the firmware path if your host distribution uses another location.
 
 ## Build pipeline
 
 | Script | Responsibility |
 |---|---|
-| `scripts/10-bootstrap.sh` | Creates the minimal Ubuntu base filesystem with debootstrap |
-| `scripts/20-packages.sh` | Configures apt and installs the curated package list |
-| `scripts/25-browser.sh` | Adds Mozilla's signing key/repository and installs Firefox with source pinning |
-| `scripts/30-customize.sh` | Builds and installs Paksa packages; configures identity, services, UFW and initramfs |
-| `scripts/40-iso.sh` | Cleans the build root, compresses the filesystem, and produces the hybrid bootable ISO |
-| `scripts/package.sh` | Assembles `paksa-desktop` and `paksa-installer` from overlay, packaging scripts and branding |
-| `scripts/check.sh` | Performs source/configuration checks |
+| `scripts/10-bootstrap.sh` | Creates the minimal Ubuntu root filesystem with debootstrap |
+| `scripts/20-packages.sh` | Installs the package manifest |
+| `scripts/25-browser.sh` | Adds Mozilla's signed repository and installs Firefox with APT source pinning |
+| `scripts/30-customize.sh` | Builds and installs Paksa packages, configures identity/services/security and updates initramfs |
+| `scripts/40-iso.sh` | Cleans the root filesystem, creates SquashFS and writes the hybrid ISO |
+| `scripts/package.sh` | Assembles the persistent desktop and live installer Debian packages |
+| `scripts/check.sh` | Runs source/configuration checks |
 
 ## GitHub Actions
 
-- **Checks** runs on pushes to `main` and pull requests.
-- **Validate Paksa AI** compiles the assistant Python source when its code or workflow changes.
-- **Build ISO** is manually triggered and uploads the ISO artifact with build provenance.
-- **Publish updates** builds, signs and publishes the desktop package through a gated environment.
+- **Checks:** runs on pushes to `main` and pull requests.
+- **Validate Paksa AI:** validates/compiles the assistant source when relevant files change.
+- **Build ISO:** manually triggered; uploads an ISO artifact and creates build provenance.
+- **Publish updates:** builds the desktop package, then uses a protected environment to sign and publish the APT repository.
+- **Website:** builds the documentation from `wiki-pages/` and deploys it to GitHub Pages.
 
-See [the workflow directory](https://github.com/paksaitsolutions/Paksa-OS/tree/main/.github/workflows).
+## Release discipline
+
+For a release candidate:
+1. Start from a clean clone of the intended commit.
+2. Run `scripts/check.sh --packages`.
+3. Build the ISO.
+4. Boot it in a VM and test installation.
+5. Test local Paksa AI, Guard events, Daily Jobs and policy behavior.
+6. Verify checksum and GitHub provenance.
+7. Test updates in a disposable installed VM before publishing to users.
+
+A successful source check does not prove runtime correctness or full hardware compatibility.
