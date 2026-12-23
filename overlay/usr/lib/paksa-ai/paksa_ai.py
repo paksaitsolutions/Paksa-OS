@@ -2550,7 +2550,7 @@ class MainWindow(QMainWindow):
         answer = QMessageBox.question(
             self, 'Select an application window',
             'KDE will show a targeting cursor. Click the application window you want Paksa AI to understand, or press Escape to cancel. '
-            'Only its application class and window title will be read. You will review those details before attaching them; no screen image or document contents are captured.',
+            'KDE returns window metadata, but Paksa AI will use only the application class and window title and discard the other fields locally. You will review those details before attaching them; no screen image or document contents are captured.',
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
             QMessageBox.StandardButton.Cancel,
         )
