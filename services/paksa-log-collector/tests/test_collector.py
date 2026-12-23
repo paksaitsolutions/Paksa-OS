@@ -101,6 +101,14 @@ class CollectorTests(unittest.TestCase):
         with self.assertRaisesRegex(Reject, "chain validation"):
             self.collector.accept("test-device", self.batch([line]))
 
+    def test_rejects_unhashable_severity_without_internal_error(self):
+        line = self.event_line(1, b"")
+        event = json.loads(line)
+        event["level"] = []
+        payload = self.batch([json.dumps(event, separators=(",", ":"))])
+        with self.assertRaisesRegex(Reject, "schema or chain"):
+            self.collector.accept("test-device", payload)
+
     def test_rejects_wrong_final_checksum(self):
         line = self.event_line(1, b"")
         payload = self.batch([line])
