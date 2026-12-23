@@ -64,28 +64,18 @@ Only the content is encrypted. The subject, sender and receiver stay readable.
 
 **HomeBank** keeps track of your income, spending and budget. The data stays on your computer.
 
-## Included application categories
+## Application delivery strategy
 
-| Category | Examples from the package manifest |
-|---|---|
-| Web and communication | Firefox, Evolution |
-| Office and productivity | LibreOffice Writer, Calc, Impress, Draw, Math |
-| Documents and text | Okular, PDF tools, PDF Arranger, Kate |
-| Home budget | HomeBank |
-| Graphics and photography | GIMP, Gwenview, KolourPaint |
-| Video and audio | VLC, Elisa, Kdenlive, OBS Studio |
-| Phone and peripherals | KDE Connect, Skanlite, printer tools |
-| Remote access and downloads | KRDC, qBittorrent |
-| Passwords and encrypted files | KeePassXC, Plasma Vault, Kleopatra |
-| Backup and recovery | Kup, Timeshift |
-| Security | ClamAV, UFW, AppArmor and Paksa Guard |
-| Games | KPatience, KMines |
+Paksa OS follows a balanced model for home users, students, professionals, businesses, developers and IT administrators. Everyday applications are included in the default image; specialist tools remain optional. The goal is a consistent OS, not separate editions for each audience.
 
-The exact installed packages are controlled by `config/packages.list`. Dependencies may add supporting packages.
+The current base image already includes a broad selection, including some specialist creative, media, finance, download and remote-access applications. These are candidates for review before the default image is finalized. Do not assume every application listed in the catalogue is preinstalled.
+
+See the [Official Application Catalogue](Application-Catalogue) for the current package classification and [Application Integration Roadmap](Application-Roadmap) for the planned implementation sequence.
 
 ## Install more software
 
-Use KDE Discover / Software Center. The package manifest includes Flatpak and Discover's Flatpak backend. Flathub availability depends on setup and repository configuration. Prefer trusted publishers and review application permissions before installing third-party software.
+Use KDE Discover / Software Center, which is already included with Flatpak integration. Third-party remote availability depends on repository configuration. Paksa OS should only recommend trusted publishers and should show the source and permissions before installation. Paksa AI may explain or prepare an installation proposal, but it must not install, remove or upgrade software without explicit user approval.
+
 
 ## Language and accessibility
 
