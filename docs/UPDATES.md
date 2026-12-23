@@ -26,7 +26,7 @@ It creates two files:
 - Under **Deployment branches and tags**, allow only `main`.
 - Under **Environment secrets**, add `UPDATE_SIGNING_KEY` with the whole content of `private-key.asc`.
 
-**3. Turn on the website.** In [Settings → Pages](https://github.com/paksaitsolutions/Paksa-OS/settings/pages), set **Source** to **GitHub Actions**.
+**3. Turn on the website.** In [Settings → Pages](https://github.com/paksaitsolutions/Paksa-OS/settings/pages), set **Source** to **GitHub Actions**. With **Deploy from a branch**, every push would delete the published updates.
 
 **4. Commit the public key** to `main`:
 

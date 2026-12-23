@@ -9,7 +9,16 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: read
     steps:
+      - name: Check that GitHub Pages is set to GitHub Actions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mode=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type) || mode=unknown
+          [ "$mode" = workflow ] || { echo "::error::In Settings > Pages, set Source to 'GitHub Actions'. It is now '$mode', so the next push would replace the updates with the README."; exit 1; }
       - uses: actions/checkout@v7
       - run: sudo apt-get update -q && sudo apt-get install -y -q shellcheck python3-yaml librsvg2-bin imagemagick fonts-inter
       - run: scripts/check.sh --packages
