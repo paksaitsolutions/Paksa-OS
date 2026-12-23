@@ -289,3 +289,7 @@ Do not publish exploitable vulnerabilities in public issues. Follow [SECURITY.md
 The repository's build scripts, configuration and artwork are licensed under [GNU GPL v3.0](LICENSE). Software included in the ISO retains its own license.
 
 Paksa OS is an independent project by Paksa IT Solutions. It is not affiliated with or endorsed by Canonical, KDE, Mozilla or OpenAI. Ubuntu is a trademark of Canonical Ltd.; other names belong to their respective owners.
+
+### Local Paksa Guard incident report
+
+Ask Paksa AI **"incident report"**, **"review security incident"** or **"show security incident report"** for a local chronological summary of the personal Guard alert feed. It reports the available observation window, severity totals, repeated alert titles and individual event details, including recorded frozen-process counts and user decisions. The timeline is chronological but does not infer causality or claim that a compromise is confirmed. It is limited to the current user's feed (up to 50 events) and does not stop, resume or otherwise control processes.
