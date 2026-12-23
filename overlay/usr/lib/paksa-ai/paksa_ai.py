@@ -903,11 +903,13 @@ class ChatGPTSignInWorker(QThread):
             self.authorization_url.emit(url)
             deadline = time.monotonic() + 240
             callback = None
-            while time.monotonic() < deadline:
+            while time.monotonic() < deadline and not self.isInterruptionRequested():
                 self.server.handle_request()
                 callback = getattr(self.server, 'callback', None)
                 if callback is not None:
                     break
+            if self.isInterruptionRequested():
+                return
             if callback is None:
                 raise RuntimeError('ChatGPT sign-in timed out. Please try again.')
             if not secrets.compare_digest(callback.get('state', ''), state):
@@ -1679,6 +1681,9 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event):
         self.cleanup_recording()
+        if self.chatgpt_signin_worker is not None and self.chatgpt_signin_worker.isRunning():
+            self.chatgpt_signin_worker.requestInterruption()
+            self.chatgpt_signin_worker.wait(1500)
         if self.mic_stream_worker is not None:
             self.finish_voice_session_recording()
         if self.voice_session_worker is not None and self.voice_session_worker.isRunning():
