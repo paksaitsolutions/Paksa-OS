@@ -32,6 +32,7 @@ Most desktop distributions focus on the desktop environment, package selection a
 | **Approval before consequential actions** | Paksa AI previews supported state-changing actions and asks for one-time approval. Local actions are allowlisted; arbitrary shell execution is not provided. |
 
 | **Action outcome verification** | Wi-Fi and Bluetooth power states are marked verified only when a read-only system query confirms the requested final state. Relative volume/brightness changes, application launches, notifications and session locking remain unverified because a reliable read-back cannot prove the action occurred. |
+| **Paksa Guard visibility** | On explicit request, Paksa AI can display the current user's personal Guard alerts read-only. It cannot decide frozen-process actions or change Guard settings. |
 | **Cross-application help without surveillance** | Users can review copied text, attach supported documents, or explicitly select and approve a screenshot/window context. Paksa AI does not continuously watch or control other applications. |
 | **Company policy controls** | Administrators can configure supported device, camera, screen-lock, site and cloud-AI restrictions and forward selected journal events to a company log server over TLS. |
 | **A focused update trust boundary** | The optional signed update channel is scoped to the Paksa desktop package rather than acting as a general replacement source for Ubuntu or Mozilla packages. |
