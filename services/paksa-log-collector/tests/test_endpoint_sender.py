@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Focused tests for endpoint receipt verification and local batch integrity."""
+import base64
+import hashlib
+import importlib.util
+import json
+import os
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+SPEC = importlib.util.spec_from_file_location("guard_anchor", Path(__file__).parents[1] / "guard_anchor.py")
+MODULE = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(MODULE)
+
+
+class AnchorTests(unittest.TestCase):
+    def setUp(self):
+        self.key = Ed25519PrivateKey.generate()
+        self.public = self.key.public_key()
+        self.config = {"collector_id": "collector-a", "device_id": "device-a"}
+
+    def signed(self, **changes):
+        fields = {"version": 1, "collector_id": "collector-a", "device_id": "device-a",
+                  "event_id": 3, "event_digest": "a" * 64, "accepted_at": int(time.time()),
+                  "receipt_id": "b" * 64, "key_id": "key-1"}
+        fields.update(changes)
+        return {**fields, "signature": base64.b64encode(self.key.sign(MODULE.canonical(fields))).decode()}
+
+    def test_valid_receipt(self):
+        receipt = self.signed()
+        self.assertEqual(MODULE.verify_receipt(receipt, self.public, self.config, 2)["event_id"], 3)
+
+    def test_tampered_receipt_rejected(self):
+        receipt = self.signed()
+        receipt["event_id"] = 4
+        with self.assertRaises(MODULE.AnchorError):
+            MODULE.verify_receipt(receipt, self.public, self.config, 2)
+
+    def test_wrong_collector_rejected(self):
+        with self.assertRaises(MODULE.AnchorError):
+            MODULE.verify_receipt(self.signed(collector_id="other"), self.public, self.config, 2)
+
+    def test_receipt_rollback_rejected(self):
+        with self.assertRaises(MODULE.AnchorError):
+            MODULE.verify_receipt(self.signed(event_id=2), self.public, self.config, 2)
+
+    def test_local_event_chain_and_batch(self):
+        with tempfile.TemporaryDirectory() as folder:
+            MODULE.LOG = str(Path(folder) / "events.jsonl")
+            previous = b""
+            rows = []
+            for number in range(1, 4):
+                event = {"id": number, "time": 1, "level": "notice", "title": "test",
+                         "text": "event", "uid": None, "frozen": [],
+                         "previous": hashlib.sha256(previous).hexdigest()}
+                raw = json.dumps(event).encode() + b"\n"
+                rows.append(raw)
+                previous = raw
+            Path(MODULE.LOG).write_bytes(b"".join(rows))
+            os.chmod(MODULE.LOG, 0o600)
+            self.assertEqual(MODULE.read_batch(1), rows[1:])
+
+    def test_tampered_local_prefix_rejected(self):
+        with tempfile.TemporaryDirectory() as folder:
+            MODULE.LOG = str(Path(folder) / "events.jsonl")
+            first = json.dumps({"id": 1, "time": 1, "level": "notice", "title": "x",
+                                "text": "x", "uid": None, "frozen": [], "previous": hashlib.sha256(b"").hexdigest()}).encode() + b"\n"
+            second = json.dumps({"id": 2, "time": 1, "level": "notice", "title": "x",
+                                 "text": "changed", "uid": None, "frozen": [], "previous": hashlib.sha256(first).hexdigest()}).encode() + b"\n"
+            Path(MODULE.LOG).write_bytes(first + second)
+            os.chmod(MODULE.LOG, 0o600)
+            with self.assertRaises(MODULE.AnchorError):
+                MODULE.read_batch(1)
+
+
+if __name__ == "__main__":
+    unittest.main()
