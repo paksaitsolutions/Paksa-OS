@@ -1,0 +1,237 @@
+#!/usr/bin/python3 -I
+"""Optional one-shot sender for signed Paksa Guard remote checkpoints.
+
+This service only uploads Guard event records and verifies signed receipts. It
+has no command channel and never participates in Guard's detection loop.
+"""
+import base64
+import fcntl
+import hashlib
+import json
+import os
+import re
+import ssl
+import stat
+import tempfile
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+STATE = os.environ.get("STATE_DIRECTORY", "/var/lib/paksa-guard")
+LOG = f"{STATE}/events.jsonl"
+RECEIPT = f"{STATE}/remote-anchor-receipt.json"
+CONFIG = "/etc/paksa-guard/remote-anchor.json"
+MAX_LOG = 64 * 1024 * 1024
+MAX_BATCH_EVENTS = 100
+MAX_BATCH_BYTES = 16_000_000
+HEX64 = re.compile(r"^[0-9a-f]{64}$")
+
+
+class AnchorError(Exception):
+    pass
+
+
+def canonical(value):
+    return json.dumps(value, ensure_ascii=True, sort_keys=True, separators=(",", ":")).encode("ascii")
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def secure_regular(path, owner=0, max_mode=0o022, max_size=None):
+    info = os.stat(path, follow_symlinks=False)
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != owner or info.st_mode & max_mode:
+        raise AnchorError(f"unsafe file ownership, type or permissions: {path}")
+    if max_size is not None and info.st_size > max_size:
+        raise AnchorError(f"file is too large: {path}")
+    return info
+
+
+def load_config(path=CONFIG):
+    secure_regular(path, max_size=16384)
+    value = json.loads(Path(path).read_text(encoding="utf-8"))
+    if not isinstance(value, dict) or value.get("schema") != 1 or value.get("enabled") is not True:
+        raise AnchorError("remote anchoring is not enabled by an administrator")
+    url = value.get("url")
+    if not isinstance(url, str) or not url.startswith("https://") or not url.endswith("/v1/events") or len(url) > 2048:
+        raise AnchorError("collector URL must be an HTTPS /v1/events endpoint")
+    for field in ("collector_id", "device_id"):
+        if not isinstance(value.get(field), str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", value[field]):
+            raise AnchorError(f"invalid {field}")
+    return value
+
+
+def read_receipt(path=RECEIPT):
+    try:
+        secure_regular(path, max_size=8192)
+        value = json.loads(Path(path).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    if not isinstance(value, dict):
+        raise AnchorError("stored remote receipt is malformed")
+    return value
+
+
+def verify_receipt(receipt, public_key, config, min_event=0):
+    if not isinstance(receipt, dict):
+        raise AnchorError("collector response has no receipt")
+    signature_text = receipt.get("signature")
+    fields = {k: v for k, v in receipt.items() if k != "signature"}
+    try:
+        signature = base64.b64decode(signature_text, validate=True)
+    except (TypeError, ValueError):
+        raise AnchorError("receipt signature encoding is invalid")
+    if (fields.get("version") != 1
+            or fields.get("collector_id") != config["collector_id"]
+            or fields.get("device_id") != config["device_id"]
+            or type(fields.get("event_id")) is not int
+            or fields["event_id"] <= min_event
+            or not isinstance(fields.get("event_digest"), str)
+            or not HEX64.fullmatch(fields["event_digest"])
+            or type(fields.get("accepted_at")) is not int
+            or fields["accepted_at"] > int(time.time()) + 300
+            or not isinstance(fields.get("receipt_id"), str)
+            or not HEX64.fullmatch(fields["receipt_id"])
+            or not isinstance(fields.get("key_id"), str)
+            or not re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", fields["key_id"])):
+        raise AnchorError("receipt identity, sequence or fields are invalid")
+    try:
+        public_key.verify(signature, canonical(fields))
+    except Exception as error:
+        raise AnchorError("collector receipt signature is invalid") from error
+    return fields
+
+
+def load_public_key(path):
+    secure_regular(path, max_size=8192)
+    key = serialization.load_pem_public_key(Path(path).read_bytes())
+    if not isinstance(key, Ed25519PublicKey):
+        raise AnchorError("pinned receipt key must be Ed25519")
+    return key
+
+
+def read_batch(after_id, limit=MAX_BATCH_EVENTS):
+    fd = os.open(LOG, os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0))
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o077 or info.st_size > MAX_LOG:
+            raise AnchorError("Guard event log failed ownership, permissions or size checks")
+        with os.fdopen(fd, "rb", closefd=False) as source:
+            fcntl.flock(source, fcntl.LOCK_SH)
+            raw_lines = source.readlines()
+    finally:
+        os.close(fd)
+    if len(raw_lines) > 1_000_000:
+        raise AnchorError("Guard event log has too many records")
+    previous = b""
+    selected = []
+    for number, raw in enumerate(raw_lines, 1):
+        if not raw.endswith(b"\n") or len(raw) > 131072:
+            raise AnchorError(f"malformed Guard event line {number}")
+        try:
+            event = json.loads(raw)
+        except (ValueError, UnicodeDecodeError):
+            raise AnchorError(f"invalid Guard event JSON at line {number}")
+        if not isinstance(event, dict) or type(event.get("id")) is not int or event["id"] != number:
+            raise AnchorError(f"Guard event sequence mismatch at line {number}")
+        if event.get("previous") != sha(previous):
+            raise AnchorError(f"Guard event hash link mismatch at line {number}")
+        previous = raw
+        if number > after_id and len(selected) < limit:
+            selected.append(raw)
+    if after_id > len(raw_lines):
+        raise AnchorError("local Guard log is shorter than the last acknowledged receipt")
+    return selected
+
+
+def atomic_receipt(fields):
+    os.makedirs(STATE, mode=0o700, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix=".remote-anchor-", dir=STATE)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as target:
+            json.dump(fields, target, ensure_ascii=True, separators=(",", ":"))
+            target.write("\n")
+            target.flush()
+            os.fsync(target.fileno())
+        os.replace(temporary, RECEIPT)
+        directory = os.open(STATE, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+    finally:
+        try:
+            os.unlink(temporary)
+        except FileNotFoundError:
+            pass
+
+
+def submit(config, lines, prior_id, credentials):
+    if not lines:
+        return None
+    first = prior_id + 1
+    last = first + len(lines) - 1
+    raw = b"".join(lines)
+    if len(raw) > MAX_BATCH_BYTES:
+        raise AnchorError("Guard event batch exceeds the configured limit")
+    last_checksum = sha(lines[-1])
+    key = sha(f"{config['device_id']}:{first}:{last}".encode())
+    payload = {"version": 1, "first_event": first, "last_event": last,
+               "event_lines": [line.decode("utf-8") for line in lines],
+               "last_checksum": last_checksum, "idempotency_key": key}
+    context = ssl.create_default_context(cafile=credentials["client_ca"])
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.load_cert_chain(credentials["client_cert"], credentials["client_key"])
+    request = urllib.request.Request(config["url"], data=canonical(payload),
+                                     headers={"Content-Type": "application/json", "Cache-Control": "no-store"},
+                                     method="POST")
+    try:
+        with urllib.request.urlopen(request, context=context, timeout=25) as response:
+            if response.status != 200:
+                raise AnchorError(f"collector returned HTTP {response.status}")
+            body = response.read(16384)
+    except urllib.error.HTTPError as error:
+        raise AnchorError(f"collector rejected the batch (HTTP {error.code})") from error
+    response = json.loads(body)
+    receipt = response.get("receipt") if isinstance(response, dict) else None
+    public_key = load_public_key(credentials["receipt_public_key"])
+    fields = verify_receipt(receipt, public_key, config, prior_id)
+    if fields["event_id"] != last or fields["event_digest"] != last_checksum:
+        raise AnchorError("signed receipt does not match the submitted batch")
+    atomic_receipt(receipt)
+    return fields
+
+
+def main():
+    config = load_config()
+    creds = os.environ.get("CREDENTIALS_DIRECTORY")
+    if not creds:
+        raise AnchorError("systemd credentials are unavailable")
+    credentials = {name: f"{creds}/{name}" for name in
+                   ("client_ca", "client_cert", "client_key", "receipt_public_key")}
+    prior = read_receipt()
+    prior_id = 0
+    if prior:
+        pub = load_public_key(credentials["receipt_public_key"])
+        fields = verify_receipt(prior, pub, config)
+        prior_id = fields["event_id"]
+    lines = read_batch(prior_id)
+    result = submit(config, lines, prior_id, credentials)
+    if result:
+        print(f"Accepted Guard checkpoint through event {result['event_id']} by {result['collector_id']}.", flush=True)
+    else:
+        print(f"No new Guard events to anchor after event {prior_id}.", flush=True)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as error:
+        print(f"Paksa Guard remote anchoring unavailable: {str(error)[:240]}", flush=True)
+        raise SystemExit(1)
