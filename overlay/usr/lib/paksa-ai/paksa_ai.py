@@ -1538,6 +1538,1901 @@ class PromptEdit(QPlainTextEdit):
         super().keyPressEvent(event)
 
 
+def _security_audit():
+    """Read-only local security posture checks. Never changes system configuration."""
+    findings = []
+
+    def check(label, command, timeout=10):
+        try:
+            output = _run_local_command(command, timeout=timeout)
+            return output
+        except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
+            return None
+
+    firewall = check('firewall', ['ufw', 'status'])
+    if firewall is None:
+        findings.append(('UNKNOWN', 'Host firewall', 'UFW status could not be read; verify the active firewall manually.'))
+    elif re.search(r'^Status:\\s*active\\s*
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle('Paksa AI')
+        self.resize(900, 680)
+        self.messages = []
+        self.worker = None
+        self.transcription_worker = None
+        self.recorder = None
+        self.recording_path = None
+        self.speech_worker = None
+        self.voice_conversation_worker = None
+        self.voice_conversation_mode = False
+        self.voice_session_worker = None
+        self.voice_session_active = False
+        self.mic_stream_worker = None
+        self.voice_output_item_id = None
+        self.voice_output_content_index = 0
+        self.voice_output_duration_ms = 0
+        self.voice_playback_started_at = None
+        self.speech_path = None
+        self.playback_process = None
+        self.playback_timer = QTimer(self)
+        self.playback_timer.setInterval(250)
+        self.playback_timer.timeout.connect(self.check_playback)
+        self.transcript = QPlainTextEdit()
+        self.transcript.setReadOnly(True)
+        self.transcript.setPlaceholderText('Your conversation will appear here. Chats are not saved by Paksa AI.')
+        self.prompt = PromptEdit()
+        self.prompt.setPlaceholderText('Message Paksa AI… (Ctrl+Enter to send)')
+        self.prompt.setMaximumHeight(110)
+        self.send_button = QPushButton('Send')
+        self.send_button.clicked.connect(self.send_message)
+        self.file_tools_button = QPushButton('File tools')
+        self.file_tools_button.setToolTip('Create folders, rename or move files, and delete files with confirmation. Limited to your home folder.')
+        self.file_tools_button.clicked.connect(self.open_file_tools)
+        self.workflows_button = QPushButton('Workflows')
+        self.workflows_button.setToolTip('Create and run approved desktop workflows using allowlisted applications.')
+        self.workflows_button.clicked.connect(self.open_workflows)
+        self.security_button = QPushButton('Security check')
+        self.security_button.setToolTip('Run a read-only review of common system security controls.')
+        self.security_button.clicked.connect(self.open_security_check)
+        self.settings_button = QPushButton('Settings')
+        self.settings_button.clicked.connect(self.open_settings)
+        self.new_chat_button = QPushButton('New chat')
+        self.new_chat_button.clicked.connect(self.new_chat)
+        self.export_button = QPushButton('Export chat')
+        self.export_button.clicked.connect(self.export_chat)
+        self.image_button = QPushButton('Attach image')
+        self.image_button.clicked.connect(self.attach_image)
+        self.screen_button = QPushButton('Capture screen')
+        self.screen_button.setToolTip('Capture a screen image for review. Nothing is sent until you explicitly send your message.')
+        self.screen_button.clicked.connect(self.capture_screen)
+        self.pdf_button = QPushButton('Attach PDF')
+        self.pdf_button.clicked.connect(self.attach_pdf)
+        self.voice_button = QPushButton('Record voice')
+        self.voice_button.setToolTip('Record speech, transcribe it, then review the text before sending.')
+        self.voice_button.clicked.connect(self.toggle_voice_input)
+        self.conversation_voice_button = QPushButton('Voice conversation')
+        self.conversation_voice_button.setToolTip('Start a live microphone stream. Automatic speech detection creates turns; speaking while Paksa AI talks interrupts playback.')
+        self.conversation_voice_button.clicked.connect(self.toggle_voice_conversation)
+        self.end_voice_session_button = QPushButton('End voice session')
+        self.end_voice_session_button.setEnabled(False)
+        self.end_voice_session_button.clicked.connect(self.end_voice_session)
+        self.read_aloud_button = QPushButton('Read aloud')
+        self.read_aloud_button.setToolTip('Generate and play an AI-generated spoken version of the latest Paksa AI response.')
+        self.read_aloud_button.clicked.connect(self.read_aloud)
+        self.stop_audio_button = QPushButton('Stop audio')
+        self.stop_audio_button.setEnabled(False)
+        self.stop_audio_button.clicked.connect(self.stop_audio)
+        self.voice_selector = QComboBox()
+        self.voice_selector.addItems(['marin', 'cedar', 'alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse'])
+        self.voice_selector.setCurrentText(QSettings('PaksaIT', 'PaksaAI').value('tts_voice', 'marin'))
+        self.voice_selector.currentTextChanged.connect(lambda value: QSettings('PaksaIT', 'PaksaAI').setValue('tts_voice', value))
+        self.pending_attachments = []
+        self.status = QLabel('Ready')
+        top = QHBoxLayout()
+        top.addWidget(QLabel('<b>Paksa AI</b>'))
+        top.addStretch(1)
+        top.addWidget(self.new_chat_button)
+        top.addWidget(self.export_button)
+        top.addWidget(self.file_tools_button)
+        top.addWidget(self.workflows_button)
+        top.addWidget(self.security_button)
+        top.addWidget(self.settings_button)
+        bottom = QHBoxLayout()
+        bottom.addWidget(self.image_button)
+        bottom.addWidget(self.screen_button)
+        bottom.addWidget(self.pdf_button)
+        bottom.addWidget(self.voice_button)
+        bottom.addWidget(self.conversation_voice_button)
+        bottom.addWidget(self.end_voice_session_button)
+        bottom.addWidget(self.read_aloud_button)
+        bottom.addWidget(self.voice_selector)
+        bottom.addWidget(self.stop_audio_button)
+        bottom.addWidget(self.status, 1)
+        bottom.addWidget(self.send_button)
+        layout = QVBoxLayout()
+        layout.addLayout(top)
+        layout.addWidget(self.transcript, 1)
+        layout.addWidget(self.prompt)
+        layout.addLayout(bottom)
+        root = QWidget()
+        root.setLayout(layout)
+        self.setCentralWidget(root)
+        self.prompt.sendRequested.connect(self.send_message)
+        self.chatgpt_profile = QSettings('PaksaIT', 'PaksaAI').value('chatgpt_profile', {})
+        if isinstance(self.chatgpt_profile, str):
+            try:
+                self.chatgpt_profile = json.loads(self.chatgpt_profile)
+            except json.JSONDecodeError:
+                self.chatgpt_profile = {}
+        self.chatgpt_signin_worker = None
+        self.chatgpt_signin_button = QPushButton('Continue with ChatGPT')
+        self.chatgpt_signin_button.clicked.connect(self.toggle_chatgpt_signin)
+        self.open_chatgpt_button = QPushButton('Open ChatGPT Free')
+        self.open_chatgpt_button.clicked.connect(lambda: QDesktopServices.openUrl(QUrl('https://chatgpt.com/')))
+        self.chatgpt_account_label = QLabel('Free local assistant')
+        self.manage_usage_button = QPushButton('Manage usage')
+        self.manage_usage_button.clicked.connect(lambda: QDesktopServices.openUrl(QUrl('https://chatgpt.com/settings/usage')))
+        self.manage_usage_button.setVisible(False)
+        if self.chatgpt_profile.get('client_id'):
+            self.chatgpt_signin_button.setText('Disconnect ChatGPT')
+            self.chatgpt_account_label.setText(('ChatGPT plan connected: ' if self.chatgpt_profile.get('sharing') else 'ChatGPT signed in: ') + self.chatgpt_profile.get('email', 'account'))
+            self.manage_usage_button.setVisible(bool(self.chatgpt_profile.get('sharing')))
+        account_row = QHBoxLayout()
+        account_row.addWidget(self.chatgpt_signin_button)
+        account_row.addWidget(self.open_chatgpt_button)
+        account_row.addWidget(self.chatgpt_account_label)
+        account_row.addWidget(self.manage_usage_button)
+        account_row.addStretch(1)
+        layout.insertLayout(1, account_row)
+        self.append('Paksa AI', 'Welcome to Paksa AI Free. Basic OS assistance works locally without an API key. Type “help” to see what I can do. Connect ChatGPT or add your own API key for general cloud AI chat.')
+
+    def append(self, speaker, text):
+        self.transcript.appendPlainText(speaker + '\n' + text + '\n')
+
+    def toggle_chatgpt_signin(self):
+        if self.chatgpt_profile.get('client_id'):
+            answer = QMessageBox.question(
+                self, 'Disconnect ChatGPT',
+                'Disconnect this ChatGPT account from Paksa AI on this device?',
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+            client_id = self.chatgpt_profile.get('client_id', '')
+            try:
+                secure_keyring()
+                keyring.delete_password(KEYRING_SERVICE, _chatgpt_token_key(client_id))
+            except keyring.errors.PasswordDeleteError:
+                pass
+            except Exception as exc:
+                QMessageBox.warning(self, 'Could not disconnect', str(exc))
+                return
+            self.chatgpt_profile = {}
+            QSettings('PaksaIT', 'PaksaAI').remove('chatgpt_profile')
+            self.chatgpt_signin_button.setText('Continue with ChatGPT')
+            self.chatgpt_account_label.setText('Free local assistant')
+            self.manage_usage_button.setVisible(False)
+            self.status.setText('ChatGPT disconnected; local assistant remains available')
+            return
+        if self.chatgpt_signin_worker and self.chatgpt_signin_worker.isRunning():
+            return
+        settings = QSettings('PaksaIT', 'PaksaAI')
+        host_id = settings.value('chatgpt_host_id', '')
+        if not host_id:
+            host_id = 'urn:uuid:' + str(uuid.uuid4())
+            settings.setValue('chatgpt_host_id', host_id)
+        self.chatgpt_signin_button.setEnabled(False)
+        self.chatgpt_signin_button.setText('Opening ChatGPT…')
+        self.status.setText('Waiting for secure ChatGPT sign-in…')
+        self.chatgpt_signin_worker = ChatGPTSignInWorker(host_id)
+        self.chatgpt_signin_worker.authorization_url.connect(self.open_chatgpt_authorization)
+        self.chatgpt_signin_worker.succeeded.connect(self.on_chatgpt_signed_in)
+        self.chatgpt_signin_worker.failed.connect(self.on_chatgpt_signin_failed)
+        self.chatgpt_signin_worker.finished.connect(self.on_chatgpt_signin_finished)
+        self.chatgpt_signin_worker.start()
+
+    def open_chatgpt_authorization(self, url):
+        if not QDesktopServices.openUrl(QUrl(url)):
+            QMessageBox.warning(self, 'Could not open browser', 'Open this address in your browser to continue:\n' + url)
+
+    def on_chatgpt_signed_in(self, profile):
+        self.chatgpt_profile = profile
+        QSettings('PaksaIT', 'PaksaAI').setValue('chatgpt_profile', json.dumps(profile))
+        self.chatgpt_signin_button.setText('Disconnect ChatGPT')
+        self.chatgpt_account_label.setText(
+            ('ChatGPT plan connected: ' if profile.get('sharing') else 'ChatGPT signed in: ')
+            + profile.get('email', 'account')
+        )
+        self.manage_usage_button.setVisible(bool(profile.get('sharing')))
+        if profile.get('sharing'):
+            self.append('Paksa AI', 'ChatGPT account connected. Eligible AI requests can use your authorized ChatGPT plan allowance. Manage app usage in ChatGPT Settings.')
+            self.status.setText('ChatGPT plan connected')
+        else:
+            self.append('Paksa AI', 'ChatGPT sign-in succeeded. This account has not authorized ChatGPT plan usage; free local OS assistance remains available. ChatGPT plan usage in this open-source integration currently requires an eligible Plus or Pro plan.')
+            self.status.setText('Signed in — free local mode')
+        self.chatgpt_signin_button.setEnabled(True)
+
+    def on_chatgpt_signin_failed(self, error):
+        self.status.setText('ChatGPT sign-in not completed')
+        QMessageBox.warning(self, 'ChatGPT sign-in', error)
+
+    def on_chatgpt_signin_finished(self):
+        self.chatgpt_signin_button.setEnabled(True)
+        if not self.chatgpt_profile.get('client_id'):
+            self.chatgpt_signin_button.setText('Continue with ChatGPT')
+
+    def open_file_tools(self):
+        FileToolsDialog(self).exec()
+
+
+    def open_workflows(self):
+        DesktopWorkflowDialog(self).exec()
+
+    def open_settings(self):
+        dialog = SettingsDialog(self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            try:
+                dialog.save_settings()
+                self.status.setText('Settings saved securely')
+            except Exception as exc:
+                QMessageBox.critical(self, 'Could not save settings', str(exc))
+
+    def new_chat(self):
+        self.messages.clear()
+        self.transcript.clear()
+        self.append('Paksa AI', 'New conversation started. This conversation is kept in memory only.')
+
+    def export_chat(self):
+        if not self.messages:
+            QMessageBox.information(self, 'Nothing to export', 'Send a message before exporting a conversation.')
+            return
+        path, selected_filter = QFileDialog.getSaveFileName(
+            self,
+            'Export Paksa AI conversation',
+            'paksa-ai-conversation.json',
+            'JSON conversation (*.json);;Markdown conversation (*.md)',
+        )
+        if not path:
+            return
+        try:
+            if path.lower().endswith('.md') or 'Markdown' in selected_filter:
+                if not path.lower().endswith('.md'):
+                    path += '.md'
+                content = '# Paksa AI conversation\n\n'
+                for item in self.messages:
+                    role = 'You' if item.get('role') == 'user' else 'Paksa AI'
+                    body = item.get('content', '')
+                    if isinstance(body, list):
+                        body = '\n'.join('[Image attachment]' if part.get('type') == 'input_image' else part.get('text', '') for part in body)
+                    content += '## ' + role + '\n\n' + body + '\n\n'
+                with open(path, 'w', encoding='utf-8') as output:
+                    output.write(content)
+            else:
+                if not path.lower().endswith('.json'):
+                    path += '.json'
+                payload = {
+                    'format': 'paksa-ai-conversation',
+                    'version': 1,
+                    'model': QSettings('PaksaIT', 'PaksaAI').value('model', DEFAULT_MODEL),
+                    'messages': self.messages,
+                }
+                with open(path, 'w', encoding='utf-8') as output:
+                    json.dump(payload, output, ensure_ascii=False, indent=2)
+                    output.write('\n')
+            QMessageBox.information(self, 'Conversation exported', 'Saved conversation to:\n' + path)
+        except OSError as exc:
+            QMessageBox.critical(self, 'Export failed', str(exc))
+
+    def attach_image(self):
+        path, _ = QFileDialog.getOpenFileName(self, 'Attach an image', '', 'Images (*.png *.jpg *.jpeg *.webp *.gif)')
+        if not path:
+            return
+        try:
+            if os.path.getsize(path) > 12 * 1024 * 1024:
+                raise ValueError('Please choose an image smaller than 12 MB.')
+            mime_type, _ = mimetypes.guess_type(path)
+            if mime_type not in ('image/png', 'image/jpeg', 'image/webp', 'image/gif'):
+                raise ValueError('Choose a PNG, JPEG, WEBP, or GIF image.')
+            with open(path, 'rb') as source:
+                encoded = base64.b64encode(source.read()).decode('ascii')
+            self.pending_attachments.append({'type': 'input_image', 'image_url': 'data:' + mime_type + ';base64,' + encoded, 'detail': 'auto'})
+            self.status.setText('Image attached: ' + os.path.basename(path))
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, 'Could not attach image', str(exc))
+
+    def capture_screen(self):
+        """Capture the primary display only after an explicit request and review."""
+        screen = QApplication.primaryScreen()
+        if screen is None:
+            QMessageBox.warning(self, 'Screen capture unavailable', 'No desktop display is available to capture.')
+            return
+        if QMessageBox.question(
+            self, 'Capture desktop screen',
+            'The screenshot may contain private messages, passwords, financial details or other sensitive information. '
+            'Capture the primary display now? You will be able to review it before attaching; it will not be sent automatically.',
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        ) != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            pixmap = screen.grabWindow(0)
+            if pixmap.isNull():
+                raise RuntimeError(
+                    'The desktop compositor did not provide a screenshot. On Wayland, screen capture may require '
+                    'a desktop portal or compositor permission that is not available in this session.'
+                )
+            if pixmap.width() > 1600 or pixmap.height() > 1200:
+                pixmap = pixmap.scaled(
+                    1600, 1200, Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+            preview = QDialog(self)
+            preview.setWindowTitle('Paksa AI — Review screen capture')
+            preview.setMinimumSize(560, 380)
+            note = QLabel(
+                'Review the screenshot carefully. It may expose private information to the cloud model '
+                'if you later send it. Close this window to discard it.'
+            )
+            note.setWordWrap(True)
+            image = QLabel()
+            image.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            image.setPixmap(pixmap)
+            image.setMinimumSize(480, 280)
+            image.setScaledContents(False)
+            buttons = QDialogButtonBox(
+                QDialogButtonBox.StandardButton.Cancel | QDialogButtonBox.StandardButton.Ok
+            )
+            buttons.button(QDialogButtonBox.StandardButton.Ok).setText('Attach for next message')
+            buttons.accepted.connect(preview.accept)
+            buttons.rejected.connect(preview.reject)
+            layout = QVBoxLayout(preview)
+            layout.addWidget(note)
+            layout.addWidget(image, 1)
+            layout.addWidget(buttons)
+            if preview.exec() != QDialog.DialogCode.Accepted:
+                self.status.setText('Screen capture discarded')
+                return
+            from PyQt6.QtCore import QBuffer, QByteArray, QIODevice
+            data = QByteArray()
+            buffer = QBuffer(data)
+            if not buffer.open(QIODevice.OpenModeFlag.WriteOnly):
+                raise RuntimeError('Could not prepare the screenshot for attachment.')
+            saved = pixmap.save(buffer, 'PNG')
+            buffer.close()
+            if not saved or not data:
+                raise RuntimeError('Could not encode the screenshot as PNG.')
+            encoded = base64.b64encode(bytes(data)).decode('ascii')
+            self.pending_attachments.append({
+                'type': 'input_image',
+                'image_url': 'data:image/png;base64,' + encoded,
+                'detail': 'auto',
+            })
+            self.status.setText('Screen capture attached for your next message')
+        except Exception as exc:
+            QMessageBox.warning(self, 'Could not capture screen', str(exc))
+
+    def open_security_check(self):
+        dialog = SecurityCheckDialog(self)
+        dialog.exec()
+
+    def attach_pdf(self):
+        path, _ = QFileDialog.getOpenFileName(self, 'Attach a PDF document', '', 'PDF documents (*.pdf)')
+        if not path:
+            return
+        try:
+            if os.path.getsize(path) > 15 * 1024 * 1024:
+                raise ValueError('Please choose a PDF smaller than 15 MB.')
+            from pypdf import PdfReader
+            reader = PdfReader(path)
+            if reader.is_encrypted:
+                raise ValueError('Encrypted PDFs are not supported. Save an unlocked copy first.')
+            if len(reader.pages) > 100:
+                raise ValueError('This version supports PDFs up to 100 pages.')
+            text_parts = []
+            total_chars = 0
+            for page_number, page in enumerate(reader.pages, start=1):
+                page_text = page.extract_text() or ''
+                if page_text:
+                    piece = '\n[Page ' + str(page_number) + ']\n' + page_text
+                    total_chars += len(piece)
+                    if total_chars > 120000:
+                        raise ValueError('Extracted PDF text exceeds 120,000 characters. Split the document.')
+                    text_parts.append(piece)
+            if not text_parts:
+                raise ValueError('No selectable text was found. Scanned PDFs need OCR, not included yet.')
+            self.pending_attachments.append({'type': 'input_text', 'text': 'The user attached PDF ' + os.path.basename(path) + '. Analyze it as context for the next question.\n' + ''.join(text_parts)})
+            self.status.setText('PDF attached: ' + os.path.basename(path))
+        except Exception as exc:
+            QMessageBox.warning(self, 'Could not attach PDF', str(exc))
+
+
+
+    def read_aloud(self):
+        if self.speech_worker and self.speech_worker.isRunning():
+            return
+        if not self.messages or self.messages[-1].get('role') != 'assistant':
+            QMessageBox.information(self, 'No response to read', 'Ask Paksa AI a question first.')
+            return
+        answer = self.messages[-1].get('content', '').strip()
+        if not answer:
+            return
+        try:
+            secure_keyring()
+            api_key = keyring.get_password(KEYRING_SERVICE, KEYRING_USERNAME)
+        except Exception as exc:
+            QMessageBox.warning(self, 'Secure keyring unavailable', str(exc))
+            return
+        if not api_key:
+            QMessageBox.information(self, 'API key required', 'Add your personal OpenAI API key in Settings before using voice output.')
+            self.open_settings()
+            return
+        self.stop_audio()
+        self.read_aloud_button.setEnabled(False)
+        self.status.setText('Generating AI voice…')
+        voice = self.voice_selector.currentText()
+        self.speech_worker = SpeechWorker(api_key, answer, voice)
+        self.speech_worker.succeeded.connect(self.on_speech_ready)
+        self.speech_worker.failed.connect(self.on_speech_failure)
+        self.speech_worker.finished.connect(lambda: self.read_aloud_button.setEnabled(True))
+        self.speech_worker.start()
+
+    def on_speech_ready(self, audio_path):
+        self.speech_path = audio_path
+        player = shutil.which('aplay')
+        if not player:
+            self.cleanup_speech_file()
+            self.status.setText('Audio player unavailable')
+            QMessageBox.warning(self, 'Audio player unavailable', 'Install alsa-utils to play generated speech.')
+            return
+        try:
+            self.playback_process = subprocess.Popen(
+                [player, '-q', self.speech_path],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            self.stop_audio_button.setEnabled(True)
+            self.status.setText('Playing AI-generated voice…')
+            self.playback_timer.start()
+        except Exception as exc:
+            self.cleanup_speech_file()
+            self.status.setText('Could not play audio')
+            QMessageBox.warning(self, 'Playback failed', str(exc))
+
+    def on_speech_failure(self, error):
+        self.status.setText('Voice generation failed')
+        QMessageBox.warning(self, 'Could not generate speech', error)
+
+    def check_playback(self):
+        if self.playback_process is not None and self.playback_process.poll() is not None:
+            self.playback_process = None
+            self.playback_timer.stop()
+            self.stop_audio_button.setEnabled(False)
+            self.cleanup_speech_file()
+            self.voice_output_item_id = None
+            self.voice_playback_started_at = None
+            self.status.setText('Ready')
+
+    def stop_audio(self):
+        self.playback_timer.stop()
+        if self.playback_process is not None:
+            if self.playback_process.poll() is None:
+                self.playback_process.terminate()
+                try:
+                    self.playback_process.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    self.playback_process.kill()
+                    self.playback_process.wait()
+            self.playback_process = None
+        self.stop_audio_button.setEnabled(False)
+        self.cleanup_speech_file()
+        self.voice_playback_started_at = None
+
+    def cleanup_speech_file(self):
+        if self.speech_path and os.path.exists(self.speech_path):
+            try:
+                os.unlink(self.speech_path)
+            except OSError:
+                pass
+        self.speech_path = None
+
+
+    def build_voice_context(self):
+        context = []
+        for message in self.messages:
+            role = message.get('role')
+            if role not in ('user', 'assistant'):
+                continue
+            content = message.get('content', '')
+            if isinstance(content, str):
+                text = content
+            elif isinstance(content, list):
+                text = '\n'.join(
+                    part.get('text', '') for part in content
+                    if part.get('type') == 'input_text' and part.get('text')
+                )
+            else:
+                text = ''
+            text = text.strip()
+            if text:
+                context.append((role, text[:6000]))
+        total = 0
+        bounded = []
+        for role, text in reversed(context):
+            if total + len(text) > 24000:
+                continue
+            bounded.append((role, text))
+            total += len(text)
+        return list(reversed(bounded))
+
+
+    def toggle_voice_conversation(self):
+        if self.voice_session_worker is None:
+            try:
+                secure_keyring()
+                api_key = keyring.get_password(KEYRING_SERVICE, KEYRING_USERNAME)
+            except Exception as exc:
+                QMessageBox.warning(self, 'Secure keyring unavailable', str(exc))
+                return
+            if not api_key:
+                QMessageBox.information(self, 'API key required', 'Add your personal OpenAI API key in Settings before using voice conversation.')
+                self.open_settings()
+                return
+            self.conversation_voice_button.setEnabled(False)
+            self.conversation_voice_button.setText('Connecting…')
+            self.status.setText('Opening live Realtime voice session…')
+            self.voice_session_worker = PersistentVoiceSessionWorker(
+                api_key, self.voice_selector.currentText(), self.build_voice_context()
+            )
+            self.voice_session_worker.ready.connect(self.on_voice_session_ready)
+            self.voice_session_worker.turn_completed.connect(self.on_voice_session_turn_completed)
+            self.voice_session_worker.speech_started.connect(self.on_voice_session_speech_started)
+            self.voice_session_worker.failed.connect(self.on_voice_session_failure)
+            self.voice_session_worker.finished.connect(self.on_voice_session_ended)
+            self.voice_session_worker.start()
+            return
+        if not self.voice_session_active:
+            return
+        if self.mic_stream_worker is None:
+            self.start_voice_session_recording()
+        else:
+            self.finish_voice_session_recording()
+
+    def on_voice_session_ready(self):
+        self.voice_session_active = True
+        self.end_voice_session_button.setEnabled(True)
+        self.voice_selector.setEnabled(False)
+        self.conversation_voice_button.setEnabled(True)
+        self.start_voice_session_recording()
+
+    def start_voice_session_recording(self):
+        if self.mic_stream_worker is not None:
+            return
+        worker = MicrophoneStreamWorker()
+        worker.audio_chunk.connect(self.voice_session_worker.queue_audio)
+        worker.failed.connect(self.on_microphone_stream_failure)
+        worker.finished.connect(self.on_microphone_stream_finished)
+        self.mic_stream_worker = worker
+        worker.start()
+        self.conversation_voice_button.setText('Mute microphone')
+        self.status.setText('Live microphone active — speak naturally; silence ends each turn')
+
+    def finish_voice_session_recording(self):
+        worker = self.mic_stream_worker
+        self.mic_stream_worker = None
+        if worker is not None:
+            worker.stop_stream()
+            worker.wait(2500)
+            # Append a short silence tail so server VAD can close a phrase
+            # when the user mutes the microphone mid-turn.
+            if self.voice_session_worker is not None and self.voice_session_worker.isRunning():
+                self.voice_session_worker.queue_audio(b'\\x00' * 33600)
+        self.conversation_voice_button.setText('Resume microphone')
+        self.status.setText('Microphone muted — voice session remains connected')
+
+    def on_microphone_stream_failure(self, error):
+        self.finish_voice_session_recording()
+        QMessageBox.warning(self, 'Microphone streaming failed', error)
+
+    def on_microphone_stream_finished(self):
+        if self.mic_stream_worker is not None and not self.mic_stream_worker.isRunning():
+            self.mic_stream_worker = None
+            if self.voice_session_active:
+                self.conversation_voice_button.setText('Resume microphone')
+
+    def on_voice_session_speech_started(self):
+        # Stop local playback immediately. WebSocket playback duration is estimated
+        # from the local player clock and used to truncate unheard audio server-side.
+        if self.playback_process is not None and self.playback_process.poll() is None:
+            elapsed_ms = 0
+            if self.voice_playback_started_at is not None:
+                elapsed_ms = int((time.monotonic() - self.voice_playback_started_at) * 1000)
+            elapsed_ms = min(max(0, elapsed_ms), self.voice_output_duration_ms)
+            item_id = self.voice_output_item_id
+            content_index = self.voice_output_content_index
+            self.stop_audio()
+            if item_id and self.voice_session_worker is not None:
+                self.voice_session_worker.truncate_output(item_id, content_index, elapsed_ms)
+        self.status.setText('You are speaking — Paksa AI is listening')
+
+    def on_voice_session_turn_completed(
+        self, transcript, answer_transcript, audio_path, item_id, content_index, duration_ms
+    ):
+        if transcript:
+            self.messages.append({'role': 'user', 'content': [{'type': 'input_text', 'text': transcript}]})
+            self.append('You (voice)', transcript)
+        answer = answer_transcript or '[Spoken response generated by Paksa AI]'
+        self.messages.append({'role': 'assistant', 'content': answer})
+        self.append('Paksa AI (voice)', answer)
+        self.speech_path = audio_path
+        self.voice_output_item_id = item_id
+        self.voice_output_content_index = content_index
+        self.voice_output_duration_ms = duration_ms
+        player = shutil.which('aplay')
+        if not player:
+            self.cleanup_speech_file()
+            self.status.setText('Audio player unavailable')
+            QMessageBox.warning(self, 'Audio player unavailable', 'Install alsa-utils to play generated speech.')
+            return
+        try:
+            self.playback_process = subprocess.Popen(
+                [player, '-q', self.speech_path], stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+            self.voice_playback_started_at = time.monotonic()
+            self.stop_audio_button.setEnabled(True)
+            self.status.setText('Playing response — speak to interrupt')
+            self.playback_timer.start()
+        except Exception as exc:
+            self.cleanup_speech_file()
+            QMessageBox.warning(self, 'Playback failed', str(exc))
+
+    def on_voice_session_failure(self, error):
+        self.finish_voice_session_recording()
+        self.voice_session_active = False
+        self.conversation_voice_button.setEnabled(False)
+        self.conversation_voice_button.setText('Voice session failed')
+        self.status.setText('Voice session failed')
+        QMessageBox.warning(self, 'Voice conversation failed', error)
+
+    def end_voice_session(self):
+        self.finish_voice_session_recording()
+        if self.voice_session_worker is not None and self.voice_session_worker.isRunning():
+            self.voice_session_worker.stop_session()
+            self.status.setText('Closing voice session…')
+        self.voice_session_active = False
+        self.conversation_voice_button.setEnabled(False)
+        self.conversation_voice_button.setText('Closing…')
+        self.end_voice_session_button.setEnabled(False)
+
+    def on_voice_session_ended(self):
+        if self.mic_stream_worker is not None:
+            self.finish_voice_session_recording()
+        self.voice_session_active = False
+        self.voice_session_worker = None
+        self.conversation_voice_button.setEnabled(True)
+        self.conversation_voice_button.setText('Voice conversation')
+        self.end_voice_session_button.setEnabled(False)
+        self.voice_selector.setEnabled(True)
+        self.status.setText('Voice session closed')
+
+    def on_voice_conversation_success(self, transcript, answer_transcript, audio_path):
+        self.messages.append({'role': 'user', 'content': [{'type': 'input_text', 'text': transcript}]})
+        self.append('You (voice)', transcript)
+        self.messages.append({'role': 'assistant', 'content': answer_transcript or '[Spoken response generated by Paksa AI]'})
+        self.append('Paksa AI (voice)', answer_transcript or 'Spoken response generated. The audio is playing below.')
+        self.speech_path = audio_path
+        player = shutil.which('aplay')
+        if not player:
+            self.cleanup_speech_file()
+            self.status.setText('Audio player unavailable')
+            QMessageBox.warning(self, 'Audio player unavailable', 'Install alsa-utils to play generated speech.')
+            return
+        try:
+            self.playback_process = subprocess.Popen(
+                [player, '-q', self.speech_path], stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+            self.stop_audio_button.setEnabled(True)
+            self.status.setText('Playing AI voice response…')
+            self.playback_timer.start()
+        except Exception as exc:
+            self.cleanup_speech_file()
+            self.status.setText('Could not play audio')
+            QMessageBox.warning(self, 'Playback failed', str(exc))
+
+    def on_voice_conversation_failure(self, error):
+        self.cleanup_recording()
+        self.conversation_voice_button.setEnabled(True)
+        self.conversation_voice_button.setText('Voice conversation')
+        self.status.setText('Voice conversation failed')
+        QMessageBox.warning(self, 'Voice conversation failed', error)
+
+    def on_voice_conversation_finished(self):
+        self.cleanup_recording()
+        self.conversation_voice_button.setEnabled(True)
+        self.conversation_voice_button.setText('Voice conversation')
+
+    def toggle_voice_input(self):
+        if self.transcription_worker and self.transcription_worker.isRunning():
+            return
+        if self.recorder is None:
+            try:
+                secure_keyring()
+                api_key = keyring.get_password(KEYRING_SERVICE, KEYRING_USERNAME)
+            except Exception as exc:
+                QMessageBox.warning(self, 'Secure keyring unavailable', str(exc))
+                return
+            if not api_key:
+                QMessageBox.information(self, 'API key required', 'Add your personal OpenAI API key in Settings before using voice input.')
+                self.open_settings()
+                return
+            recorder = shutil.which('arecord')
+            if not recorder:
+                QMessageBox.warning(self, 'Recorder unavailable', 'The ALSA arecord utility is missing. Install the alsa-utils package.')
+                return
+            try:
+                temporary = tempfile.NamedTemporaryFile(prefix='paksa-ai-', suffix='.wav', delete=False)
+                self.recording_path = temporary.name
+                temporary.close()
+                self.recorder = subprocess.Popen(
+                    [recorder, '-q', '-f', 'S16_LE', '-r', '16000', '-c', '1', '-t', 'wav', self.recording_path],
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                self.voice_api_key = api_key
+                self.voice_button.setText('Stop & transcribe')
+                self.status.setText('Recording… click Stop & transcribe when finished')
+            except Exception as exc:
+                self.cleanup_recording()
+                QMessageBox.warning(self, 'Could not start recording', str(exc))
+            return
+
+        recorder = self.recorder
+        self.recorder = None
+        try:
+            recorder.send_signal(signal.SIGINT)
+            recorder.wait(timeout=5)
+        except Exception:
+            recorder.kill()
+            recorder.wait()
+        self.voice_button.setEnabled(False)
+        self.voice_button.setText('Transcribing…')
+        self.status.setText('Transcribing audio…')
+        if not self.recording_path or not os.path.exists(self.recording_path):
+            self.on_transcription_failure('The recording file was not created.')
+            return
+        if os.path.getsize(self.recording_path) < 48:
+            self.on_transcription_failure('The recording is too short or contains no audio.')
+            return
+        self.transcription_worker = TranscriptionWorker(self.voice_api_key, self.recording_path)
+        self.transcription_worker.succeeded.connect(self.on_transcription_success)
+        self.transcription_worker.failed.connect(self.on_transcription_failure)
+        self.transcription_worker.finished.connect(self.on_transcription_finished)
+        self.transcription_worker.start()
+
+    def on_transcription_success(self, transcript):
+        current = self.prompt.toPlainText().strip()
+        self.prompt.setPlainText((current + '\n' if current else '') + transcript)
+        self.prompt.setFocus()
+        self.status.setText('Voice transcribed — review the text before sending')
+
+    def on_transcription_failure(self, error):
+        QMessageBox.warning(self, 'Voice transcription failed', error)
+        self.status.setText('Voice transcription failed')
+        self.cleanup_recording()
+        self.voice_button.setEnabled(True)
+        self.voice_button.setText('Record voice')
+
+    def on_transcription_finished(self):
+        self.cleanup_recording()
+        self.voice_button.setEnabled(True)
+        self.voice_button.setText('Record voice')
+
+    def cleanup_recording(self):
+        if self.recorder is not None:
+            self.recorder.kill()
+            self.recorder.wait()
+            self.recorder = None
+        if self.recording_path and os.path.exists(self.recording_path):
+            try:
+                os.unlink(self.recording_path)
+            except OSError:
+                pass
+        self.recording_path = None
+
+    def closeEvent(self, event):
+        self.cleanup_recording()
+        if self.chatgpt_signin_worker is not None and self.chatgpt_signin_worker.isRunning():
+            self.chatgpt_signin_worker.requestInterruption()
+            self.chatgpt_signin_worker.wait(1500)
+        if self.mic_stream_worker is not None:
+            self.finish_voice_session_recording()
+        if self.voice_session_worker is not None and self.voice_session_worker.isRunning():
+            self.voice_session_worker.stop_session()
+            self.voice_session_worker.wait(2500)
+        self.stop_audio()
+        super().closeEvent(event)
+
+    def send_message(self):
+        prompt = self.prompt.toPlainText().strip()
+        if not prompt or (self.worker and self.worker.isRunning()):
+            return
+        local_handled, local_answer = handle_local_command(prompt)
+        if local_handled:
+            self.messages.append({'role': 'user', 'content': prompt})
+            self.messages.append({'role': 'assistant', 'content': local_answer})
+            self.append('You', prompt)
+            self.append('Paksa AI — Free local assistant', local_answer)
+            self.prompt.clear()
+            self.status.setText('Local task completed')
+            return
+        auth_type = None
+        api_key = None
+        if self.chatgpt_profile.get('client_id') and self.chatgpt_profile.get('sharing'):
+            auth_type = 'chatgpt'
+        else:
+            try:
+                secure_keyring()
+                api_key = keyring.get_password(KEYRING_SERVICE, KEYRING_USERNAME)
+                if api_key:
+                    auth_type = 'api'
+            except Exception:
+                api_key = None
+        if not auth_type:
+            self.messages.append({'role': 'user', 'content': prompt})
+            self.messages.append({'role': 'assistant', 'content': 'Free local mode can handle basic Paksa OS tasks. Type help to see commands.'})
+            self.append('You', prompt)
+            self.append('Paksa AI — Free local assistant',
+                'I can handle basic Paksa OS tasks locally without an API key. Type “help” to see available commands. For general AI chat, connect an eligible ChatGPT plan or add your own OpenAI API key in Settings.')
+            self.status.setText('Free local mode — no cloud AI connection')
+            self.prompt.clear()
+            return
+        model = QSettings('PaksaIT', 'PaksaAI').value('model', DEFAULT_MODEL)
+        user_content = [{'type': 'input_text', 'text': prompt}]
+        user_content.extend(self.pending_attachments)
+        self.messages.append({'role': 'user', 'content': user_content})
+        self.append('You', prompt + (' [with ' + str(len(self.pending_attachments)) + ' attachment(s)]' if self.pending_attachments else ''))
+        self.pending_attachments.clear()
+        self.prompt.clear()
+        self.send_button.setEnabled(False)
+        self.status.setText('Thinking with ' + ('your ChatGPT plan…' if auth_type == 'chatgpt' else 'OpenAI API…'))
+        self.worker = ResponseWorker(api_key, model, list(self.messages), auth_type=auth_type, profile=self.chatgpt_profile)
+        self.transcript.appendPlainText('Paksa AI')
+        self.worker.chunk_received.connect(self.on_chunk)
+        self.worker.succeeded.connect(self.on_success)
+        self.worker.failed.connect(self.on_failure)
+        self.worker.finished.connect(lambda: self.send_button.setEnabled(True))
+        self.worker.start()
+
+    def on_chunk(self, chunk):
+        cursor = self.transcript.textCursor()
+        cursor.movePosition(cursor.MoveOperation.End)
+        cursor.insertText(chunk)
+        self.transcript.setTextCursor(cursor)
+        self.transcript.ensureCursorVisible()
+
+    def on_success(self, answer):
+        self.messages.append({'role': 'assistant', 'content': answer})
+        cursor = self.transcript.textCursor()
+        cursor.movePosition(cursor.MoveOperation.End)
+        cursor.insertText('\n\n')
+        self.transcript.setTextCursor(cursor)
+        self.status.setText('Ready')
+
+    def on_failure(self, error):
+        if self.messages and self.messages[-1].get('role') == 'user':
+            self.messages.pop()
+        cursor = self.transcript.textCursor()
+        cursor.movePosition(cursor.MoveOperation.End)
+        cursor.insertText('\nRequest failed: ' + error + '\n\n')
+        self.transcript.setTextCursor(cursor)
+        self.status.setText('Request failed')
+
+
+def main():
+    app = QApplication(sys.argv)
+    app.setApplicationName(APP_NAME)
+    app.setDesktopFileName('paksa-ai')  # gives the window its own icon
+    window = MainWindow()
+    window.show()
+    return app.exec()
+
+
+if __name__ == '__main__':
+    sys.exit(main()), firewall, re.I | re.M):
+        findings.append(('PASS', 'Host firewall', 'UFW reports active.'))
+    elif re.search(r'^Status:\\s*inactive\\s*
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle('Paksa AI')
+        self.resize(900, 680)
+        self.messages = []
+        self.worker = None
+        self.transcription_worker = None
+        self.recorder = None
+        self.recording_path = None
+        self.speech_worker = None
+        self.voice_conversation_worker = None
+        self.voice_conversation_mode = False
+        self.voice_session_worker = None
+        self.voice_session_active = False
+        self.mic_stream_worker = None
+        self.voice_output_item_id = None
+        self.voice_output_content_index = 0
+        self.voice_output_duration_ms = 0
+        self.voice_playback_started_at = None
+        self.speech_path = None
+        self.playback_process = None
+        self.playback_timer = QTimer(self)
+        self.playback_timer.setInterval(250)
+        self.playback_timer.timeout.connect(self.check_playback)
+        self.transcript = QPlainTextEdit()
+        self.transcript.setReadOnly(True)
+        self.transcript.setPlaceholderText('Your conversation will appear here. Chats are not saved by Paksa AI.')
+        self.prompt = PromptEdit()
+        self.prompt.setPlaceholderText('Message Paksa AI… (Ctrl+Enter to send)')
+        self.prompt.setMaximumHeight(110)
+        self.send_button = QPushButton('Send')
+        self.send_button.clicked.connect(self.send_message)
+        self.file_tools_button = QPushButton('File tools')
+        self.file_tools_button.setToolTip('Create folders, rename or move files, and delete files with confirmation. Limited to your home folder.')
+        self.file_tools_button.clicked.connect(self.open_file_tools)
+        self.workflows_button = QPushButton('Workflows')
+        self.workflows_button.setToolTip('Create and run approved desktop workflows using allowlisted applications.')
+        self.workflows_button.clicked.connect(self.open_workflows)
+        self.settings_button = QPushButton('Settings')
+        self.settings_button.clicked.connect(self.open_settings)
+        self.new_chat_button = QPushButton('New chat')
+        self.new_chat_button.clicked.connect(self.new_chat)
+        self.export_button = QPushButton('Export chat')
+        self.export_button.clicked.connect(self.export_chat)
+        self.image_button = QPushButton('Attach image')
+        self.image_button.clicked.connect(self.attach_image)
+        self.screen_button = QPushButton('Capture screen')
+        self.screen_button.setToolTip('Capture a screen image for review. Nothing is sent until you explicitly send your message.')
+        self.screen_button.clicked.connect(self.capture_screen)
+        self.pdf_button = QPushButton('Attach PDF')
+        self.pdf_button.clicked.connect(self.attach_pdf)
+        self.voice_button = QPushButton('Record voice')
+        self.voice_button.setToolTip('Record speech, transcribe it, then review the text before sending.')
+        self.voice_button.clicked.connect(self.toggle_voice_input)
+        self.conversation_voice_button = QPushButton('Voice conversation')
+        self.conversation_voice_button.setToolTip('Start a live microphone stream. Automatic speech detection creates turns; speaking while Paksa AI talks interrupts playback.')
+        self.conversation_voice_button.clicked.connect(self.toggle_voice_conversation)
+        self.end_voice_session_button = QPushButton('End voice session')
+        self.end_voice_session_button.setEnabled(False)
+        self.end_voice_session_button.clicked.connect(self.end_voice_session)
+        self.read_aloud_button = QPushButton('Read aloud')
+        self.read_aloud_button.setToolTip('Generate and play an AI-generated spoken version of the latest Paksa AI response.')
+        self.read_aloud_button.clicked.connect(self.read_aloud)
+        self.stop_audio_button = QPushButton('Stop audio')
+        self.stop_audio_button.setEnabled(False)
+        self.stop_audio_button.clicked.connect(self.stop_audio)
+        self.voice_selector = QComboBox()
+        self.voice_selector.addItems(['marin', 'cedar', 'alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse'])
+        self.voice_selector.setCurrentText(QSettings('PaksaIT', 'PaksaAI').value('tts_voice', 'marin'))
+        self.voice_selector.currentTextChanged.connect(lambda value: QSettings('PaksaIT', 'PaksaAI').setValue('tts_voice', value))
+        self.pending_attachments = []
+        self.status = QLabel('Ready')
+        top = QHBoxLayout()
+        top.addWidget(QLabel('<b>Paksa AI</b>'))
+        top.addStretch(1)
+        top.addWidget(self.new_chat_button)
+        top.addWidget(self.export_button)
+        top.addWidget(self.file_tools_button)
+        top.addWidget(self.workflows_button)
+        top.addWidget(self.settings_button)
+        bottom = QHBoxLayout()
+        bottom.addWidget(self.image_button)
+        bottom.addWidget(self.screen_button)
+        bottom.addWidget(self.pdf_button)
+        bottom.addWidget(self.voice_button)
+        bottom.addWidget(self.conversation_voice_button)
+        bottom.addWidget(self.end_voice_session_button)
+        bottom.addWidget(self.read_aloud_button)
+        bottom.addWidget(self.voice_selector)
+        bottom.addWidget(self.stop_audio_button)
+        bottom.addWidget(self.status, 1)
+        bottom.addWidget(self.send_button)
+        layout = QVBoxLayout()
+        layout.addLayout(top)
+        layout.addWidget(self.transcript, 1)
+        layout.addWidget(self.prompt)
+        layout.addLayout(bottom)
+        root = QWidget()
+        root.setLayout(layout)
+        self.setCentralWidget(root)
+        self.prompt.sendRequested.connect(self.send_message)
+        self.chatgpt_profile = QSettings('PaksaIT', 'PaksaAI').value('chatgpt_profile', {})
+        if isinstance(self.chatgpt_profile, str):
+            try:
+                self.chatgpt_profile = json.loads(self.chatgpt_profile)
+            except json.JSONDecodeError:
+                self.chatgpt_profile = {}
+        self.chatgpt_signin_worker = None
+        self.chatgpt_signin_button = QPushButton('Continue with ChatGPT')
+        self.chatgpt_signin_button.clicked.connect(self.toggle_chatgpt_signin)
+        self.open_chatgpt_button = QPushButton('Open ChatGPT Free')
+        self.open_chatgpt_button.clicked.connect(lambda: QDesktopServices.openUrl(QUrl('https://chatgpt.com/')))
+        self.chatgpt_account_label = QLabel('Free local assistant')
+        self.manage_usage_button = QPushButton('Manage usage')
+        self.manage_usage_button.clicked.connect(lambda: QDesktopServices.openUrl(QUrl('https://chatgpt.com/settings/usage')))
+        self.manage_usage_button.setVisible(False)
+        if self.chatgpt_profile.get('client_id'):
+            self.chatgpt_signin_button.setText('Disconnect ChatGPT')
+            self.chatgpt_account_label.setText(('ChatGPT plan connected: ' if self.chatgpt_profile.get('sharing') else 'ChatGPT signed in: ') + self.chatgpt_profile.get('email', 'account'))
+            self.manage_usage_button.setVisible(bool(self.chatgpt_profile.get('sharing')))
+        account_row = QHBoxLayout()
+        account_row.addWidget(self.chatgpt_signin_button)
+        account_row.addWidget(self.open_chatgpt_button)
+        account_row.addWidget(self.chatgpt_account_label)
+        account_row.addWidget(self.manage_usage_button)
+        account_row.addStretch(1)
+        layout.insertLayout(1, account_row)
+        self.append('Paksa AI', 'Welcome to Paksa AI Free. Basic OS assistance works locally without an API key. Type “help” to see what I can do. Connect ChatGPT or add your own API key for general cloud AI chat.')
+
+    def append(self, speaker, text):
+        self.transcript.appendPlainText(speaker + '\n' + text + '\n')
+
+    def toggle_chatgpt_signin(self):
+        if self.chatgpt_profile.get('client_id'):
+            answer = QMessageBox.question(
+                self, 'Disconnect ChatGPT',
+                'Disconnect this ChatGPT account from Paksa AI on this device?',
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+            client_id = self.chatgpt_profile.get('client_id', '')
+            try:
+                secure_keyring()
+                keyring.delete_password(KEYRING_SERVICE, _chatgpt_token_key(client_id))
+            except keyring.errors.PasswordDeleteError:
+                pass
+            except Exception as exc:
+                QMessageBox.warning(self, 'Could not disconnect', str(exc))
+                return
+            self.chatgpt_profile = {}
+            QSettings('PaksaIT', 'PaksaAI').remove('chatgpt_profile')
+            self.chatgpt_signin_button.setText('Continue with ChatGPT')
+            self.chatgpt_account_label.setText('Free local assistant')
+            self.manage_usage_button.setVisible(False)
+            self.status.setText('ChatGPT disconnected; local assistant remains available')
+            return
+        if self.chatgpt_signin_worker and self.chatgpt_signin_worker.isRunning():
+            return
+        settings = QSettings('PaksaIT', 'PaksaAI')
+        host_id = settings.value('chatgpt_host_id', '')
+        if not host_id:
+            host_id = 'urn:uuid:' + str(uuid.uuid4())
+            settings.setValue('chatgpt_host_id', host_id)
+        self.chatgpt_signin_button.setEnabled(False)
+        self.chatgpt_signin_button.setText('Opening ChatGPT…')
+        self.status.setText('Waiting for secure ChatGPT sign-in…')
+        self.chatgpt_signin_worker = ChatGPTSignInWorker(host_id)
+        self.chatgpt_signin_worker.authorization_url.connect(self.open_chatgpt_authorization)
+        self.chatgpt_signin_worker.succeeded.connect(self.on_chatgpt_signed_in)
+        self.chatgpt_signin_worker.failed.connect(self.on_chatgpt_signin_failed)
+        self.chatgpt_signin_worker.finished.connect(self.on_chatgpt_signin_finished)
+        self.chatgpt_signin_worker.start()
+
+    def open_chatgpt_authorization(self, url):
+        if not QDesktopServices.openUrl(QUrl(url)):
+            QMessageBox.warning(self, 'Could not open browser', 'Open this address in your browser to continue:\n' + url)
+
+    def on_chatgpt_signed_in(self, profile):
+        self.chatgpt_profile = profile
+        QSettings('PaksaIT', 'PaksaAI').setValue('chatgpt_profile', json.dumps(profile))
+        self.chatgpt_signin_button.setText('Disconnect ChatGPT')
+        self.chatgpt_account_label.setText(
+            ('ChatGPT plan connected: ' if profile.get('sharing') else 'ChatGPT signed in: ')
+            + profile.get('email', 'account')
+        )
+        self.manage_usage_button.setVisible(bool(profile.get('sharing')))
+        if profile.get('sharing'):
+            self.append('Paksa AI', 'ChatGPT account connected. Eligible AI requests can use your authorized ChatGPT plan allowance. Manage app usage in ChatGPT Settings.')
+            self.status.setText('ChatGPT plan connected')
+        else:
+            self.append('Paksa AI', 'ChatGPT sign-in succeeded. This account has not authorized ChatGPT plan usage; free local OS assistance remains available. ChatGPT plan usage in this open-source integration currently requires an eligible Plus or Pro plan.')
+            self.status.setText('Signed in — free local mode')
+        self.chatgpt_signin_button.setEnabled(True)
+
+    def on_chatgpt_signin_failed(self, error):
+        self.status.setText('ChatGPT sign-in not completed')
+        QMessageBox.warning(self, 'ChatGPT sign-in', error)
+
+    def on_chatgpt_signin_finished(self):
+        self.chatgpt_signin_button.setEnabled(True)
+        if not self.chatgpt_profile.get('client_id'):
+            self.chatgpt_signin_button.setText('Continue with ChatGPT')
+
+    def open_file_tools(self):
+        FileToolsDialog(self).exec()
+
+
+    def open_workflows(self):
+        DesktopWorkflowDialog(self).exec()
+
+    def open_settings(self):
+        dialog = SettingsDialog(self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            try:
+                dialog.save_settings()
+                self.status.setText('Settings saved securely')
+            except Exception as exc:
+                QMessageBox.critical(self, 'Could not save settings', str(exc))
+
+    def new_chat(self):
+        self.messages.clear()
+        self.transcript.clear()
+        self.append('Paksa AI', 'New conversation started. This conversation is kept in memory only.')
+
+    def export_chat(self):
+        if not self.messages:
+            QMessageBox.information(self, 'Nothing to export', 'Send a message before exporting a conversation.')
+            return
+        path, selected_filter = QFileDialog.getSaveFileName(
+            self,
+            'Export Paksa AI conversation',
+            'paksa-ai-conversation.json',
+            'JSON conversation (*.json);;Markdown conversation (*.md)',
+        )
+        if not path:
+            return
+        try:
+            if path.lower().endswith('.md') or 'Markdown' in selected_filter:
+                if not path.lower().endswith('.md'):
+                    path += '.md'
+                content = '# Paksa AI conversation\n\n'
+                for item in self.messages:
+                    role = 'You' if item.get('role') == 'user' else 'Paksa AI'
+                    body = item.get('content', '')
+                    if isinstance(body, list):
+                        body = '\n'.join('[Image attachment]' if part.get('type') == 'input_image' else part.get('text', '') for part in body)
+                    content += '## ' + role + '\n\n' + body + '\n\n'
+                with open(path, 'w', encoding='utf-8') as output:
+                    output.write(content)
+            else:
+                if not path.lower().endswith('.json'):
+                    path += '.json'
+                payload = {
+                    'format': 'paksa-ai-conversation',
+                    'version': 1,
+                    'model': QSettings('PaksaIT', 'PaksaAI').value('model', DEFAULT_MODEL),
+                    'messages': self.messages,
+                }
+                with open(path, 'w', encoding='utf-8') as output:
+                    json.dump(payload, output, ensure_ascii=False, indent=2)
+                    output.write('\n')
+            QMessageBox.information(self, 'Conversation exported', 'Saved conversation to:\n' + path)
+        except OSError as exc:
+            QMessageBox.critical(self, 'Export failed', str(exc))
+
+    def attach_image(self):
+        path, _ = QFileDialog.getOpenFileName(self, 'Attach an image', '', 'Images (*.png *.jpg *.jpeg *.webp *.gif)')
+        if not path:
+            return
+        try:
+            if os.path.getsize(path) > 12 * 1024 * 1024:
+                raise ValueError('Please choose an image smaller than 12 MB.')
+            mime_type, _ = mimetypes.guess_type(path)
+            if mime_type not in ('image/png', 'image/jpeg', 'image/webp', 'image/gif'):
+                raise ValueError('Choose a PNG, JPEG, WEBP, or GIF image.')
+            with open(path, 'rb') as source:
+                encoded = base64.b64encode(source.read()).decode('ascii')
+            self.pending_attachments.append({'type': 'input_image', 'image_url': 'data:' + mime_type + ';base64,' + encoded, 'detail': 'auto'})
+            self.status.setText('Image attached: ' + os.path.basename(path))
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, 'Could not attach image', str(exc))
+
+    def capture_screen(self):
+        """Capture the primary display only after an explicit request and review."""
+        screen = QApplication.primaryScreen()
+        if screen is None:
+            QMessageBox.warning(self, 'Screen capture unavailable', 'No desktop display is available to capture.')
+            return
+        if QMessageBox.question(
+            self, 'Capture desktop screen',
+            'The screenshot may contain private messages, passwords, financial details or other sensitive information. '
+            'Capture the primary display now? You will be able to review it before attaching; it will not be sent automatically.',
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        ) != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            pixmap = screen.grabWindow(0)
+            if pixmap.isNull():
+                raise RuntimeError(
+                    'The desktop compositor did not provide a screenshot. On Wayland, screen capture may require '
+                    'a desktop portal or compositor permission that is not available in this session.'
+                )
+            if pixmap.width() > 1600 or pixmap.height() > 1200:
+                pixmap = pixmap.scaled(
+                    1600, 1200, Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+            preview = QDialog(self)
+            preview.setWindowTitle('Paksa AI — Review screen capture')
+            preview.setMinimumSize(560, 380)
+            note = QLabel(
+                'Review the screenshot carefully. It may expose private information to the cloud model '
+                'if you later send it. Close this window to discard it.'
+            )
+            note.setWordWrap(True)
+            image = QLabel()
+            image.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            image.setPixmap(pixmap)
+            image.setMinimumSize(480, 280)
+            image.setScaledContents(False)
+            buttons = QDialogButtonBox(
+                QDialogButtonBox.StandardButton.Cancel | QDialogButtonBox.StandardButton.Ok
+            )
+            buttons.button(QDialogButtonBox.StandardButton.Ok).setText('Attach for next message')
+            buttons.accepted.connect(preview.accept)
+            buttons.rejected.connect(preview.reject)
+            layout = QVBoxLayout(preview)
+            layout.addWidget(note)
+            layout.addWidget(image, 1)
+            layout.addWidget(buttons)
+            if preview.exec() != QDialog.DialogCode.Accepted:
+                self.status.setText('Screen capture discarded')
+                return
+            from PyQt6.QtCore import QBuffer, QByteArray, QIODevice
+            data = QByteArray()
+            buffer = QBuffer(data)
+            if not buffer.open(QIODevice.OpenModeFlag.WriteOnly):
+                raise RuntimeError('Could not prepare the screenshot for attachment.')
+            saved = pixmap.save(buffer, 'PNG')
+            buffer.close()
+            if not saved or not data:
+                raise RuntimeError('Could not encode the screenshot as PNG.')
+            encoded = base64.b64encode(bytes(data)).decode('ascii')
+            self.pending_attachments.append({
+                'type': 'input_image',
+                'image_url': 'data:image/png;base64,' + encoded,
+                'detail': 'auto',
+            })
+            self.status.setText('Screen capture attached for your next message')
+        except Exception as exc:
+            QMessageBox.warning(self, 'Could not capture screen', str(exc))
+
+    def attach_pdf(self):
+        path, _ = QFileDialog.getOpenFileName(self, 'Attach a PDF document', '', 'PDF documents (*.pdf)')
+        if not path:
+            return
+        try:
+            if os.path.getsize(path) > 15 * 1024 * 1024:
+                raise ValueError('Please choose a PDF smaller than 15 MB.')
+            from pypdf import PdfReader
+            reader = PdfReader(path)
+            if reader.is_encrypted:
+                raise ValueError('Encrypted PDFs are not supported. Save an unlocked copy first.')
+            if len(reader.pages) > 100:
+                raise ValueError('This version supports PDFs up to 100 pages.')
+            text_parts = []
+            total_chars = 0
+            for page_number, page in enumerate(reader.pages, start=1):
+                page_text = page.extract_text() or ''
+                if page_text:
+                    piece = '\n[Page ' + str(page_number) + ']\n' + page_text
+                    total_chars += len(piece)
+                    if total_chars > 120000:
+                        raise ValueError('Extracted PDF text exceeds 120,000 characters. Split the document.')
+                    text_parts.append(piece)
+            if not text_parts:
+                raise ValueError('No selectable text was found. Scanned PDFs need OCR, not included yet.')
+            self.pending_attachments.append({'type': 'input_text', 'text': 'The user attached PDF ' + os.path.basename(path) + '. Analyze it as context for the next question.\n' + ''.join(text_parts)})
+            self.status.setText('PDF attached: ' + os.path.basename(path))
+        except Exception as exc:
+            QMessageBox.warning(self, 'Could not attach PDF', str(exc))
+
+
+
+    def read_aloud(self):
+        if self.speech_worker and self.speech_worker.isRunning():
+            return
+        if not self.messages or self.messages[-1].get('role') != 'assistant':
+            QMessageBox.information(self, 'No response to read', 'Ask Paksa AI a question first.')
+            return
+        answer = self.messages[-1].get('content', '').strip()
+        if not answer:
+            return
+        try:
+            secure_keyring()
+            api_key = keyring.get_password(KEYRING_SERVICE, KEYRING_USERNAME)
+        except Exception as exc:
+            QMessageBox.warning(self, 'Secure keyring unavailable', str(exc))
+            return
+        if not api_key:
+            QMessageBox.information(self, 'API key required', 'Add your personal OpenAI API key in Settings before using voice output.')
+            self.open_settings()
+            return
+        self.stop_audio()
+        self.read_aloud_button.setEnabled(False)
+        self.status.setText('Generating AI voice…')
+        voice = self.voice_selector.currentText()
+        self.speech_worker = SpeechWorker(api_key, answer, voice)
+        self.speech_worker.succeeded.connect(self.on_speech_ready)
+        self.speech_worker.failed.connect(self.on_speech_failure)
+        self.speech_worker.finished.connect(lambda: self.read_aloud_button.setEnabled(True))
+        self.speech_worker.start()
+
+    def on_speech_ready(self, audio_path):
+        self.speech_path = audio_path
+        player = shutil.which('aplay')
+        if not player:
+            self.cleanup_speech_file()
+            self.status.setText('Audio player unavailable')
+            QMessageBox.warning(self, 'Audio player unavailable', 'Install alsa-utils to play generated speech.')
+            return
+        try:
+            self.playback_process = subprocess.Popen(
+                [player, '-q', self.speech_path],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            self.stop_audio_button.setEnabled(True)
+            self.status.setText('Playing AI-generated voice…')
+            self.playback_timer.start()
+        except Exception as exc:
+            self.cleanup_speech_file()
+            self.status.setText('Could not play audio')
+            QMessageBox.warning(self, 'Playback failed', str(exc))
+
+    def on_speech_failure(self, error):
+        self.status.setText('Voice generation failed')
+        QMessageBox.warning(self, 'Could not generate speech', error)
+
+    def check_playback(self):
+        if self.playback_process is not None and self.playback_process.poll() is not None:
+            self.playback_process = None
+            self.playback_timer.stop()
+            self.stop_audio_button.setEnabled(False)
+            self.cleanup_speech_file()
+            self.voice_output_item_id = None
+            self.voice_playback_started_at = None
+            self.status.setText('Ready')
+
+    def stop_audio(self):
+        self.playback_timer.stop()
+        if self.playback_process is not None:
+            if self.playback_process.poll() is None:
+                self.playback_process.terminate()
+                try:
+                    self.playback_process.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    self.playback_process.kill()
+                    self.playback_process.wait()
+            self.playback_process = None
+        self.stop_audio_button.setEnabled(False)
+        self.cleanup_speech_file()
+        self.voice_playback_started_at = None
+
+    def cleanup_speech_file(self):
+        if self.speech_path and os.path.exists(self.speech_path):
+            try:
+                os.unlink(self.speech_path)
+            except OSError:
+                pass
+        self.speech_path = None
+
+
+    def build_voice_context(self):
+        context = []
+        for message in self.messages:
+            role = message.get('role')
+            if role not in ('user', 'assistant'):
+                continue
+            content = message.get('content', '')
+            if isinstance(content, str):
+                text = content
+            elif isinstance(content, list):
+                text = '\n'.join(
+                    part.get('text', '') for part in content
+                    if part.get('type') == 'input_text' and part.get('text')
+                )
+            else:
+                text = ''
+            text = text.strip()
+            if text:
+                context.append((role, text[:6000]))
+        total = 0
+        bounded = []
+        for role, text in reversed(context):
+            if total + len(text) > 24000:
+                continue
+            bounded.append((role, text))
+            total += len(text)
+        return list(reversed(bounded))
+
+
+    def toggle_voice_conversation(self):
+        if self.voice_session_worker is None:
+            try:
+                secure_keyring()
+                api_key = keyring.get_password(KEYRING_SERVICE, KEYRING_USERNAME)
+            except Exception as exc:
+                QMessageBox.warning(self, 'Secure keyring unavailable', str(exc))
+                return
+            if not api_key:
+                QMessageBox.information(self, 'API key required', 'Add your personal OpenAI API key in Settings before using voice conversation.')
+                self.open_settings()
+                return
+            self.conversation_voice_button.setEnabled(False)
+            self.conversation_voice_button.setText('Connecting…')
+            self.status.setText('Opening live Realtime voice session…')
+            self.voice_session_worker = PersistentVoiceSessionWorker(
+                api_key, self.voice_selector.currentText(), self.build_voice_context()
+            )
+            self.voice_session_worker.ready.connect(self.on_voice_session_ready)
+            self.voice_session_worker.turn_completed.connect(self.on_voice_session_turn_completed)
+            self.voice_session_worker.speech_started.connect(self.on_voice_session_speech_started)
+            self.voice_session_worker.failed.connect(self.on_voice_session_failure)
+            self.voice_session_worker.finished.connect(self.on_voice_session_ended)
+            self.voice_session_worker.start()
+            return
+        if not self.voice_session_active:
+            return
+        if self.mic_stream_worker is None:
+            self.start_voice_session_recording()
+        else:
+            self.finish_voice_session_recording()
+
+    def on_voice_session_ready(self):
+        self.voice_session_active = True
+        self.end_voice_session_button.setEnabled(True)
+        self.voice_selector.setEnabled(False)
+        self.conversation_voice_button.setEnabled(True)
+        self.start_voice_session_recording()
+
+    def start_voice_session_recording(self):
+        if self.mic_stream_worker is not None:
+            return
+        worker = MicrophoneStreamWorker()
+        worker.audio_chunk.connect(self.voice_session_worker.queue_audio)
+        worker.failed.connect(self.on_microphone_stream_failure)
+        worker.finished.connect(self.on_microphone_stream_finished)
+        self.mic_stream_worker = worker
+        worker.start()
+        self.conversation_voice_button.setText('Mute microphone')
+        self.status.setText('Live microphone active — speak naturally; silence ends each turn')
+
+    def finish_voice_session_recording(self):
+        worker = self.mic_stream_worker
+        self.mic_stream_worker = None
+        if worker is not None:
+            worker.stop_stream()
+            worker.wait(2500)
+            # Append a short silence tail so server VAD can close a phrase
+            # when the user mutes the microphone mid-turn.
+            if self.voice_session_worker is not None and self.voice_session_worker.isRunning():
+                self.voice_session_worker.queue_audio(b'\\x00' * 33600)
+        self.conversation_voice_button.setText('Resume microphone')
+        self.status.setText('Microphone muted — voice session remains connected')
+
+    def on_microphone_stream_failure(self, error):
+        self.finish_voice_session_recording()
+        QMessageBox.warning(self, 'Microphone streaming failed', error)
+
+    def on_microphone_stream_finished(self):
+        if self.mic_stream_worker is not None and not self.mic_stream_worker.isRunning():
+            self.mic_stream_worker = None
+            if self.voice_session_active:
+                self.conversation_voice_button.setText('Resume microphone')
+
+    def on_voice_session_speech_started(self):
+        # Stop local playback immediately. WebSocket playback duration is estimated
+        # from the local player clock and used to truncate unheard audio server-side.
+        if self.playback_process is not None and self.playback_process.poll() is None:
+            elapsed_ms = 0
+            if self.voice_playback_started_at is not None:
+                elapsed_ms = int((time.monotonic() - self.voice_playback_started_at) * 1000)
+            elapsed_ms = min(max(0, elapsed_ms), self.voice_output_duration_ms)
+            item_id = self.voice_output_item_id
+            content_index = self.voice_output_content_index
+            self.stop_audio()
+            if item_id and self.voice_session_worker is not None:
+                self.voice_session_worker.truncate_output(item_id, content_index, elapsed_ms)
+        self.status.setText('You are speaking — Paksa AI is listening')
+
+    def on_voice_session_turn_completed(
+        self, transcript, answer_transcript, audio_path, item_id, content_index, duration_ms
+    ):
+        if transcript:
+            self.messages.append({'role': 'user', 'content': [{'type': 'input_text', 'text': transcript}]})
+            self.append('You (voice)', transcript)
+        answer = answer_transcript or '[Spoken response generated by Paksa AI]'
+        self.messages.append({'role': 'assistant', 'content': answer})
+        self.append('Paksa AI (voice)', answer)
+        self.speech_path = audio_path
+        self.voice_output_item_id = item_id
+        self.voice_output_content_index = content_index
+        self.voice_output_duration_ms = duration_ms
+        player = shutil.which('aplay')
+        if not player:
+            self.cleanup_speech_file()
+            self.status.setText('Audio player unavailable')
+            QMessageBox.warning(self, 'Audio player unavailable', 'Install alsa-utils to play generated speech.')
+            return
+        try:
+            self.playback_process = subprocess.Popen(
+                [player, '-q', self.speech_path], stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+            self.voice_playback_started_at = time.monotonic()
+            self.stop_audio_button.setEnabled(True)
+            self.status.setText('Playing response — speak to interrupt')
+            self.playback_timer.start()
+        except Exception as exc:
+            self.cleanup_speech_file()
+            QMessageBox.warning(self, 'Playback failed', str(exc))
+
+    def on_voice_session_failure(self, error):
+        self.finish_voice_session_recording()
+        self.voice_session_active = False
+        self.conversation_voice_button.setEnabled(False)
+        self.conversation_voice_button.setText('Voice session failed')
+        self.status.setText('Voice session failed')
+        QMessageBox.warning(self, 'Voice conversation failed', error)
+
+    def end_voice_session(self):
+        self.finish_voice_session_recording()
+        if self.voice_session_worker is not None and self.voice_session_worker.isRunning():
+            self.voice_session_worker.stop_session()
+            self.status.setText('Closing voice session…')
+        self.voice_session_active = False
+        self.conversation_voice_button.setEnabled(False)
+        self.conversation_voice_button.setText('Closing…')
+        self.end_voice_session_button.setEnabled(False)
+
+    def on_voice_session_ended(self):
+        if self.mic_stream_worker is not None:
+            self.finish_voice_session_recording()
+        self.voice_session_active = False
+        self.voice_session_worker = None
+        self.conversation_voice_button.setEnabled(True)
+        self.conversation_voice_button.setText('Voice conversation')
+        self.end_voice_session_button.setEnabled(False)
+        self.voice_selector.setEnabled(True)
+        self.status.setText('Voice session closed')
+
+    def on_voice_conversation_success(self, transcript, answer_transcript, audio_path):
+        self.messages.append({'role': 'user', 'content': [{'type': 'input_text', 'text': transcript}]})
+        self.append('You (voice)', transcript)
+        self.messages.append({'role': 'assistant', 'content': answer_transcript or '[Spoken response generated by Paksa AI]'})
+        self.append('Paksa AI (voice)', answer_transcript or 'Spoken response generated. The audio is playing below.')
+        self.speech_path = audio_path
+        player = shutil.which('aplay')
+        if not player:
+            self.cleanup_speech_file()
+            self.status.setText('Audio player unavailable')
+            QMessageBox.warning(self, 'Audio player unavailable', 'Install alsa-utils to play generated speech.')
+            return
+        try:
+            self.playback_process = subprocess.Popen(
+                [player, '-q', self.speech_path], stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+            self.stop_audio_button.setEnabled(True)
+            self.status.setText('Playing AI voice response…')
+            self.playback_timer.start()
+        except Exception as exc:
+            self.cleanup_speech_file()
+            self.status.setText('Could not play audio')
+            QMessageBox.warning(self, 'Playback failed', str(exc))
+
+    def on_voice_conversation_failure(self, error):
+        self.cleanup_recording()
+        self.conversation_voice_button.setEnabled(True)
+        self.conversation_voice_button.setText('Voice conversation')
+        self.status.setText('Voice conversation failed')
+        QMessageBox.warning(self, 'Voice conversation failed', error)
+
+    def on_voice_conversation_finished(self):
+        self.cleanup_recording()
+        self.conversation_voice_button.setEnabled(True)
+        self.conversation_voice_button.setText('Voice conversation')
+
+    def toggle_voice_input(self):
+        if self.transcription_worker and self.transcription_worker.isRunning():
+            return
+        if self.recorder is None:
+            try:
+                secure_keyring()
+                api_key = keyring.get_password(KEYRING_SERVICE, KEYRING_USERNAME)
+            except Exception as exc:
+                QMessageBox.warning(self, 'Secure keyring unavailable', str(exc))
+                return
+            if not api_key:
+                QMessageBox.information(self, 'API key required', 'Add your personal OpenAI API key in Settings before using voice input.')
+                self.open_settings()
+                return
+            recorder = shutil.which('arecord')
+            if not recorder:
+                QMessageBox.warning(self, 'Recorder unavailable', 'The ALSA arecord utility is missing. Install the alsa-utils package.')
+                return
+            try:
+                temporary = tempfile.NamedTemporaryFile(prefix='paksa-ai-', suffix='.wav', delete=False)
+                self.recording_path = temporary.name
+                temporary.close()
+                self.recorder = subprocess.Popen(
+                    [recorder, '-q', '-f', 'S16_LE', '-r', '16000', '-c', '1', '-t', 'wav', self.recording_path],
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                self.voice_api_key = api_key
+                self.voice_button.setText('Stop & transcribe')
+                self.status.setText('Recording… click Stop & transcribe when finished')
+            except Exception as exc:
+                self.cleanup_recording()
+                QMessageBox.warning(self, 'Could not start recording', str(exc))
+            return
+
+        recorder = self.recorder
+        self.recorder = None
+        try:
+            recorder.send_signal(signal.SIGINT)
+            recorder.wait(timeout=5)
+        except Exception:
+            recorder.kill()
+            recorder.wait()
+        self.voice_button.setEnabled(False)
+        self.voice_button.setText('Transcribing…')
+        self.status.setText('Transcribing audio…')
+        if not self.recording_path or not os.path.exists(self.recording_path):
+            self.on_transcription_failure('The recording file was not created.')
+            return
+        if os.path.getsize(self.recording_path) < 48:
+            self.on_transcription_failure('The recording is too short or contains no audio.')
+            return
+        self.transcription_worker = TranscriptionWorker(self.voice_api_key, self.recording_path)
+        self.transcription_worker.succeeded.connect(self.on_transcription_success)
+        self.transcription_worker.failed.connect(self.on_transcription_failure)
+        self.transcription_worker.finished.connect(self.on_transcription_finished)
+        self.transcription_worker.start()
+
+    def on_transcription_success(self, transcript):
+        current = self.prompt.toPlainText().strip()
+        self.prompt.setPlainText((current + '\n' if current else '') + transcript)
+        self.prompt.setFocus()
+        self.status.setText('Voice transcribed — review the text before sending')
+
+    def on_transcription_failure(self, error):
+        QMessageBox.warning(self, 'Voice transcription failed', error)
+        self.status.setText('Voice transcription failed')
+        self.cleanup_recording()
+        self.voice_button.setEnabled(True)
+        self.voice_button.setText('Record voice')
+
+    def on_transcription_finished(self):
+        self.cleanup_recording()
+        self.voice_button.setEnabled(True)
+        self.voice_button.setText('Record voice')
+
+    def cleanup_recording(self):
+        if self.recorder is not None:
+            self.recorder.kill()
+            self.recorder.wait()
+            self.recorder = None
+        if self.recording_path and os.path.exists(self.recording_path):
+            try:
+                os.unlink(self.recording_path)
+            except OSError:
+                pass
+        self.recording_path = None
+
+    def closeEvent(self, event):
+        self.cleanup_recording()
+        if self.chatgpt_signin_worker is not None and self.chatgpt_signin_worker.isRunning():
+            self.chatgpt_signin_worker.requestInterruption()
+            self.chatgpt_signin_worker.wait(1500)
+        if self.mic_stream_worker is not None:
+            self.finish_voice_session_recording()
+        if self.voice_session_worker is not None and self.voice_session_worker.isRunning():
+            self.voice_session_worker.stop_session()
+            self.voice_session_worker.wait(2500)
+        self.stop_audio()
+        super().closeEvent(event)
+
+    def send_message(self):
+        prompt = self.prompt.toPlainText().strip()
+        if not prompt or (self.worker and self.worker.isRunning()):
+            return
+        local_handled, local_answer = handle_local_command(prompt)
+        if local_handled:
+            self.messages.append({'role': 'user', 'content': prompt})
+            self.messages.append({'role': 'assistant', 'content': local_answer})
+            self.append('You', prompt)
+            self.append('Paksa AI — Free local assistant', local_answer)
+            self.prompt.clear()
+            self.status.setText('Local task completed')
+            return
+        auth_type = None
+        api_key = None
+        if self.chatgpt_profile.get('client_id') and self.chatgpt_profile.get('sharing'):
+            auth_type = 'chatgpt'
+        else:
+            try:
+                secure_keyring()
+                api_key = keyring.get_password(KEYRING_SERVICE, KEYRING_USERNAME)
+                if api_key:
+                    auth_type = 'api'
+            except Exception:
+                api_key = None
+        if not auth_type:
+            self.messages.append({'role': 'user', 'content': prompt})
+            self.messages.append({'role': 'assistant', 'content': 'Free local mode can handle basic Paksa OS tasks. Type help to see commands.'})
+            self.append('You', prompt)
+            self.append('Paksa AI — Free local assistant',
+                'I can handle basic Paksa OS tasks locally without an API key. Type “help” to see available commands. For general AI chat, connect an eligible ChatGPT plan or add your own OpenAI API key in Settings.')
+            self.status.setText('Free local mode — no cloud AI connection')
+            self.prompt.clear()
+            return
+        model = QSettings('PaksaIT', 'PaksaAI').value('model', DEFAULT_MODEL)
+        user_content = [{'type': 'input_text', 'text': prompt}]
+        user_content.extend(self.pending_attachments)
+        self.messages.append({'role': 'user', 'content': user_content})
+        self.append('You', prompt + (' [with ' + str(len(self.pending_attachments)) + ' attachment(s)]' if self.pending_attachments else ''))
+        self.pending_attachments.clear()
+        self.prompt.clear()
+        self.send_button.setEnabled(False)
+        self.status.setText('Thinking with ' + ('your ChatGPT plan…' if auth_type == 'chatgpt' else 'OpenAI API…'))
+        self.worker = ResponseWorker(api_key, model, list(self.messages), auth_type=auth_type, profile=self.chatgpt_profile)
+        self.transcript.appendPlainText('Paksa AI')
+        self.worker.chunk_received.connect(self.on_chunk)
+        self.worker.succeeded.connect(self.on_success)
+        self.worker.failed.connect(self.on_failure)
+        self.worker.finished.connect(lambda: self.send_button.setEnabled(True))
+        self.worker.start()
+
+    def on_chunk(self, chunk):
+        cursor = self.transcript.textCursor()
+        cursor.movePosition(cursor.MoveOperation.End)
+        cursor.insertText(chunk)
+        self.transcript.setTextCursor(cursor)
+        self.transcript.ensureCursorVisible()
+
+    def on_success(self, answer):
+        self.messages.append({'role': 'assistant', 'content': answer})
+        cursor = self.transcript.textCursor()
+        cursor.movePosition(cursor.MoveOperation.End)
+        cursor.insertText('\n\n')
+        self.transcript.setTextCursor(cursor)
+        self.status.setText('Ready')
+
+    def on_failure(self, error):
+        if self.messages and self.messages[-1].get('role') == 'user':
+            self.messages.pop()
+        cursor = self.transcript.textCursor()
+        cursor.movePosition(cursor.MoveOperation.End)
+        cursor.insertText('\nRequest failed: ' + error + '\n\n')
+        self.transcript.setTextCursor(cursor)
+        self.status.setText('Request failed')
+
+
+def main():
+    app = QApplication(sys.argv)
+    app.setApplicationName(APP_NAME)
+    app.setDesktopFileName('paksa-ai')  # gives the window its own icon
+    window = MainWindow()
+    window.show()
+    return app.exec()
+
+
+if __name__ == '__main__':
+    sys.exit(main()), firewall, re.I | re.M):
+        findings.append(('WARN', 'Host firewall', 'UFW reports inactive. Review firewall policy before enabling it; remote access rules matter.'))
+    else:
+        findings.append(('REVIEW', 'Host firewall', firewall[:350].replace('\\n', ' ')))
+
+    apparmor = check('apparmor', ['aa-status'])
+    if apparmor is None:
+        findings.append(('WARN', 'AppArmor', 'AppArmor status could not be verified.'))
+    elif re.search(r'profiles are in enforce mode', apparmor, re.I):
+        findings.append(('PASS', 'AppArmor', next((line.strip() for line in apparmor.splitlines() if 'profiles are in enforce mode' in line), 'Enforcement is reported.')))
+    else:
+        findings.append(('REVIEW', 'AppArmor', 'AppArmor responded, but enforce-mode status needs review.'))
+
+    secure_boot = check('secure boot', ['mokutil', '--sb-state'])
+    if secure_boot is None:
+        findings.append(('UNKNOWN', 'Secure Boot', 'Firmware Secure Boot state could not be read.'))
+    elif re.search(r'SecureBoot enabled', secure_boot, re.I):
+        findings.append(('PASS', 'Secure Boot', 'Firmware reports Secure Boot enabled.'))
+    elif re.search(r'SecureBoot disabled', secure_boot, re.I):
+        findings.append(('WARN', 'Secure Boot', 'Firmware reports Secure Boot disabled.'))
+    else:
+        findings.append(('REVIEW', 'Secure Boot', secure_boot[:250].replace('\\n', ' ')))
+
+    updates = check('automatic updates', ['systemctl', 'is-enabled', 'apt-daily-upgrade.timer'])
+    if updates is None:
+        findings.append(('UNKNOWN', 'Automatic updates', 'Could not verify apt-daily-upgrade.timer.'))
+    elif updates.strip() in ('enabled', 'static', 'indirect'):
+        findings.append(('PASS', 'Automatic updates', 'apt-daily-upgrade.timer is ' + updates.strip() + '.'))
+    else:
+        findings.append(('WARN', 'Automatic updates', 'apt-daily-upgrade.timer reports: ' + updates.strip()[:120]))
+
+    ssh = check('SSH service', ['systemctl', 'is-active', 'ssh'])
+    if ssh is None:
+        findings.append(('UNKNOWN', 'SSH service', 'Could not determine whether the SSH service is active.'))
+    elif ssh.strip() == 'active':
+        findings.append(('REVIEW', 'SSH service', 'SSH service is active. Confirm that remote access is intentional and secured.'))
+    else:
+        findings.append(('PASS', 'SSH service', 'SSH service is not active (' + ssh.strip() + ').'))
+
+    listeners = check('listening ports', ['ss', '-H', '-lnt'])
+    if listeners is None:
+        findings.append(('UNKNOWN', 'Listening TCP ports', 'Could not inspect listening TCP sockets.'))
+    else:
+        rows = [line.strip() for line in listeners.splitlines() if line.strip()]
+        findings.append(('REVIEW' if rows else 'PASS', 'Listening TCP ports',
+                         ('Review local TCP listeners; this does not prove internet exposure:\\n' + '\\n'.join(rows[:15]))
+                         if rows else 'No listening TCP sockets were reported.'))
+
+    try:
+        simulated = _run_local_command(['apt-get', '-s', 'upgrade'], timeout=35)
+        packages = [line[5:].split()[0] for line in simulated.splitlines() if line.startswith('Inst ')]
+        findings.append(('WARN' if packages else 'PASS', 'Pending package updates',
+                         str(len(packages)) + ' package update(s) listed by a read-only apt simulation.' if packages
+                         else 'No package upgrades listed by the read-only apt simulation.'))
+    except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
+        findings.append(('UNKNOWN', 'Pending package updates', 'Could not check package updates: ' + str(exc)[:180]))
+
+    counts = {level: sum(1 for item in findings if item[0] == level) for level in ('PASS', 'WARN', 'REVIEW', 'UNKNOWN')}
+    lines = [
+        'PAKSA OS — READ-ONLY SECURITY POSTURE CHECK',
+        'This is a basic local configuration review, not a penetration test or guarantee of security.',
+        'No settings were changed and no services were started or stopped.',
+        '',
+        'Summary: ' + ', '.join(level + ' ' + str(counts[level]) for level in counts),
+        '',
+    ]
+    for level, label, detail in findings:
+        lines.extend([level + ' — ' + label, detail, ''])
+    lines.append('Recommended: review WARN/REVIEW/UNKNOWN findings, install updates from trusted signed repositories, keep backups, and investigate unexpected listeners.')
+    return '\\n'.join(lines)
+
+
+class SecurityCheckDialog(QDialog):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle('Paksa AI — Security check')
+        self.resize(680, 520)
+        self.report = QPlainTextEdit()
+        self.report.setReadOnly(True)
+        self.report.setPlaceholderText('Run a read-only security posture check.')
+        run_button = QPushButton('Run security check')
+        copy_button = QPushButton('Copy report')
+        close_button = QPushButton('Close')
+        run_button.clicked.connect(self.run_check)
+        copy_button.clicked.connect(lambda: QApplication.clipboard().setText(self.report.toPlainText()))
+        close_button.clicked.connect(self.accept)
+        buttons = QHBoxLayout()
+        buttons.addWidget(run_button)
+        buttons.addWidget(copy_button)
+        buttons.addStretch(1)
+        buttons.addWidget(close_button)
+        layout = QVBoxLayout(self)
+        note = QLabel('Checks common protections without changing settings or requesting administrator privileges. Some checks may be unavailable on other Linux configurations.')
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        layout.addWidget(self.report, 1)
+        layout.addLayout(buttons)
+
+    def run_check(self):
+        self.report.setPlainText('Checking local security posture…')
+        QApplication.processEvents()
+        try:
+            self.report.setPlainText(_security_audit())
+        except Exception as exc:
+            self.report.setPlainText('Security check could not complete: ' + str(exc))
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
