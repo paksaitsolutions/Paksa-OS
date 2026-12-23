@@ -77,6 +77,23 @@ class AnchorTests(unittest.TestCase):
             with self.assertRaises(MODULE.AnchorError):
                 MODULE.read_batch(1)
 
+    def test_local_prefix_must_match_signed_checkpoint(self):
+        with tempfile.TemporaryDirectory() as folder:
+            MODULE.LOG = str(Path(folder) / "events.jsonl")
+            previous = b""
+            rows = []
+            for number in range(1, 3):
+                event = {"id": number, "time": 1, "level": "notice", "title": "test",
+                         "text": "event", "uid": None, "frozen": [],
+                         "previous": hashlib.sha256(previous).hexdigest()}
+                raw = json.dumps(event).encode() + b"\\n"
+                rows.append(raw)
+                previous = raw
+            Path(MODULE.LOG).write_bytes(b"".join(rows))
+            os.chmod(MODULE.LOG, 0o600)
+            with self.assertRaises(MODULE.AnchorError):
+                MODULE.read_batch(1, "f" * 64)
+
 
 if __name__ == "__main__":
     unittest.main()
