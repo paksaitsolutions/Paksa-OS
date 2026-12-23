@@ -2013,7 +2013,7 @@ def _system_status():
 
 
 def _load_paksa_guard_alerts(limit=20):
-    """Read only this user's Paksa Guard event feed; never access the root event log."""
+    """Read and structurally validate only this user's Guard projection, never the root event log."""
     path = f'/var/lib/paksa-guard/users/{os.getuid()}.json'
     descriptor = -1
     try:
@@ -2030,35 +2030,47 @@ def _load_paksa_guard_alerts(limit=20):
     except FileNotFoundError:
         return [], ''
     except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-        return None, 'Paksa Guard alerts could not be read safely.'
+        return None, 'Paksa Guard alerts could not be read safely; the feed may be incomplete or malformed.'
     finally:
         if descriptor >= 0:
             os.close(descriptor)
-    if not isinstance(payload, list):
-        return None, 'The Paksa Guard alert file has an unexpected format.'
-    events = []
-    for item in payload[-max(1, min(int(limit), 50)):]:
+    if not isinstance(payload, list) or len(payload) > 50:
+        return None, 'The personal Guard alert feed has an unexpected structure or exceeds its 50-event limit.'
+    validated = []
+    previous_id = 0
+    for item in payload:
         if not isinstance(item, dict):
-            continue
+            return None, 'The personal Guard alert feed contains a malformed event; no partial report was generated.'
         event_id, timestamp = item.get('id'), item.get('time')
         level, title, detail = item.get('level'), item.get('title'), item.get('text')
-        if (not isinstance(event_id, int) or event_id < 1
-                or not isinstance(timestamp, int) or timestamp < 0
+        if (type(event_id) is not int or event_id < 1 or event_id <= previous_id
+                or type(timestamp) is not int or timestamp < 0
                 or level not in ('critical', 'warning', 'notice')
                 or not isinstance(title, str) or not isinstance(detail, str)):
-            continue
+            return None, 'The personal Guard alert feed failed structural integrity checks (event fields or ID sequence). No partial report was generated.'
         frozen = item.get('frozen', [])
-        if not isinstance(frozen, list):
-            frozen = []
+        if (not isinstance(frozen, list) or len(frozen) > 100
+                or any(not isinstance(entry, list) or len(entry) != 2
+                       or type(entry[0]) is not int or entry[0] < 1
+                       or not isinstance(entry[1], str) for entry in frozen)):
+            return None, 'The personal Guard alert feed contains invalid frozen-process evidence. No partial report was generated.'
         decided = item.get('decided')
         if decided not in (None, 'stop', 'continue'):
-            decided = None
+            return None, 'The personal Guard alert feed contains an invalid process decision. No partial report was generated.'
         clean_title = ''.join(ch if ch.isprintable() else ' ' for ch in title)[:160]
         clean_detail = ''.join(ch if ch.isprintable() else ' ' for ch in detail)[:700]
-        events.append({'id': event_id, 'time': timestamp, 'level': level,
-                       'title': clean_title, 'text': clean_detail,
-                       'frozen_count': min(len(frozen), 100), 'decided': decided})
-    return events, ''
+        validated.append({'id': event_id, 'time': timestamp, 'level': level,
+                          'title': clean_title, 'text': clean_detail,
+                          'frozen_count': min(len(frozen), 100), 'decided': decided})
+        previous_id = event_id
+    return validated[-max(1, min(int(limit), 50)):], ''
+
+
+def _paksa_guard_integrity_note():
+    return ('Feed structure: validated (owner, file type, permissions, event schema and increasing IDs). '
+            'Cryptographic chain: NOT VERIFIED. The personal feed is a filtered projection and does not '
+            'contain the complete global event chain; only the privileged Guard --check-log verifier '
+            'can verify that chain. This local check cannot detect every possible edit to a well-formed feed.')
 
 
 def _format_paksa_guard_alerts():
@@ -2075,6 +2087,7 @@ def _format_paksa_guard_alerts():
             status += '; user decision: ' + event['decided']
         lines.append(f"#{event['id']} | {event['level'].upper()} | {when} | {event['title']}{status}")
         lines.append(event['text'])
+    lines.append(_paksa_guard_integrity_note())
     lines.append('These are Guard observations, not proof of compromise. Review frozen-process decisions in Paksa OS Center → Attacks.')
     return '\n'.join(lines)
 
@@ -2138,6 +2151,7 @@ def _format_paksa_guard_incident_report():
     lines.extend('• ' + item for item in _paksa_guard_triage_guidance(ordered))
     lines.extend([
         '',
+        _paksa_guard_integrity_note(),
         'Assessment limits: this report summarizes only the current user’s available Guard feed (up to 50 events).',
         'Repeated titles and close timestamps are observations, not proof that events share a cause or represent a confirmed compromise.',
         'Review process decisions in Paksa OS Center → Attacks. This report does not stop, resume, or change any process.'
