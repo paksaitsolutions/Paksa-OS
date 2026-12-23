@@ -134,3 +134,5 @@ Use **Action history** in the Paksa AI toolbar to inspect local action events. T
 ## Local Paksa Guard incident report
 
 Ask Paksa AI **incident report**, **review security incident** or **show security incident report** to build a local chronological review of the current user's Guard alerts. It summarizes the time window, severity totals and repeated titles, then lists the individual observations with any recorded frozen-process count and user decision. The report uses up to 50 events from the personal feed. It does not infer causality, prove compromise, access the privileged event log or control processes.
+
+The report includes conservative rule-based review guidance for recognized alert families such as possible ransomware, remote command sessions, password guessing, account/login-key changes and disabled protections. This guidance is advisory only: verify the event and use Paksa OS Center for any decisions. Paksa AI does not perform containment or modify security settings.
