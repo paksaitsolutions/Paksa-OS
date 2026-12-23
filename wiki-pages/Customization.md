@@ -1,8 +1,8 @@
 # Customization
 
-Paksa OS supports downstream variants without editing every branded file by hand.
+Paksa OS separates distribution identity, package selection, artwork and target-system files so a downstream build can be customized without rewriting every component.
 
-## OS identity
+## Operating-system identity
 
 Edit `config/os.conf`:
 
@@ -18,27 +18,37 @@ SUITE="resolute"
 SUITE_VERSION="26.04"
 ```
 
-Use a lowercase identifier beginning with a letter and containing only lowercase letters and digits for `OS_ID`. It becomes part of package names, paths, host identity and theme identifiers.
+Use a lowercase `OS_ID` beginning with a letter and containing lowercase letters and digits only. It becomes part of package names, filesystem paths, service names and theme identifiers.
 
-Changing the Ubuntu suite/base version is a substantial engineering change. Update the package list, repositories, build dependencies, installer configuration and CI host as appropriate; do not change only the version string.
+Changing the Ubuntu suite is not a branding-only change. Update the package manifest, repositories, build dependencies, installer settings and CI environment, then validate the new base in a clean build.
 
-## Applications
+## Package manifest
 
-Edit `config/packages.list`, one apt package per line. Comments begin with `#`. Validate package names with:
+Edit `config/packages.list`, one APT package name per line. Lines beginning with `#` are comments.
+
+Validate syntax and duplicate entries:
+
+```bash
+scripts/check.sh
+```
+
+Validate package availability against the configured Ubuntu suite:
 
 ```bash
 scripts/check.sh --packages
 ```
 
+The package check requires network access to Ubuntu package indexes.
+
 ## Branding
 
-Place replacement artwork in `branding/custom/` using filenames expected by the artwork script, such as `logo.svg`, `wallpaper-light.jpg`, and `wallpaper-dark.jpg`.
+Place replacement artwork under `branding/custom/` using the filenames expected by `branding/make-art.sh`, including `logo.svg`, `wallpaper-light.jpg` and `wallpaper-dark.jpg`.
 
-The artwork generator creates defaults; files in `branding/custom/` are copied over generated output. Change `ACCENT` in `config/os.conf` to change the desktop/installer highlight color.
+The artwork generator creates defaults and then applies custom assets. Change `ACCENT` in `config/os.conf` to adjust the desktop/installer accent.
 
-## Desktop overlay
+## Filesystem overlay
 
-Files in `overlay/` are copied into the target OS filesystem and assembled into the Paksa desktop package. Use placeholders rather than hard-coding branding:
+Files in `overlay/` are copied into the target root filesystem and packaged. Use placeholders instead of hard-coding distribution identity:
 
 - `@OS_NAME@`
 - `@OS_ID@`
@@ -48,19 +58,30 @@ Files in `overlay/` are copied into the target OS filesystem and assembled into 
 - `@OS_URL@`
 - `@ACCENT@`
 
-Keep paths aligned with their destination in the target filesystem.
+Keep each overlay path aligned with its intended target path. Review privileged scripts and systemd units carefully.
+
+## Paksa Guard customization
+
+Guard behavior is implemented in `overlay/usr/libexec/@OS_ID@-guard`. Its detection paths, decoy names and response logic are security-sensitive. Do not weaken a detection or change automatic process freezing without adding tests and documenting false-positive/false-negative implications.
+
+## Company policy example
+
+The example policy is `overlay/usr/share/@OS_ID@/policy.example.conf`. It documents supported settings for USB storage, USB lock, camera, cloud AI, blocked sites, screen-lock timeout and log forwarding.
+
+The installed policy file must be root-owned and not group/world writable. Validate a candidate policy with the installed `@OS_ID@-policy --check FILE` command before applying it.
 
 ## Custom build hook
 
-The customization script runs an executable `config/custom.sh`, if present, inside the target root filesystem during customization. It is a privileged build-time hook. Review it carefully, keep it deterministic, and do not add unverified scripts.
+If executable `config/custom.sh` exists, the customization stage runs it inside the target root filesystem with elevated build-time privileges. Keep it deterministic, auditable and limited to trusted operations. Never embed API keys, private signing keys or user data.
 
-## Rebuild after changes
+## Rebuild guidance
 
-| Change | Suggested command |
+| Change | Suggested approach |
 |---|---|
-| Settings/artwork/theme | `sudo scripts/30-customize.sh && sudo scripts/40-iso.sh` |
-| Package list | `sudo ./build.sh` |
-| OS_ID or package removal | Remove the build directory and rebuild from a clean rootfs |
-| Paksa-specific package contents | `scripts/package.sh` then test the generated package |
+| Identity, artwork or theme | Rebuild packages and ISO; verify branding in VM |
+| Package manifest | Run package checks, then a full `sudo ./build.sh` |
+| OS_ID or package removal | Start from a clean build directory |
+| Paksa package content | Run `scripts/package.sh` and test the generated Debian package |
+| Guard or policy behavior | Add/execute security-focused tests and test in an isolated VM |
 
-Incremental rebuilds depend on a consistent build root. For a release candidate, prefer a clean clone and complete build.
+For release candidates, prefer a clean clone and full build over relying only on incremental artifacts.
