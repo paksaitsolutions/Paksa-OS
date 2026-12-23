@@ -365,7 +365,7 @@ def _save_chat_session(session_id, messages):
                     omitted += 1
             if omitted:
                 parts.append('[{} image attachment(s) were not saved locally; attach them again if needed.]'.format(omitted))
-            text_value = '\\n'.join(parts)
+            text_value = '\n'.join(parts)
         else:
             raise ValueError('Conversation contains an unsupported content format.')
         if len(text_value) > 100000:
@@ -382,7 +382,7 @@ def _save_chat_session(session_id, messages):
         descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(descriptor, 'w', encoding='utf-8') as output:
             json.dump(payload, output, ensure_ascii=False, indent=2)
-            output.write('\\n')
+            output.write('\n')
         if os.path.getsize(temporary) > 5 * 1024 * 1024:
             raise ValueError('Saved conversation exceeds the 5 MB limit.')
         os.replace(temporary, path)
@@ -3748,6 +3748,7 @@ class MainWindow(QMainWindow):
             self.append('You', prompt)
             self.append('Paksa AI — Free local assistant',
                 'I can handle basic Paksa OS tasks locally without an API key. Type “help” to see available commands. For general AI chat, connect an eligible ChatGPT plan or add your own OpenAI API key in Settings.')
+            self.persist_current_session()
             self.status.setText('Free local mode — no cloud AI connection')
             self.prompt.clear()
             return
@@ -3755,6 +3756,7 @@ class MainWindow(QMainWindow):
         user_content = [{'type': 'input_text', 'text': prompt}]
         user_content.extend(self.pending_attachments)
         self.messages.append({'role': 'user', 'content': user_content})
+        self.persist_current_session()
         self.append('You', prompt + (' [with ' + str(len(self.pending_attachments)) + ' attachment(s)]' if self.pending_attachments else ''))
         self.pending_attachments.clear()
         self.prompt.clear()
@@ -3796,6 +3798,7 @@ class MainWindow(QMainWindow):
         self.pending_plan_request = False
         if self.messages and self.messages[-1].get('role') == 'user':
             self.messages.pop()
+        self.persist_current_session()
         cursor = self.transcript.textCursor()
         cursor.movePosition(cursor.MoveOperation.End)
         cursor.insertText('\nRequest failed: ' + error + '\n\n')
