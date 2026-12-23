@@ -158,6 +158,7 @@ python3-keyring
 python3-pypdf
 python3-websocket
 python3-jwt
+python3-cryptography
 python3-secretstorage
 gnome-keyring
 libpam-gnome-keyring
