@@ -106,6 +106,10 @@ Attachments are sent with the relevant user-submitted message. Screenshot captur
 
 Microphone capture does not begin until the user starts the relevant workflow. Consider people nearby before activating voice features.
 
+## Local action approval
+
+Paksa AI creates a bounded, versioned preview for exact supported local state-changing requests. The preview names the action and explains its effect; it never carries an executable command or arbitrary arguments. The confirmation dialog defaults to No. Declining means no action is dispatched. Approval applies only to the exact request currently shown and does not create standing permission. Read-only status checks do not require confirmation.
+
 ## User-approved workflows
 
 Workflows can contain up to 12 applications selected from the built-in allowlist. The app previews the launch order and asks for confirmation. It validates all applications before launching any of them. Workflows cannot store arbitrary shell commands, scripts, arbitrary paths, or free-form executable arguments. The current implementation launches applications; it does not automate clicks or perform operations inside those applications.
