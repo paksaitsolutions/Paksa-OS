@@ -4089,9 +4089,9 @@ class MainWindow(QMainWindow):
                     outcome = 'unverified'
                 _record_local_action_event(action_request, outcome)
                 if outcome == 'verified':
-                    local_answer += '\\nVerified: the system reports the requested state.'
+                    local_answer += '\nVerified: the system reports the requested state.'
                 elif outcome == 'unverified':
-                    local_answer += '\\nUnverified: the action was attempted, but Paksa AI could not independently confirm the resulting state.'
+                    local_answer += '\nUnverified: the action was attempted, but Paksa AI could not independently confirm the resulting state.'
             self.messages.append({'role': 'user', 'content': prompt})
             self.messages.append({'role': 'assistant', 'content': local_answer})
             self.append('You', prompt)
