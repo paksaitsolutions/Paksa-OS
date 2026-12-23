@@ -39,3 +39,19 @@ Prefer official distribution repositories or trusted application publishers. Rev
 ## Language and accessibility
 
 The package list includes fonts for multiple scripts, Chinese/Japanese/Korean input method support, spell-check dictionaries, Orca screen reader, and speech-dispatcher components. Exact availability depends on package installation and user configuration.
+
+## Daily jobs
+
+**Daily jobs** does small chores by itself. Every job is off until you turn it on, nothing is overwritten, and **History** shows what was done.
+
+| Job | What it does |
+|---|---|
+| Sort Downloads | Moves files into folders such as Documents, Pictures and Installers once a day. You can undo it |
+| Move old downloads to Trash | Moves files older than the time you choose. You can restore them from Trash |
+| Make PDFs | Turns documents, spreadsheets, presentations and pictures in the folder “Make PDF” into PDFs. Each is opened locked in, without internet, other files or macros |
+| Weekly report | Writes a Word document about security, updates, disk space and what the jobs did |
+| Reminders | Shows a notification once, every day, on workdays or every week |
+
+- Files are sorted by their name ending. Hidden files, folders, links and downloads that are still running are left alone.
+- If the computer was off, a reminder still appears up to 12 hours later.
+- Everything stays on the computer. The settings are in `~/.config/paksa/jobs.json` and the history is in `~/.local/state/paksa/`.

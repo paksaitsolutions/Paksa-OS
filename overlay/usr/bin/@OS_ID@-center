@@ -282,6 +282,8 @@ class Center(QWidget):
             ("document-save-all", "Back up my files", ["systemsettings", "kcm_kup"]),
             ("wine", "Run Windows apps", ["xdg-open", "appstream://com.usebottles.bottles"]),
             ("internet-web-browser", "Ask Paksa AI", ["/usr/bin/python3", "/usr/lib/paksa-ai/paksa_ai.py"]),
+            ("office-calendar", "Daily jobs", [f"{OS_ID}-jobs"]), ("libreoffice-calc", "Make a spreadsheet", ["libreoffice", "--calc"]),
+            ("libreoffice-impress", "Make a presentation", ["libreoffice", "--impress"]), ("scanner", "Scan a document", ["skanlite"]),
         ]
         if LIVE:
             tiles[7] = (f"/usr/share/{OS_ID}/logo.svg", f"Install {OS_NAME}", ["sudo", "-E", "calamares"])
@@ -385,6 +387,8 @@ def notify(title, text, page="--security", urgent=False):
 
     def answered(_bus, _sender, _path, _interface, signal, values):
         if values.unpack()[0] != ours: return
+        if signal == "ActivationToken":  # comes just before the click itself, and lets the window open in front
+            os.environ["XDG_ACTIVATION_TOKEN"] = values.unpack()[1]; return
         if signal == "ActionInvoked": subprocess.Popen([f"/usr/bin/{OS_ID}-center", page], start_new_session=True)
         loop.quit()
     bus.signal_subscribe(name, name, None, path, None, 0, answered)
@@ -432,4 +436,4 @@ def main():
     return app.exec()
 
 
-sys.exit(main())
+if __name__ == "__main__": sys.exit(main())

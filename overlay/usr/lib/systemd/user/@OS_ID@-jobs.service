@@ -1,0 +1,18 @@
+[Unit]
+Description=Do the daily jobs that are turned on
+ConditionUser=!@system
+ConditionPathExists=%E/@OS_ID@/jobs.json
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/@OS_ID@-jobs --service
+Restart=on-failure
+RestartSec=60
+Nice=10
+MemoryMax=2G
+# A notification that waits for a click stays when the settings change.
+KillMode=process
+
+[Install]
+WantedBy=graphical-session.target

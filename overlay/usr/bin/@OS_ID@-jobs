@@ -1,0 +1,465 @@
+#!/usr/bin/python3 -I
+"""Daily jobs for @OS_NAME@: does small chores by itself, keeps a history and can undo what it moved.
+
+  (no option)   open the window
+  --service     do the jobs that are turned on, until none is left
+  --report      write the weekly report now
+Every job is off until the user turns it on. Nothing is overwritten or deleted for good."""
+import contextlib, datetime, errno, fcntl, json, os, signal, subprocess, sys, tempfile, time
+
+OS_NAME, OS_ID = "@OS_NAME@", "@OS_ID@"
+HOME = os.path.expanduser("~")
+CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME") or f"{HOME}/.config", OS_ID, "jobs.json")
+STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or f"{HOME}/.local/state", OS_ID)
+USUAL = {"sort": {"on": False, "days": 3}, "old": {"on": False, "days": 90}, "pdf": {"on": False},
+         "report": {"on": False, "day": 4, "time": "15:00", "since": 0}, "reminders": []}
+DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+KINDS = {
+    "Documents": "pdf doc docx odt rtf txt md xls xlsx xlsm ods csv tsv ppt pptx odp epub",
+    "Pictures": "jpg jpeg png gif webp svg bmp tif tiff heic avif",
+    "Videos and music": "mp4 mkv webm mov avi mp3 flac ogg opus wav m4a",
+    "Archives": "zip 7z rar tar gz tgz xz bz2 zst",
+    "Installers": "deb rpm exe msi appimage iso img flatpakref",
+}
+FOLDER = {ending: folder for folder, endings in KINDS.items() for ending in endings.split()}
+UNFINISHED = (".part", ".crdownload", ".download", ".tmp")
+TO_PDF = set("doc docx odt rtf txt xls xlsx ods csv ppt pptx odp jpg jpeg png".split())
+
+
+# ---------- Files that remember things ----------
+def load(path, usual):
+    try:
+        with open(path, encoding="utf-8") as f: return json.load(f)
+    except (OSError, ValueError): return usual
+
+
+def save(path, data):
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    fd, new = tempfile.mkstemp(dir=os.path.dirname(path))
+    with os.fdopen(fd, "w", encoding="utf-8") as f: json.dump(data, f, ensure_ascii=False); f.flush(); os.fsync(f.fileno())
+    os.rename(new, path)
+
+
+def settings():
+    found = load(CONFIG, {})
+    return {k: ({**v, **found.get(k, {})} if isinstance(v, dict) else found.get(k, v)) for k, v in USUAL.items()}
+
+
+@contextlib.contextmanager
+def changing(name, usual):
+    """Reads a file, lets the caller change it and saves it. The window and the service may both do this."""
+    os.makedirs(STATE, mode=0o700, exist_ok=True)
+    with open(f"{STATE}/jobs.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        data = load(f"{STATE}/{name}", usual); yield data; save(f"{STATE}/{name}", data)
+
+
+def history(): return load(f"{STATE}/jobs-history.json", [])
+
+
+def remember(job, text, moves=()):
+    with changing("jobs-history.json", []) as entries:
+        entries.append({"id": (entries[-1]["id"] + 1) if entries else 1, "time": int(time.time()), "job": job, "text": text, "moves": [list(m) for m in moves]})
+        del entries[:-300]
+
+
+# ---------- Files ----------
+def folder(kind):
+    """The user's Downloads or Documents folder. None if it is missing, because then the answer would be the whole home folder."""
+    path = os.path.realpath(subprocess.run(["xdg-user-dir", kind], capture_output=True, text=True).stdout.strip() or HOME)
+    return path if path != os.path.realpath(HOME) and os.path.isdir(path) else None
+
+
+def free_name(path):
+    base, ending = os.path.splitext(path); n = 1
+    while os.path.lexists(path): n += 1; path = f"{base} ({n}){ending}"
+    return path
+
+
+def move(source, target):
+    """Moves within a disk and never replaces anything, not even if the target appears at the last moment."""
+    try: os.link(source, target, follow_symlinks=False)
+    except OSError as e:
+        if e.errno not in (errno.EPERM, errno.EOPNOTSUPP, errno.ENOSYS): raise
+        if os.path.lexists(target): raise FileExistsError(target) from None  # Windows disks have no links
+        return os.rename(source, target)
+    os.unlink(source)
+
+
+def plain_files(where):
+    """Ordinary, finished files. Skips hidden ones, links and folders."""
+    with os.scandir(where) as entries: found = [e for e in entries if e.is_file(follow_symlinks=False) and not e.name.startswith(".")]
+    names = {e.name for e in found}
+    return [e for e in found if not e.name.lower().endswith(UNFINISHED) and not any(e.name + u in names for u in UNFINISHED)]
+
+
+def ending(name): return os.path.splitext(name)[1][1:].lower()
+
+
+def sort_plan(days, now=None):
+    where = folder("DOWNLOAD"); now = now or time.time()
+    if not where: return []
+    return [(e.path, f"{where}/{FOLDER[ending(e.name)]}/{e.name}") for e in sorted(plain_files(where), key=lambda e: e.name)
+            if ending(e.name) in FOLDER and now - e.stat(follow_symlinks=False).st_ctime >= days * 86400]
+
+
+def sort_downloads(plan):
+    done = []
+    for source, target in plan:
+        try:
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            target = free_name(target); move(source, target); done.append((source, target))
+        except OSError as e: print(f"{source}: {e}", file=sys.stderr)
+    if done: remember("sort", f"Sorted {count(len(done), 'download')} into folders", done)
+    return len(done)
+
+
+def undo(number):
+    """Puts files back. Returns how many went back and how many could not."""
+    back = left = 0
+    with changing("jobs-history.json", []) as entries:
+        entry = next((e for e in entries if e["id"] == number), None)
+        if not entry or entry.get("undone"): return 0, 0
+        for source, target in reversed(entry["moves"]):
+            try: move(target, source); back += 1
+            except OSError: left += 1  # moved, renamed or deleted since, or there is a new file with that name
+        entry["undone"] = True
+    return back, left
+
+
+def old_downloads(days, now=None):
+    where = folder("DOWNLOAD"); now = now or time.time()
+    if not where: return []
+    places = [where] + [f"{where}/{k}" for k in KINDS if os.path.isdir(f"{where}/{k}") and not os.path.islink(f"{where}/{k}")]
+    return [e.path for p in places for e in plain_files(p) if now - e.stat(follow_symlinks=False).st_ctime >= days * 86400]
+
+
+def trash(paths):
+    from gi.repository import Gio, GLib
+    done = 0
+    for p in paths:
+        try: Gio.File.new_for_path(p).trash(None); done += 1
+        except GLib.Error as e: print(f"{p}: {e.message}", file=sys.stderr)
+    if done: remember("old", f"Moved {count(done, 'old download')} to Trash. You can restore them from there")
+    return done
+
+
+# ---------- Documents to PDF ----------
+def pdf_folder():
+    documents = folder("DOCUMENTS")
+    return f"{documents}/Make PDF" if documents else None
+
+
+def looks_right(path):
+    """LibreOffice shows any damaged file as pages of nonsense, so check that the content fits the name."""
+    with open(path, "rb") as f: start = f.read(8192)
+    kind, zipped, old = ending(path), start.startswith(b"PK\3\4"), start.startswith(b"\xd0\xcf\x11\xe0")
+    if kind in ("docx", "xlsx", "pptx", "odt", "ods", "odp"): return zipped
+    if kind in ("doc", "xls", "ppt", "rtf"): return old or zipped or start.lstrip().startswith((b"{\\rtf", b"<"))
+    if kind in ("jpg", "jpeg"): return start.startswith(b"\xff\xd8\xff")
+    if kind == "png": return start.startswith(b"\x89PNG\r\n\x1a\n")
+    return b"\0" not in start or start.startswith((b"\xff\xfe", b"\xfe\xff"))  # text and csv
+
+
+def convert(path, out):
+    """Turns a document into a PDF, locked in: it can't reach the internet, other files or the screen, and macros are off."""
+    from importlib.machinery import SourceFileLoader
+    from importlib.util import module_from_spec, spec_from_loader
+    loader = SourceFileLoader("safely", f"/usr/bin/{OS_ID}-open-safely"); sys.dont_write_bytecode = True
+    safely = module_from_spec(spec_from_loader("safely", loader)); loader.exec_module(safely)
+    home, name = "/home/safe", "document." + ending(path)
+    cmd = ["bwrap", "--unshare-all", "--die-with-parent", "--new-session", "--cap-drop", "ALL", "--hostname", "safe", "--clearenv",
+           "--ro-bind", "/usr", "/usr", "--ro-bind", "/etc", "/etc", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", "/home", "--dir", home]
+    for link in ("/bin", "/sbin", "/lib", "/lib64"):
+        if os.path.islink(link): cmd += ["--symlink", os.readlink(link), link]
+    with tempfile.TemporaryFile("w+") as f:
+        f.write(safely.office_settings()); f.seek(0)
+        cmd += ["--ro-bind-try", "/var/cache/fontconfig", "/var/cache/fontconfig", "--ro-bind-try", "/var/lib/libreoffice", "/var/lib/libreoffice",
+                "--ro-bind-try", "/usr/lib/libreoffice", "/opt/libreoffice", "--file", str(f.fileno()), f"{home}/.config/libreoffice/4/user/registrymodifications.xcu",
+                "--ro-bind", path, f"{home}/{name}", "--bind", out, "/out", "--chdir", home, "--setenv", "HOME", home, "--setenv", "PATH", "/usr/bin",
+                "--setenv", "LANG", os.environ.get("LANG", "C.UTF-8"), "--", "/opt/libreoffice/program/soffice", "--headless", "--norestore", "--convert-to", "pdf", "--outdir", "/out", f"{home}/{name}"]
+        try: subprocess.run(cmd, pass_fds=[f.fileno()], capture_output=True, timeout=300)
+        except subprocess.TimeoutExpired: return None
+    made = f"{out}/document.pdf"
+    try:
+        with open(made, "rb") as f: return made if f.read(5) == b"%PDF-" and not os.path.islink(made) else None
+    except OSError: return None
+
+
+def make_pdfs():
+    where = pdf_folder()
+    if not where: return
+    os.makedirs(where, exist_ok=True); good, bad = [], []
+    for e in plain_files(where):
+        # Wait until it has been left alone for a moment: it may still be copied, or be open in LibreOffice.
+        if ending(e.name) not in TO_PDF or time.time() - e.stat(follow_symlinks=False).st_ctime < 10 or os.path.exists(f"{where}/.~lock.{e.name}#"): continue
+        with tempfile.TemporaryDirectory(dir=where, prefix=".") as out:
+            made = looks_right(e.path) and convert(e.path, out)
+            if made: move(made, free_name(f"{where}/{os.path.splitext(e.name)[0]}.pdf"))
+        keep = f"{where}/{'Originals' if made else 'Could not convert'}"
+        os.makedirs(keep, exist_ok=True); move(e.path, free_name(f"{keep}/{e.name}")); (good if made else bad).append(e.name)
+    if good:
+        remember("pdf", f"Made {count(len(good), 'PDF')}: {', '.join(good[:5])}"); tell("PDF is ready" if len(good) == 1 else f"{len(good)} PDFs are ready", ", ".join(good[:5]), where)
+    if bad:
+        remember("pdf", f"Could not convert: {', '.join(bad[:5])}"); tell("Could not make a PDF", f"{', '.join(bad[:5])}. The file may be damaged or have a password.", where)
+
+
+# ---------- Weekly report ----------
+def report():
+    """Writes a Word document about the last 7 days. Returns its path."""
+    import glob, gzip, re, shutil
+    import docx
+    from importlib.machinery import SourceFileLoader
+    from importlib.util import module_from_spec, spec_from_loader
+    loader = SourceFileLoader("center", f"/usr/bin/{OS_ID}-center"); sys.dont_write_bytecode = True
+    center = module_from_spec(spec_from_loader("center", loader)); loader.exec_module(center)
+    today = datetime.date.today(); since = time.time() - 7 * 86400
+    page = docx.Document(); page.add_heading(f"{OS_NAME} weekly report", 0)
+    page.add_paragraph(f"Computer: {os.uname().nodename}\n{today - datetime.timedelta(7):%d %B %Y} to {today:%d %B %Y}")
+
+    def part(title, lines, nothing):
+        page.add_heading(title, 1)
+        for line in lines: page.add_paragraph(line, style="List Bullet")
+        if not lines: page.add_paragraph(nothing)
+
+    checks = [c() for c in center.SECURITY]
+    part("Needs attention", [f"{c[1]}. {c[2]}" for c in checks if c[0] == center.WARN], "Nothing. All security checks are fine.")
+    part("Signs of an attack", [f"{datetime.datetime.fromtimestamp(e['time']):%A %H:%M}: {e['title']}" for e in center.guard_events() if e["time"] >= since and e["level"] != "notice"], "None were noticed.")
+    updated = set()
+    for path in glob.glob("/var/log/apt/history.log*"):
+        try:
+            with (gzip.open if path.endswith(".gz") else open)(path, "rt", errors="replace") as f: text = f.read()
+        except OSError: continue
+        for block in text.split("\n\n"):
+            when = re.search(r"^Start-Date: (\S+)", block, re.M)
+            if when and when[1] >= str(today - datetime.timedelta(7)):
+                for line in re.findall(r"^Upgrade: (.*)", block, re.M): updated |= set(re.findall(r"([^\s,(]+):\w+ \(", line))
+    part("Updates", [f"{count(len(updated), 'system part')} updated"] if updated else [], "No updates were installed.")
+    part("Daily jobs", [f"{datetime.datetime.fromtimestamp(e['time']):%A}: {e['text']}" for e in history() if e["time"] >= since and not e.get("undone")], "No jobs ran.")
+    disk = shutil.disk_usage(HOME); part("Disk space", [f"{disk.free / 1e9:.0f} GB of {disk.total / 1e9:.0f} GB is free"], "")
+    where = f"{folder('DOCUMENTS') or HOME}/Reports"; os.makedirs(where, exist_ok=True)
+    path = free_name(f"{where}/Computer report {today}.docx"); page.save(path)
+    remember("report", "Wrote the weekly report"); tell("Your weekly report is ready", os.path.basename(path), path)
+    return path
+
+
+# ---------- Notifications and time ----------
+children = []
+
+
+def count(n, word): return f"{n} {word}{'' if n == 1 else 's'}"
+
+
+def tell(title, text, path="", stay=False):
+    """Shows a notification in a process of its own, which waits for a click on Open."""
+    children[:] = [c for c in children if c.poll() is None]
+    children.append(subprocess.Popen([f"/usr/bin/{OS_ID}-jobs", "--tell", title[:200], text[:500], path, "stay" if stay else ""], start_new_session=True))
+
+
+def show(title, text, path, stay):
+    from gi.repository import Gio, GLib
+    name, where = "org.freedesktop.Notifications", "/org/freedesktop/Notifications"
+    bus, loop = Gio.bus_get_sync(Gio.BusType.SESSION), GLib.MainLoop()
+    ours = bus.call_sync(name, where, name, "Notify", GLib.Variant("(susssasa{sv}i)", ("Daily jobs", 0, f"/usr/share/{OS_ID}/logo.svg", title, text.replace("&", "&amp;").replace("<", "&lt;"),
+        ["default", "Open", "open", "Open"] if path else [], {"desktop-entry": GLib.Variant("s", f"{OS_ID}-jobs"), "urgency": GLib.Variant("y", 2 if stay else 1)}, 0)), None, 0, 60000).unpack()[0]
+
+    def answered(_bus, _sender, _path, _interface, signal, values):
+        if values.unpack()[0] != ours: return
+        if signal == "ActivationToken":  # comes just before the click itself, and lets the window open in front
+            os.environ["XDG_ACTIVATION_TOKEN"] = values.unpack()[1]; return
+        if signal == "ActionInvoked" and path: subprocess.Popen(["xdg-open", path], start_new_session=True)
+        loop.quit()
+    if not path: return
+    bus.signal_subscribe(name, name, None, where, None, 0, answered)
+    GLib.timeout_add_seconds(3600, loop.quit); loop.run()
+
+
+def last_due(clock, days, now, date=None):
+    """The latest moment up to now when something was planned, in seconds. None if there is none in the last week."""
+    hour, minute = map(int, clock.split(":")); today = datetime.datetime.fromtimestamp(now)
+    for back in range(8):
+        moment = (today - datetime.timedelta(back)).replace(hour=hour, minute=minute, second=0, microsecond=0)
+        if moment.timestamp() <= now and (str(moment.date()) == date if date else moment.weekday() in days): return moment.timestamp()
+    return None
+
+
+def due_reminders(reminders, shown, now):
+    """Those to show now. If the computer was off at the time, up to 12 hours late."""
+    out = []
+    for r in reminders:
+        due = last_due(r["time"], r.get("days", []), now, r.get("date"))
+        if due and due > max(shown.get(str(r["id"]), 0), r["id"] / 1000) and now - due < 12 * 3600: out.append((r, due))
+    return out
+
+
+def tick(now=None):
+    """Does what is due. Returns False if every job is off."""
+    now = now or time.time(); s = settings()
+    done = load(f"{STATE}/jobs-done.json", {}); today = str(datetime.date.fromtimestamp(now)); changed = {}
+    shown = done.get("shown", {})
+    for r, due in due_reminders(s["reminders"], shown, now):
+        late = now - due > 600
+        tell(r["text"], f"Reminder from {datetime.datetime.fromtimestamp(due):%H:%M}" if late else "Reminder", stay=True); shown[str(r["id"])] = now; changed["shown"] = shown
+
+    def job(work, *args):
+        try: work(*args)
+        except Exception as e: print(f"<3>{work.__name__}: {type(e).__name__}: {e}", file=sys.stderr, flush=True)  # the others still run
+
+    if s["sort"]["on"] and done.get("sort") != today:
+        put_back = {source for e in history() if e.get("undone") for source, _ in e["moves"]}  # the user wants these to stay
+        changed["sort"] = today; job(lambda: sort_downloads([m for m in sort_plan(s["sort"]["days"], now) if m[0] not in put_back]))
+    if s["old"]["on"] and done.get("old") != today: changed["old"] = today; job(lambda: trash(old_downloads(s["old"]["days"], now)))
+    if s["report"]["on"]:
+        due = last_due(s["report"]["time"], [s["report"]["day"]], now)
+        if due and due > max(done.get("report", 0), s["report"]["since"]):
+            changed["report"] = now; job(lambda: subprocess.run([f"/usr/bin/{OS_ID}-jobs", "--report"], timeout=600))  # apart, so its memory is freed again
+    if changed:
+        with changing("jobs-done.json", {}) as d: d.update(changed)
+    if s["pdf"]["on"]: job(make_pdfs)
+    waiting = [r for r in s["reminders"] if not r.get("date") or str(r["id"]) not in shown and r["date"] >= today]
+    return any(s[k]["on"] for k in ("sort", "old", "pdf", "report")) or bool(waiting)
+
+
+def service():
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    while True:
+        try: busy = tick()
+        except Exception as e:  # one job that fails must not stop the others for good
+            print(f"<3>{type(e).__name__}: {e}", file=sys.stderr, flush=True); busy = True
+        if not busy: return
+        time.sleep(60 - time.time() % 60)
+
+
+# ---------- Window ----------
+def window():
+    from PyQt6.QtCore import QDate, Qt, QTime
+    from PyQt6.QtGui import QIcon
+    from PyQt6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDateEdit, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
+                                 QMessageBox, QPushButton, QScrollArea, QTabWidget, QTimeEdit, QVBoxLayout, QWidget)
+    app = QApplication(sys.argv[:1]); app.setApplicationName(f"{OS_ID}-jobs"); app.setDesktopFileName(f"{OS_ID}-jobs"); app.setWindowIcon(QIcon(f"/usr/share/{OS_ID}/logo.svg"))
+    s = settings(); tabs = QTabWidget(); tabs.setWindowTitle("Daily jobs"); tabs.resize(780, 600)
+
+    def store():
+        save(CONFIG, s); subprocess.Popen(["systemctl", "--user", "restart", f"{OS_ID}-jobs.service"]).wait()
+
+    def ask(text): return QMessageBox.question(tabs, "Daily jobs", text) == QMessageBox.StandardButton.Yes
+    def say(text): QMessageBox.information(tabs, "Daily jobs", text)
+
+    def names(paths): return "\n".join("• " + os.path.basename(p) for p in paths[:12]) + (f"\nand {len(paths) - 12} more" if len(paths) > 12 else "")
+
+    def sort_now():
+        plan = sort_plan(0)
+        if not plan: return say("There is nothing to sort in Downloads.")
+        if ask(f"Sort {count(len(plan), 'file')} into folders? You can undo this in History.\n\n{names([p for p, _ in plan])}"): sort_downloads(plan); show_history(); tabs.setCurrentIndex(2)
+
+    def old_now():
+        paths = old_downloads(s["old"]["days"])
+        if not paths: return say(f"No download is older than {s['old']['days']} days.")
+        if ask(f"Move {count(len(paths), 'old download')} to Trash?\n\n{names(paths)}"): trash(paths); show_history()
+
+    def open_pdf():
+        where = pdf_folder()
+        if not where: return say("Your Documents folder is missing.")
+        os.makedirs(where, exist_ok=True); subprocess.Popen(["xdg-open", where])
+
+    def report_now():
+        subprocess.Popen([f"/usr/bin/{OS_ID}-jobs", "--report"]); say("The report is being written. You get a notification when it is ready.")
+
+    page = QWidget(); box = QVBoxLayout(page); box.setContentsMargins(24, 20, 24, 16); box.setSpacing(10)
+    title = QLabel("Let the computer do the chores"); font = title.font(); font.setPointSize(16); font.setBold(True); title.setFont(font); box.addWidget(title)
+
+    def card(key, name, text, action, run, *options):
+        frame = QFrame(); frame.setFrameShape(QFrame.Shape.StyledPanel); row = QHBoxLayout(frame); row.setContentsMargins(14, 10, 14, 10); words = QVBoxLayout()
+        switch = QCheckBox(name); bold = switch.font(); bold.setBold(True); switch.setFont(bold); switch.setChecked(s[key]["on"])
+
+        def turned(on):
+            s[key]["on"] = on
+            if key == "report" and on: s[key]["since"] = time.time()
+            if key == "pdf" and on and pdf_folder(): os.makedirs(pdf_folder(), exist_ok=True)
+            store()
+        switch.toggled.connect(turned); words.addWidget(switch)
+        about = QLabel(text); about.setWordWrap(True); words.addWidget(about)
+        if options:
+            line = QHBoxLayout()
+            for o in options: line.addWidget(o)
+            line.addStretch(1); words.addLayout(line)
+        button = QPushButton(action); button.setAccessibleName(f"{action}: {name}"); button.clicked.connect(run); row.addLayout(words, 1); row.addWidget(button); box.addWidget(frame)
+
+    def choice(key, field, items, name):
+        pick = QComboBox(); pick.setAccessibleName(name)
+        for value, text in items: pick.addItem(text, value)
+        pick.setCurrentIndex(max(0, pick.findData(s[key][field])))
+        pick.currentIndexChanged.connect(lambda _: (s[key].__setitem__(field, pick.currentData()), store())); return pick
+
+    card("sort", "Sort Downloads", "Once a day, moves files from Downloads into folders such as Documents, Pictures and Installers. You can undo it.", "Sort now", sort_now,
+         choice("sort", "days", [(0, "All files"), (1, "Files older than 1 day"), (3, "Files older than 3 days"), (7, "Files older than a week")], "Which files to sort"))
+    card("old", "Move old downloads to Trash", "Once a day. You can restore them from Trash.", "Clean now", old_now,
+         choice("old", "days", [(30, "Older than 30 days"), (90, "Older than 90 days"), (180, "Older than 180 days"), (365, "Older than a year")], "Which downloads count as old"))
+    card("pdf", "Make PDFs", "Put documents, spreadsheets, presentations or pictures in the folder “Make PDF” in your Documents. Within a minute or two a PDF appears next to them. The originals are kept.", "Open folder", open_pdf)
+    clock = QTimeEdit(QTime.fromString(s["report"]["time"], "HH:mm")); clock.setAccessibleName("Time of the report")
+    clock.editingFinished.connect(lambda: (s["report"].__setitem__("time", clock.time().toString("HH:mm")), store()))
+    card("report", "Weekly report", "Writes a document about security, updates, disk space and what the jobs did, and saves it in Reports in your Documents.", "Write now", report_now,
+         choice("report", "day", list(enumerate(DAYS)), "Day of the report"), clock)
+    box.addStretch(1); area = QScrollArea(); area.setWidgetResizable(True); area.setFrameShape(QFrame.Shape.NoFrame); area.setWidget(page)
+    tabs.addTab(area, QIcon.fromTheme("view-calendar-tasks"), "Jobs")
+
+    page2 = QWidget(); box2 = QVBoxLayout(page2); box2.setContentsMargins(24, 20, 24, 16); listing = QListWidget(); listing.setAccessibleName("Reminders")
+    text = QLineEdit(); text.setPlaceholderText("What do you want to be reminded of?"); text.setMaxLength(150)
+    soon = datetime.datetime.now() + datetime.timedelta(hours=1); when = QTimeEdit(QTime(soon.hour, 0)); when.setAccessibleName("Time")
+    repeat = QComboBox(); repeat.setAccessibleName("How often"); repeat.addItems(["Once", "Every day", "Monday to Friday"] + [f"Every {d}" for d in DAYS])
+    date = QDateEdit(QDate(soon.year, soon.month, soon.day)); date.setCalendarPopup(True); date.setMinimumDate(QDate.currentDate()); date.setAccessibleName("Date")
+    repeat.currentIndexChanged.connect(lambda i: date.setVisible(i == 0)); add = QPushButton("Add"); remove = QPushButton("Remove selected")
+
+    def show_reminders():
+        listing.clear()
+        for r in sorted(s["reminders"], key=lambda r: (r.get("date", ""), r["time"])):
+            days = r.get("days", [])
+            often = datetime.date.fromisoformat(r["date"]).strftime("%d %B %Y") if r.get("date") else "every day" if len(days) == 7 else "Monday to Friday" if len(days) == 5 else f"every {DAYS[days[0]]}"
+            item = QListWidgetItem(f"{r['text']}\n{r['time']}, {often}"); item.setData(Qt.ItemDataRole.UserRole, r["id"]); listing.addItem(item)
+
+    def add_reminder():
+        if not text.text().strip(): return text.setFocus()
+        i = repeat.currentIndex(); r = {"id": int(time.time() * 1000), "text": text.text().strip(), "time": when.time().toString("HH:mm")}
+        if i == 0:
+            r["date"] = date.date().toString("yyyy-MM-dd")
+            if datetime.datetime.fromisoformat(f"{r['date']} {r['time']}").timestamp() <= time.time(): return say("That time has already passed.")
+        else: r["days"] = list(range(7)) if i == 1 else list(range(5)) if i == 2 else [i - 3]
+        s["reminders"].append(r); store(); text.clear(); show_reminders()
+
+    def remove_reminder():
+        item = listing.currentItem()
+        if item: s["reminders"] = [r for r in s["reminders"] if r["id"] != item.data(Qt.ItemDataRole.UserRole)]; store(); show_reminders()
+    add.clicked.connect(add_reminder); text.returnPressed.connect(add_reminder); remove.clicked.connect(remove_reminder)
+    line = QHBoxLayout()
+    for w in (when, repeat, date): line.addWidget(w)
+    line.addStretch(1); line.addWidget(add); box2.addWidget(text); box2.addLayout(line); box2.addWidget(listing, 1); box2.addWidget(remove, 0, Qt.AlignmentFlag.AlignLeft)
+    tabs.addTab(page2, QIcon.fromTheme("appointment-new"), "Reminders"); show_reminders()
+
+    page3 = QWidget(); box3 = QVBoxLayout(page3); box3.setContentsMargins(24, 20, 24, 16); past = QListWidget(); past.setWordWrap(True); past.setAccessibleName("History"); back = QPushButton("Undo selected"); back.setEnabled(False)
+
+    def show_history():
+        past.clear()
+        for e in reversed(history()):
+            can = bool(e["moves"]) and not e.get("undone")
+            item = QListWidgetItem(f"{e['text']}{' (undone)' if e.get('undone') else ''}\n{datetime.datetime.fromtimestamp(e['time']):%d %B %Y, %H:%M}")
+            item.setData(Qt.ItemDataRole.UserRole, (e["id"], can)); past.addItem(item)
+        if not past.count(): past.addItem(QListWidgetItem("Nothing yet. What the jobs do appears here."))
+
+    def undo_selected():
+        number, can = past.currentItem().data(Qt.ItemDataRole.UserRole)
+        if can:
+            put, left = undo(number); show_history()
+            say(f"{count(put, 'file')} went back." + (f" {count(left, 'file')} could not, because you changed or moved something since." if left else ""))
+    past.currentItemChanged.connect(lambda item, _: back.setEnabled(bool(item and (item.data(Qt.ItemDataRole.UserRole) or (0, False))[1])))
+    back.clicked.connect(undo_selected); box3.addWidget(past, 1); box3.addWidget(back, 0, Qt.AlignmentFlag.AlignLeft)
+    tabs.addTab(page3, QIcon.fromTheme("view-history"), "History"); tabs.currentChanged.connect(lambda i: show_history() if i == 2 else None); show_history()
+    tabs.show(); return app.exec()
+
+
+if __name__ == "__main__":
+    match sys.argv[1:]:
+        case ["--service"]: service()
+        case ["--report"]: print(report())
+        case ["--tell", title, text, path, stay]: show(title, text, path, stay)
+        case []: sys.exit(window())
+        case _: sys.exit(__doc__)

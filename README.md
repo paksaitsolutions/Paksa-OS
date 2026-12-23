@@ -18,6 +18,7 @@ Paksa OS is a complete Linux desktop with a familiar taskbar and start menu. Thi
 ## Contents
 
 - [Features](#features)
+- [Daily jobs](#daily-jobs)
 - [Security](#security)
 - [Speed](#speed)
 - [System requirements](#system-requirements)
@@ -73,6 +74,18 @@ Fingerprint sign-in is off by default. Register a finger in **System Settings �
 Get more from the Discover app store, which connects to [Flathub](https://flathub.org) after installation.
 
 ![System Settings in the dark theme](docs/images/dark.png)
+
+## Daily jobs
+
+**Daily jobs** does small chores by itself. Every job is off until you turn it on, nothing is overwritten, and **History** shows what was done.
+
+| Job | What it does |
+|---|---|
+| Sort Downloads | Moves files into folders such as Documents, Pictures and Installers once a day. You can undo it |
+| Move old downloads to Trash | Moves files older than the time you choose. You can restore them from Trash |
+| Make PDFs | Turns documents, spreadsheets, presentations and pictures in the folder “Make PDF” into PDFs. Each is opened locked in, without internet, other files or macros |
+| Weekly report | Writes a Word document about security, updates, disk space and what the jobs did |
+| Reminders | Shows a notification once, every day, on workdays or every week |
 
 ## Security
 

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Daily jobs
+Comment=Sort downloads, make PDFs, get reminders and a weekly report by itself
+Exec=@OS_ID@-jobs
+Icon=office-calendar
+Categories=Office;Utility;
+Keywords=automatic;automation;reminder;pdf;sort;report;schedule;task;
