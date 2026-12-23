@@ -14,14 +14,15 @@ import unittest
 
 GUARD = pathlib.Path(__file__).resolve().parents[1] / "overlay/usr/libexec/@OS_ID@-guard"
 MODULE = runpy.run_path(str(GUARD))
+GLOBALS = MODULE["check_log"].__globals__
 
 
 class GuardLogIntegrityTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.state = pathlib.Path(self.temp.name)
-        MODULE["STATE"] = str(self.state)
-        MODULE["LOG"] = str(self.state / "events.jsonl")
+        GLOBALS["STATE"] = str(self.state)
+        GLOBALS["LOG"] = str(self.state / "events.jsonl")
         (self.state / "events.jsonl").write_bytes(b"")
 
     def tearDown(self):
@@ -88,7 +89,7 @@ class GuardLogIntegrityTests(unittest.TestCase):
         self.assertEqual(self.status()["result"], "empty_log")
 
     def test_log_read_error_is_not_misreported_as_tampering(self):
-        MODULE["LOG"] = str(self.state)
+        GLOBALS["LOG"] = str(self.state)
         self.assertEqual(self.check(), 2)
         self.assertEqual(self.status()["result"], "error")
 
