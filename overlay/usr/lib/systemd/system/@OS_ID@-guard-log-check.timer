@@ -1,0 +1,12 @@
+[Unit]
+Description=Check Paksa Guard event-log integrity regularly
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=1h
+RandomizedDelaySec=5min
+Persistent=yes
+Unit=@OS_ID@-guard-log-check.service
+
+[Install]
+WantedBy=timers.target
