@@ -27,7 +27,7 @@ import xml.etree.ElementTree as ET
 
 import keyring
 from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, QProcess, QSettings, QThread, QTimer, Qt, QUrl, pyqtSignal, pyqtSlot, SLOT
-from PyQt6.QtDBus import QDBusConnection, QDBusInterface, QDBusMessage
+from PyQt6.QtDBus import QDBusConnection, QDBusInterface
 from PyQt6.QtGui import QDesktopServices, QImageReader, QPixmap
 from PyQt6.QtWidgets import (
     QApplication, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout,
@@ -2219,6 +2219,7 @@ class MainWindow(QMainWindow):
         self.pending_attachments = []
         self.workspace_process = None
         self.window_capture_bus = None
+        self.window_capture_call_process = None
         self.window_capture_request_path = ''
         self.window_capture_timeout = QTimer(self)
         self.window_capture_timeout.setSingleShot(True)
@@ -2562,16 +2563,11 @@ class MainWindow(QMainWindow):
         if not bus.isConnected():
             QMessageBox.warning(self, 'Window capture unavailable', 'The desktop session D-Bus is not available.')
             return
-        interface = QDBusInterface(
-            'org.freedesktop.portal.Desktop',
-            '/org/freedesktop/portal/desktop',
-            'org.freedesktop.portal.Screenshot',
-            bus,
-        )
-        if not interface.isValid():
+        executable = shutil.which('gdbus')
+        if not executable:
             QMessageBox.warning(
                 self, 'Window capture unavailable',
-                'The XDG Desktop Portal screenshot service is unavailable. No full-screen fallback will be used.',
+                'The gdbus utility is unavailable. Install the Paksa OS desktop dependencies and try again.',
             )
             return
 
@@ -2603,32 +2599,51 @@ class MainWindow(QMainWindow):
         self.window_capture_timeout.start(90000)
         self.window_capture_button.setEnabled(False)
         self.status.setText('Waiting for desktop window selection…')
-        reply = interface.call(
-            'Screenshot',
+        process = QProcess(self)
+        process.setProgram(executable)
+        process.setArguments([
+            'call', '--session',
+            '--dest', 'org.freedesktop.portal.Desktop',
+            '--object-path', '/org/freedesktop/portal/desktop',
+            '--method', 'org.freedesktop.portal.Screenshot.Screenshot',
             parent_window,
-            {
-                'handle_token': token,
-                'interactive': True,
-                'target': 2,
-            },
-        )
-        if reply.type() == QDBusMessage.MessageType.ErrorMessage:
-            self._finish_window_capture_request()
+            "{'handle_token': <'" + token + "'>, 'interactive': <true>, 'target': <uint32 2>}",
+        ])
+        process.setProcessChannelMode(QProcess.ProcessChannelMode.SeparateChannels)
+        process.finished.connect(self._window_capture_call_finished)
+        process.errorOccurred.connect(self._window_capture_call_error)
+        self.window_capture_call_process = process
+        process.start()
+
+    def _window_capture_call_finished(self, exit_code, exit_status):
+        process = self.window_capture_call_process
+        self.window_capture_call_process = None
+        if process is None:
+            return
+        output = bytes(process.readAllStandardOutput()).decode('utf-8', errors='replace')
+        error = bytes(process.readAllStandardError()).decode('utf-8', errors='replace').strip()
+        process.deleteLater()
+        if not self.window_capture_request_path:
+            return
+        if exit_status != QProcess.ExitStatus.NormalExit or exit_code != 0:
+            self._finish_window_capture_request(close_request=True)
             QMessageBox.warning(
                 self, 'Window capture unavailable',
-                'The desktop portal rejected window capture: ' + reply.errorMessage()
-                + '\n\nThis desktop may not support the user-selected window target.',
+                'The desktop portal rejected the selected-window request.'
+                + ( '\\n' + error[:1200] if error else ''),
             )
             return
-        arguments = reply.arguments()
-        if not arguments:
-            self._finish_window_capture_request()
-            QMessageBox.warning(self, 'Window capture failed', 'The desktop portal did not return a request handle.')
+        match = re.search(r"\\('(/org/freedesktop/portal/desktop/request/[^']+)'", output)
+        if not match:
+            self._finish_window_capture_request(close_request=True)
+            QMessageBox.warning(self, 'Window capture failed', 'The portal did not return a valid request handle.')
             return
-        returned_path = arguments[0].path()
-        if returned_path != request_path:
+        returned_path = match.group(1)
+        if returned_path != self.window_capture_request_path:
+            bus = self.window_capture_bus
+            old_path = self.window_capture_request_path
             bus.disconnect(
-                'org.freedesktop.portal.Desktop', request_path,
+                'org.freedesktop.portal.Desktop', old_path,
                 'org.freedesktop.portal.Request', 'Response',
                 self, SLOT('_on_window_capture_response(uint,QVariantMap)'),
             )
@@ -2638,14 +2653,30 @@ class MainWindow(QMainWindow):
                 'org.freedesktop.portal.Request', 'Response',
                 self, SLOT('_on_window_capture_response(uint,QVariantMap)'),
             ):
-                self._finish_window_capture_request()
+                self._finish_window_capture_request(close_request=True)
                 QMessageBox.warning(self, 'Window capture failed', 'Could not subscribe to the portal response.')
                 return
+
+    def _window_capture_call_error(self, error):
+        if not self.window_capture_request_path:
+            return
+        process = self.window_capture_call_process
+        self.window_capture_call_process = None
+        self._finish_window_capture_request(close_request=True)
+        if process is not None:
+            process.deleteLater()
+        QMessageBox.warning(self, 'Window capture failed', 'Could not invoke the desktop portal: ' + str(error))
 
     def _finish_window_capture_request(self, close_request=False):
         path = self.window_capture_request_path
         bus = self.window_capture_bus
         self.window_capture_timeout.stop()
+        if self.window_capture_call_process is not None:
+            process = self.window_capture_call_process
+            self.window_capture_call_process = None
+            if close_request:
+                process.kill()
+            process.deleteLater()
         if bus is not None and path:
             bus.disconnect(
                 'org.freedesktop.portal.Desktop', path,
