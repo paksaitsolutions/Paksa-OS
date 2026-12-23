@@ -1,0 +1,7 @@
+[Unit]
+Description=Tell the user about blocked USB storage
+
+[Service]
+ExecStart=/usr/bin/@OS_ID@-center --storage-blocked
+# Notifications wait for a click after the service itself is done.
+KillMode=process

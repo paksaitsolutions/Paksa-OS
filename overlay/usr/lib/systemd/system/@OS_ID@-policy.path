@@ -1,0 +1,8 @@
+[Unit]
+Description=Notice changes to company settings
+
+[Path]
+PathChanged=/etc/@OS_ID@/policy.conf
+
+[Install]
+WantedBy=multi-user.target

@@ -6,15 +6,15 @@ t=/usr/share/plymouth/themes/@OS_ID@/@OS_ID@.plymouth
 update-alternatives --install /usr/share/plymouth/themes/default.plymouth default.plymouth "$t" 200
 pam-auth-update --package   # lock accounts for a while after repeated wrong passwords
 # These can run as root for any user, but nothing here needs that.
-for f in /usr/bin/ntfs-3g /usr/bin/chfn /usr/bin/chsh /usr/lib/openssh/ssh-keysign; do
+for f in /usr/bin/ntfs-3g /usr/sbin/mount.cifs /usr/bin/gpasswd /usr/bin/newgrp /usr/bin/chfn /usr/bin/chsh /usr/lib/openssh/ssh-keysign; do
   dpkg-statoverride --list "$f" >/dev/null || dpkg-statoverride --update --add root root 0755 "$f"
 done
-systemctl --global enable @OS_ID@-alerts.timer @OS_ID@-usb-blocked.path @OS_ID@-decoys.service @OS_ID@-guard-notice.path
-# Turn this on once, also when updating from a version without it. An administrator who turns it off later keeps that choice.
-new_guard=; if [ ! -e /var/lib/@OS_ID@/guard-added ]; then
-  new_guard=1; systemctl enable @OS_ID@-guard.service @OS_ID@-guard-verify.timer
-  mkdir -p /var/lib/@OS_ID@; : > /var/lib/@OS_ID@/guard-added
-fi
+systemctl --global enable @OS_ID@-alerts.timer @OS_ID@-usb-blocked.path @OS_ID@-storage-blocked.path @OS_ID@-decoys.service @OS_ID@-guard-notice.path
+# Turn these on once, also when updating from a version without them. An administrator who turns one off later keeps that choice.
+new=; mkdir -p /var/lib/@OS_ID@/enabled
+for u in @OS_ID@-guard.service @OS_ID@-guard-verify.timer @OS_ID@-policy.service @OS_ID@-policy.path @OS_ID@-log-sender.service; do
+  [ -e "/var/lib/@OS_ID@/enabled/$u" ] || { systemctl enable "$u"; : > "/var/lib/@OS_ID@/enabled/$u"; new="$new $u"; }
+done
 if [ -z "${2:-}" ]; then
   systemctl enable @OS_ID@-app-store.timer clamav-freshclam-once.timer
 else
@@ -24,7 +24,7 @@ fi
 if [ -d /run/systemd/system ]; then
   systemctl daemon-reload || true
   sysctl -q --system || true
-  systemctl try-restart @OS_ID@-usb-lock.service @OS_ID@-guard.service || true
-  if [ -n "$new_guard" ]; then systemctl start @OS_ID@-guard.service @OS_ID@-guard-verify.timer || true; fi
+  systemctl try-restart @OS_ID@-usb-lock.service @OS_ID@-guard.service @OS_ID@-log-sender.service || true
+  if [ -n "$new" ]; then systemctl start $new || true; fi
   udevadm control --reload || true
 fi

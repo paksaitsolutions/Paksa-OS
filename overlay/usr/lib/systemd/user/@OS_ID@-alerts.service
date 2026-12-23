@@ -4,3 +4,5 @@ Description=Tell the user if a protection is off
 [Service]
 ExecStart=/usr/bin/@OS_ID@-center --alerts
 Nice=19
+# Notifications wait for a click after the service itself is done.
+KillMode=process

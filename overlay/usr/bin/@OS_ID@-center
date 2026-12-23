@@ -12,6 +12,8 @@ PHONE = f"/var/lib/{OS_ID}/phone-allowed"
 CAMERA_OFF = f"/etc/modprobe.d/{OS_ID}-camera-off.conf"
 USB_BLOCKED = f"/run/{OS_ID}-usb-lock/blocked"
 EVENTS = f"/var/lib/{OS_ID}-guard/users/{os.getuid()}.json"
+POLICY = f"/var/lib/{OS_ID}/policy/status.json"  # only on computers that a company manages
+STORAGE_BLOCKED = f"/run/{OS_ID}-usb-storage/blocked"
 LIVE = "boot=casper" in open("/proc/cmdline").read()
 GOOD, WARN, INFO, BAD = "security-high", "security-medium", "dialog-information", "security-low"
 
@@ -50,7 +52,18 @@ def check_guard():
         return WARN, "Attack detection is off", "Nothing is watching for ransomware or break-ins.", "Turn on", ["pkexec", HELPER, "guard-on"]
     if any(e["frozen"] and not e["decided"] for e in guard_events()):
         return WARN, "A program was frozen", "It behaved like an attack. Decide what to do with it on the Attacks page.", "Show", "attacks"
-    return GOOD, "Attack detection is on", "Watches for ransomware, break-ins and changes that attackers make. Nothing leaves this computer.", "Show events", "attacks"
+    where = "Your company is told about them too." if "sent to your company" in read(POLICY) else "Nothing leaves this computer."
+    return GOOD, "Attack detection is on", "Watches for ransomware, break-ins and changes that attackers make. " + where, "Show events", "attacks"
+
+
+def check_company():
+    try: managed = json.loads(read(POLICY))
+    except ValueError: managed = {}
+    who = managed.get("company") or "a company or administrator"
+    if managed.get("mistake"):
+        return WARN, "The company settings have a mistake", f"{managed['mistake']}. Your administrator needs to correct it. The settings from before still apply.", None, None
+    text = "; ".join(managed.get("words", []))
+    return INFO, f"Managed by {who}", (text[:1].upper() + text[1:] + ".") if text else "No special settings apply.", None, None
 
 
 def check_updates():
@@ -179,6 +192,7 @@ def check_boot():
 
 
 SECURITY = [check_guard, check_firewall, check_updates, check_isolation, check_secure_boot, check_malware, check_safe_dns, check_phone, check_usb, check_camera, check_encryption, check_restore]
+if os.path.exists(POLICY): SECURITY.insert(0, check_company)
 ALERTS = [check_guard, check_firewall, check_updates, check_isolation, check_malware]  # worth interrupting someone for
 SPEED = [check_power, check_memory, check_space, check_startup, check_boot]
 CHECKS = SECURITY + SPEED
@@ -361,6 +375,7 @@ class Center(QWidget):
 
 def notify(title, text, page="--security", urgent=False):
     """Shows a notification and opens a page of this app if the user clicks it. An urgent one stays until then."""
+    if os.fork(): return  # it waits for the click in the background, so the next notification is not held up
     from gi.repository import Gio, GLib
     name, path = "org.freedesktop.Notifications", "/org/freedesktop/Notifications"
     bus, loop = Gio.bus_get_sync(Gio.BusType.SESSION), GLib.MainLoop()
@@ -390,7 +405,7 @@ def guard_news():
     settings = QSettings(OS_ID, "center"); seen = settings.value("guard_seen", 0, int); events = guard_events()
     new = [e for e in events if e["id"] > seen and e["level"] != "notice"]
     if events: settings.setValue("guard_seen", events[0]["id"]); settings.sync()
-    if not new or os.fork(): return  # the notification waits for a click in the background, so the next event is not held up
+    if not new: return
     worst = next((e for e in new if e["level"] == "critical"), new[0]); others = len(new) - 1
     notify(worst["title"], worst["text"] + (f" There {'is' if others == 1 else 'are'} {others} more." if others else ""), "--attacks", worst["level"] == "critical")
 
@@ -398,6 +413,8 @@ def guard_news():
 def main():
     if "--guard" in sys.argv: return guard_news()
     if "--alerts" in sys.argv: return alerts()
+    if "--storage-blocked" in sys.argv:
+        return notify("USB storage is not allowed on this computer", f"“{read(STORAGE_BLOCKED).strip()}” was blocked. Ask your administrator if you need it for your work.")
     if "--usb-blocked" in sys.argv:
         names = read(USB_BLOCKED).split("\n")[0:3]
         return notify("A USB device was blocked while you were away", f"{', '.join(n for n in names if n)}. If it is yours, unplug it and connect it again. If not, remove it.")

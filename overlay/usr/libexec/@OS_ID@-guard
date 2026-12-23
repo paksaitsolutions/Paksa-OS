@@ -235,7 +235,9 @@ def snapshot(paths):
                 if depth < 3:
                     try: todo += [(f"{path}/{n}", depth + 1) for n in os.listdir(path)]
                     except OSError: pass
-            elif stat.S_ISLNK(s.st_mode): found[path] = link(path)
+            elif stat.S_ISLNK(s.st_mode):
+                # Turning our own services on is not a sign of an attack.
+                if not link(path).startswith("/usr/lib/systemd/system/@OS_ID@-"): found[path] = link(path)
             elif stat.S_ISREG(s.st_mode): found[path] = f"{s.st_ino} {s.st_size} {s.st_mtime_ns} {s.st_mode} {s.st_uid}"
     return found
 

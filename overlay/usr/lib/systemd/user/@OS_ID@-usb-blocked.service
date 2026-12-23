@@ -3,3 +3,5 @@ Description=Tell the user about a blocked USB device
 
 [Service]
 ExecStart=/usr/bin/@OS_ID@-center --usb-blocked
+# Notifications wait for a click after the service itself is done.
+KillMode=process

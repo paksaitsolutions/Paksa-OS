@@ -1,0 +1,23 @@
+# USB storage rules for company computers. They do nothing unless /etc/@OS_ID@/policy.conf turns them on.
+ACTION!="add", GOTO="company_end"
+TEST=="/var/lib/@OS_ID@/policy/usb-block", GOTO="company_devices"
+TEST=="/var/lib/@OS_ID@/policy/usb-read-only", GOTO="company_devices"
+GOTO="company_end"
+
+LABEL="company_devices"
+# Phones and cameras can't be made read-only, so both settings block their file transfer (class 06 and MTP).
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_interface", ATTR{bInterfaceClass}=="06", GOTO="company_refuse"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_interface", ATTR{interface}=="MTP", GOTO="company_refuse"
+TEST=="/var/lib/@OS_ID@/policy/usb-block", GOTO="company_block"
+SUBSYSTEM=="block", SUBSYSTEMS=="usb", RUN+="/usr/sbin/blockdev --setro $devnode"
+SUBSYSTEM=="block", SUBSYSTEMS=="mmc", ATTRS{type}=="SD", RUN+="/usr/sbin/blockdev --setro $devnode"
+GOTO="company_end"
+
+LABEL="company_block"
+SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", SUBSYSTEMS=="mmc", ATTRS{type}=="SD", RUN+="/usr/libexec/@OS_ID@-policy --sd %p", GOTO="company_end"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_interface", ATTR{bInterfaceClass}=="08", GOTO="company_refuse"
+GOTO="company_end"
+
+LABEL="company_refuse"
+ATTR{authorized}="0", RUN+="/usr/libexec/@OS_ID@-policy --blocked %p"
+LABEL="company_end"

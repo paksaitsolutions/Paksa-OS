@@ -48,6 +48,28 @@ The decoy files are called `.000-accounts.xlsx` and `.zzz-payroll.docx`. They ar
 
 **Limits:** Guard recognises common behaviour, not every attack. Ransomware can lock some files before it reaches a decoy. Keep backups on a disk that is not always connected. Guard is not a certified security product and does not replace a company's monitoring or an independent audit.
 
+## Company settings
+
+Administrators can manage a computer with one file. Copy `/usr/share/paksa/policy.example.conf` to `/etc/paksa/policy.conf`, change it and save. It applies at once and again at every start, so any tool that can copy a file can manage many computers.
+
+| Setting | What it does |
+|---|---|
+| `UsbStorage` | `read-only`: files can be opened but not copied out. `block`: USB storage and memory cards don't work. Both also block file transfer from phones and cameras |
+| `UsbLock` | Blocks every new USB device while the screen is locked |
+| `Camera` | Turns off USB cameras and most built-in ones |
+| `CloudAI` | Blocks online AI services, including the cloud part of Paksa AI. Its local help keeps working |
+| `BlockedSites` | Blocks more sites by name |
+| `ScreenLockMinutes` | Locks the screen after this time. People can't change it in the settings |
+| `SendLogsTo`, `SendLogs` | Sends security events, or the whole journal, to a log server: syslog over TLS (RFC 5425) |
+
+- Check a file first: `sudo /usr/libexec/paksa-policy --check FILE`. If the file has a mistake, the settings from before stay and Paksa OS Center shows a warning.
+- People see in **Paksa OS Center > Security** that the computer is managed, and what is set.
+- Give people a **Standard** account. Someone with administrator rights can change all of this.
+- The log server's certificate is always checked. While the server can't be reached, events wait on the computer. After a lost connection a few lines can arrive twice.
+- Site blocking works by name on the computer. It does not cover a company proxy, other AI services or someone who knows how to go around it, so also block sites in the company's firewall or proxy.
+- USB rules apply to devices connected after the change.
+- Company logins (Active Directory, LDAP) are not part of this file yet.
+
 ## Paksa AI security boundaries
 
 - Local OS tasks use an allowlist; Paksa AI does not execute arbitrary shell commands.

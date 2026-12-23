@@ -13,6 +13,9 @@ find "$FS/var/cache/apt/archives" -name '*.deb' -delete
 find "$FS/var/lib/apt/lists" "$FS/var/log" "$FS/tmp" "$FS/var/tmp" -mindepth 1 -type f -delete
 rm -f "$FS"/etc/ssh/ssh_host_* "$FS/var/lib/systemd/random-seed"
 
+# Tell systemd that its lists are up to date, so the first start doesn't build them again.
+chroot "$FS" ldconfig; touch -r "$FS/usr" "$FS/etc/.updated" "$FS/var/.updated"
+
 say "Compressing the system"
 # zstd is slightly bigger than xz, but starts and installs much faster
 if [ "${FAST:-0}" = 1 ]; then comp=(-comp zstd -Xcompression-level 3); else comp=(-comp zstd -b 1M -Xcompression-level 19); fi

@@ -1,0 +1,168 @@
+#!/usr/bin/python3 -I
+"""Applies a company's settings from /etc/@OS_ID@/policy.conf. Example: /usr/share/@OS_ID@/policy.example.conf
+
+  (no option)     check the file and apply it
+  --check FILE    only check a file
+  --blocked PATH  used by udev: tell the user that this device was blocked
+  --sd PATH       used by udev: disconnect a memory card
+If the file has a mistake, nothing changes and the settings applied before stay."""
+import configparser, json, os, re, stat, subprocess, sys
+
+FILE = "/etc/@OS_ID@/policy.conf"
+STATE = "/var/lib/@OS_ID@/policy"      # flag files that udev and the desktop read
+STATUS = f"{STATE}/status.json"
+CAMERA = "/etc/modprobe.d/@OS_ID@-camera-off.conf"
+BLOCKED = "/run/@OS_ID@-usb-storage/blocked"
+START, END = "# Company settings: start", "# Company settings: end"
+AI_SITES = """api.openai.com auth.openai.com chatgpt.com chat.openai.com claude.ai api.anthropic.com gemini.google.com aistudio.google.com
+ generativelanguage.googleapis.com copilot.microsoft.com chat.deepseek.com api.deepseek.com perplexity.ai chat.mistral.ai api.mistral.ai grok.com""".split()
+HOST = r"(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}"
+
+RULES = {  # name: (allowed values, usual value)
+    "Company": (r"[^\x00-\x1f]{1,80}", ""),
+    "UsbStorage": (r"allow|read-only|block", "allow"),
+    "UsbLock": (r"on|user", "user"),
+    "Camera": (r"allow|off", "allow"),
+    "CloudAI": (r"allow|block", "allow"),
+    "BlockedSites": (r"[a-z0-9., -]+", ""),
+    "ScreenLockMinutes": (r"[1-9]|[1-5][0-9]|60", ""),
+    "SendLogsTo": (rf"{HOST}(:[0-9]{{1,5}})?", ""),
+    "SendLogs": (r"security|all", "security"),
+    "LogServerCA": (r"/[^\x00-\x1f]+", ""),
+    "LogClientCertificate": (r"/[^\x00-\x1f]+", ""),
+    "LogClientKey": (r"/[^\x00-\x1f]+", ""),
+}
+
+
+class Mistake(Exception): pass
+
+
+def load(path, trusted=True):
+    try: s = os.stat(path)
+    except FileNotFoundError: return None
+    if trusted and (s.st_uid != 0 or s.st_mode & (stat.S_IWGRP | stat.S_IWOTH)): raise Mistake(f"{path} must belong to root and be writable by root only")
+    parser = configparser.ConfigParser(interpolation=None, delimiters="=", comment_prefixes="#"); parser.optionxform = str
+    try:
+        with open(path, encoding="utf-8") as f: parser.read_file(f)
+    except (configparser.Error, UnicodeError) as e: raise Mistake(str(e).replace("\n", " "))
+    if parser.sections() != ["Policy"] or parser.defaults(): raise Mistake("the file needs exactly one section, called [Policy]")
+    values = {k: usual for k, (_, usual) in RULES.items()}
+    for key, value in parser["Policy"].items():
+        if key not in RULES: raise Mistake(f"unknown setting “{key}”")
+        if key in ("BlockedSites", "SendLogsTo"): value = value.lower()
+        if value and not re.fullmatch(RULES[key][0], value): raise Mistake(f"“{value}” is not a valid value for {key}")
+        if value: values[key] = value
+    for name in sites(values):
+        if not re.fullmatch(HOST, name): raise Mistake(f"“{name}” in BlockedSites is not a site name, such as example.com")
+    if ":" in values["SendLogsTo"] and not 0 < int(values["SendLogsTo"].rpartition(":")[2]) < 65536: raise Mistake("SendLogsTo has a wrong port")
+    if bool(values["LogClientCertificate"]) != bool(values["LogClientKey"]): raise Mistake("LogClientCertificate and LogClientKey belong together")
+    for key in ("LogServerCA", "LogClientCertificate", "LogClientKey"):
+        if values[key] and not os.path.isfile(values[key]): raise Mistake(f"{key}: {values[key]} does not exist")
+    if values["UsbStorage"] != "allow":
+        disks = run("lsblk", "-snro", "NAME,TRAN", re.sub(r"\[.*", "", run("findmnt", "-no", "SOURCE", "/").strip()))
+        if "usb" in disks.split() or any(read(f"/sys/block/{n}/device/type").strip() == "SD" for n in disks.split()):
+            raise Mistake("UsbStorage must be “allow”, because this system runs from a USB disk or memory card")
+    return values
+
+
+def sites(p): return [n.strip() for n in p["BlockedSites"].split(",") if n.strip()]
+
+
+def run(*cmd):
+    return subprocess.run(cmd, capture_output=True, text=True, env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}).stdout
+
+
+def write(path, text, mode=0o644):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".new", "w") as f:
+        os.fchmod(f.fileno(), mode); f.write(text); f.flush(); os.fsync(f.fileno())
+    os.rename(path + ".new", path)
+
+
+def flag(name, on):
+    if on: write(f"{STATE}/{name}", "")
+    elif os.path.exists(f"{STATE}/{name}"): os.unlink(f"{STATE}/{name}")
+
+
+def hosts(names):
+    """Names every app finds in /etc/hosts lead nowhere. The rest of the file stays as it is."""
+    with open("/etc/hosts") as f: old = f.read()
+    new = re.sub(rf"\n*{START}\n.*?{END}\n", "\n", old, flags=re.S)
+    if names: new = new.rstrip("\n") + f"\n\n{START}\n" + "".join(f"0.0.0.0 {n}\n:: {n}\n" for n in names) + END + "\n"
+    if new != old: write("/etc/hosts", new)
+
+
+def apply(p, before):
+    usb, was = p["UsbStorage"], before.get("settings", {})
+    flag("usb-block", usb == "block"); flag("usb-read-only", usb == "read-only")
+    if p["UsbLock"] == "on": run("systemctl", "enable", "--now", "@OS_ID@-usb-lock.service")
+    elif was.get("UsbLock") == "on": run("systemctl", "disable", "--now", "@OS_ID@-usb-lock.service")
+    if p["Camera"] == "off":
+        write(CAMERA, "install uvcvideo /bin/false\n"); run("modprobe", "-r", "uvcvideo")
+    elif was.get("Camera") == "off" and os.path.exists(CAMERA): os.unlink(CAMERA)
+    names = sites(p) + (AI_SITES if p["CloudAI"] == "block" else [])
+    hosts(sorted({x for n in names for x in (n, n if n.startswith("www.") else f"www.{n}")}))
+    lock = f"{STATE}/xdg/kscreenlockerrc"  # [$i]: the desktop does not let anyone change it
+    if p["ScreenLockMinutes"]: write(lock, f"[Daemon]\nAutolock[$i]=true\nTimeout[$i]={p['ScreenLockMinutes']}\nLockOnResume[$i]=true\nLockGrace[$i]=0\n")
+    elif os.path.exists(lock): os.unlink(lock)
+    server, _, port = p["SendLogsTo"].partition(":")
+    new = {"config": json.dumps({"server": server, "port": int(port or 6514), "what": p["SendLogs"]})} if server else {}
+    if server: new |= {name: read(p[key]) for name, key in (("ca", "LogServerCA"), ("cert", "LogClientCertificate"), ("key", "LogClientKey")) if p[key]}
+    old = {n: read(f"{STATE}/log/{n}") for n in ("config", "ca", "cert", "key") if os.path.exists(f"{STATE}/log/{n}")}
+    for name in old.keys() - new.keys(): os.unlink(f"{STATE}/log/{name}")
+    for name, text in new.items(): write(f"{STATE}/log/{name}", text, 0o600)
+    if new != old: run("systemctl", "restart" if new else "stop", "@OS_ID@-log-sender.service")
+
+
+def read(path):
+    try:
+        with open(path) as f: return f.read()
+    except OSError: return ""
+
+
+def words(p):
+    """What the people who use this computer see in the Center."""
+    out = []
+    if p["UsbStorage"] == "block": out.append("USB storage is blocked")
+    if p["UsbStorage"] == "read-only": out.append("files can’t be copied to USB storage")
+    if p["UsbLock"] == "on": out.append("new USB devices are blocked while locked")
+    if p["Camera"] == "off": out.append("the camera is off")
+    if p["CloudAI"] == "block": out.append("online AI services are blocked")
+    if p["BlockedSites"]: out.append("some sites are blocked")
+    if p["ScreenLockMinutes"]: out.append(f"the screen locks after {p['ScreenLockMinutes']} minute" + ("" if p["ScreenLockMinutes"] == "1" else "s"))
+    if p["SendLogsTo"]: out.append(("security events" if p["SendLogs"] == "security" else "all system events") + " are sent to your company")
+    return out
+
+
+def main():
+    try: before = json.loads(read(STATUS))
+    except ValueError: before = {}
+    try: p = load(FILE)
+    except Mistake as e:
+        print(f"<3>Company settings were not applied: {e}. The settings from before stay.", flush=True)
+        write(STATUS, json.dumps({**before, "mistake": str(e)})); return 1
+    if p is None:
+        if not before: return 0
+        apply({k: usual for k, (_, usual) in RULES.items()}, before)
+        os.unlink(STATUS); print("<5>Company settings were removed.", flush=True); return 0
+    apply(p, before)
+    write(STATUS, json.dumps({"company": p["Company"], "words": words(p), "settings": p}))
+    print("<5>Company settings applied: " + ("; ".join(words(p)) or "nothing to change"), flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    match sys.argv[1:]:
+        case []: sys.exit(main())
+        case ["--check", path]:
+            try: print("No mistakes found: " + ("; ".join(words(load(path, False))) or "nothing to change"))
+            except (Mistake, TypeError) as e: sys.exit(f"Mistake: {e}" if isinstance(e, Mistake) else "The file does not exist.")
+        case ["--blocked" | "--sd" as what, path] if path.startswith("/devices/") and ".." not in path:
+            if what == "--sd":
+                card = os.path.realpath(f"/sys{path}/device")
+                with open(f"{card}/driver/unbind", "w") as f: f.write(os.path.basename(card))
+            name = "SD card" if what == "--sd" else read(f"/sys{os.path.dirname(path)}/product").strip()
+            name = "".join(c if c.isprintable() else "?" for c in name)[:60] or "USB storage"
+            subprocess.run(["systemd-cat", "-t", "@OS_ID@-policy", "-p", "warning", "echo", f"USB storage was blocked by company settings: {name}"])
+            write(BLOCKED, name + "\n")
+        case _: sys.exit(__doc__)

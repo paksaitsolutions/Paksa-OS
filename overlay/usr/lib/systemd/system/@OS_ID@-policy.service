@@ -1,0 +1,17 @@
+[Unit]
+Description=Apply company settings
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/@OS_ID@-policy
+ProtectHome=read-only
+PrivateNetwork=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+LockPersonality=yes
+RestrictRealtime=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target
