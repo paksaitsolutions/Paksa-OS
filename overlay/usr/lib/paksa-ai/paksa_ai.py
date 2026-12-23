@@ -48,6 +48,18 @@ INSTRUCTIONS = (
 )
 
 
+class NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, request, response, code, message, headers, new_url):
+        return None
+
+
+OAUTH_OPENER = urllib.request.build_opener(NoRedirectHandler)
+
+
+def oauth_urlopen(request, timeout):
+    return OAUTH_OPENER.open(request, timeout=timeout)
+
+
 def secure_keyring():
     backend = keyring.get_keyring()
     if getattr(backend, 'priority', 0) <= 0:
@@ -127,7 +139,7 @@ class ResponseWorker(QThread):
                     headers={'Authorization': 'Bearer ' + token, 'Accept': 'application/json'},
                     method='GET',
                 )
-                with urllib.request.urlopen(model_request, timeout=30) as response:
+                with oauth_urlopen(model_request, timeout=30) as response:
                     catalog = json.loads(response.read().decode('utf-8'))
                 available = [
                     entry.get('slug') for entry in catalog.get('models', [])
@@ -171,8 +183,10 @@ class ResponseWorker(QThread):
             method='POST',
         )
         chunks = []
+        completed = False
         try:
-            with urllib.request.urlopen(request, timeout=180) as response:
+            opener = OAUTH_OPENER if self.auth_type == 'chatgpt' else urllib.request
+            with opener.open(request, timeout=180) as response:
                 for raw_line in response:
                     line = raw_line.decode('utf-8', errors='replace').strip()
                     if not line or line.startswith(':') or not line.startswith('data:'):
@@ -190,12 +204,18 @@ class ResponseWorker(QThread):
                         if delta:
                             chunks.append(delta)
                             self.chunk_received.emit(delta)
+                    elif event_type == 'response.completed':
+                        completed = True
+                    elif event_type == 'response.incomplete':
+                        raise RuntimeError('The response stopped before completion. Please try again.')
                     elif event_type in ('response.failed', 'error'):
                         error = event.get('response', {}).get('error') or event.get('error') or {}
                         raise RuntimeError(error.get('message', 'The OpenAI response failed.'))
             answer = ''.join(chunks)
+            if not completed:
+                raise RuntimeError('The response stream ended before OpenAI confirmed completion.')
             if not answer:
-                raise RuntimeError('The API returned no text. Check the selected model and API access.')
+                raise RuntimeError('The API returned no text. Check the selected model and account access.')
             self.succeeded.emit(answer)
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode('utf-8', errors='replace')
