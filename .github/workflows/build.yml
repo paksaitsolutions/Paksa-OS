@@ -1,6 +1,9 @@
 # Builds the ISO on GitHub's computers. Start it from the Actions tab, "Run workflow".
 name: Build ISO
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  push:
+    branches: [hardening/audit-remediation]
 permissions:
   contents: read
   id-token: write       # these two let GitHub sign a statement of where the ISO was built
