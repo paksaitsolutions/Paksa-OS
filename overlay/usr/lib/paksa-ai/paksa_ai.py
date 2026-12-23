@@ -595,7 +595,7 @@ def _record_local_action_event(request, event):
             os.fchmod(descriptor, 0o600)
             with os.fdopen(descriptor, 'a', encoding='utf-8') as history:
                 descriptor = -1
-                history.write(json.dumps(entry, ensure_ascii=True) + '\\n')
+                history.write(json.dumps(entry, ensure_ascii=True) + '\n')
         finally:
             if descriptor >= 0:
                 os.close(descriptor)
