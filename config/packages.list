@@ -156,6 +156,9 @@ fonts-hosny-amiri
 python3-pyqt6
 python3-keyring
 python3-pypdf
+python3-openpyxl
+python3-docx
+python3-pptx
 python3-websocket
 python3-jwt
 python3-cryptography
