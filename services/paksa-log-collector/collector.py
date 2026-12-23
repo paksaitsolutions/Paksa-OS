@@ -14,7 +14,7 @@ import sqlite3
 import ssl
 import stat
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 from cryptography.hazmat.primitives import serialization
@@ -168,6 +168,9 @@ class Collector:
 
 
 def load_private_key(path, key_id):
+    info = os.stat(path, follow_symlinks=False)
+    if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077:
+        raise SystemExit("receipt signing key must be a regular file with mode 0600 or stricter")
     raw = Path(path).read_bytes()
     key = serialization.load_pem_private_key(raw, password=None)
     if not isinstance(key, Ed25519PrivateKey):
@@ -176,6 +179,9 @@ def load_private_key(path, key_id):
 
 
 def load_devices(path):
+    info = os.stat(path, follow_symlinks=False)
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+        raise SystemExit("device enrollment file must be a root-owned regular file not writable by group or others")
     data = json.loads(Path(path).read_text(encoding="utf-8"))
     if not isinstance(data, dict) or not data:
         raise SystemExit("device enrollment file must be a non-empty fingerprint-to-device map")
@@ -203,6 +209,7 @@ def make_handler(collector, fingerprint_map):
             if self.path != "/v1/events":
                 self.send_error(404)
                 return
+            self.connection.settimeout(15)
             cert = self.connection.getpeercert(binary_form=True)
             if not cert:
                 self.send_error(401)
@@ -253,7 +260,7 @@ def main():
     devices = load_devices(args.devices)
     key = load_private_key(args.receipt_key, args.receipt_key_id)
     collector = Collector(args.database, key, devices, args.collector_id)
-    server = ThreadingHTTPServer((args.listen, args.port), make_handler(collector, devices))
+    server = HTTPServer((args.listen, args.port), make_handler(collector, devices))
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.load_cert_chain(args.server_cert, args.server_key)
