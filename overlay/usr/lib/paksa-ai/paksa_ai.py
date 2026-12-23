@@ -103,16 +103,18 @@ class FileToolsDialog(QDialog):
         create_button = QPushButton('Create a folder')
         rename_button = QPushButton('Rename a file')
         move_button = QPushButton('Move a file')
-        delete_button = QPushButton('Delete a file')
+        delete_button = QPushButton('Move a file to Trash')
+        open_trash_button = QPushButton('Open Trash')
         open_button = QPushButton('Open home folder')
         create_button.clicked.connect(self.create_folder)
         rename_button.clicked.connect(self.rename_file)
         move_button.clicked.connect(self.move_file)
         delete_button.clicked.connect(self.delete_file)
+        open_trash_button.clicked.connect(self.open_trash)
         open_button.clicked.connect(self.open_home)
         layout = QVBoxLayout(self)
         layout.addWidget(note)
-        for button in (create_button, rename_button, move_button, delete_button, open_button):
+        for button in (create_button, rename_button, move_button, delete_button, open_trash_button, open_button):
             layout.addWidget(button)
         close_button = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         close_button.rejected.connect(self.reject)
@@ -205,23 +207,40 @@ class FileToolsDialog(QDialog):
 
     def delete_file(self):
         source, _ = QFileDialog.getOpenFileName(
-            self, 'Choose a file to delete', os.path.expanduser('~'), 'All files (*)'
+            self, 'Choose a file to move to Trash', os.path.expanduser('~'), 'All files (*)'
         )
         if not source:
             return
         try:
             source = _safe_regular_file(source)
-            if QMessageBox.warning(
-                self, 'Confirm permanent deletion',
-                'Permanently delete this file? This cannot be undone.\n\n' + source,
+            gio = shutil.which('gio')
+            if not gio:
+                raise RuntimeError('The desktop Trash utility (gio) is unavailable. Install the GVfs desktop utilities; the file was not deleted.')
+            if QMessageBox.question(
+                self, 'Confirm move to Trash',
+                'Move this file to the desktop Trash? You can restore it later from Trash.\n\n' + source,
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No,
             ) != QMessageBox.StandardButton.Yes:
                 return
-            os.remove(source)
-            QMessageBox.information(self, 'File deleted', 'Deleted file:\n' + source)
-        except (OSError, ValueError) as exc:
-            self.report_error('Could not delete file', exc)
+            subprocess.run([gio, 'trash', source], check=True, timeout=30,
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.PIPE, text=True)
+            QMessageBox.information(self, 'Moved to Trash', 'Moved file to Trash:\n' + os.path.basename(source))
+        except (OSError, subprocess.SubprocessError, ValueError, RuntimeError) as exc:
+            self.report_error('Could not move file to Trash', exc)
+
+    def open_trash(self):
+        gio = shutil.which('gio')
+        if not gio:
+            self.report_error('Trash unavailable', 'The desktop Trash utility (gio) is not installed.')
+            return
+        try:
+            subprocess.run([gio, 'open', 'trash:///'], check=True, timeout=15,
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.PIPE, text=True)
+        except (OSError, subprocess.SubprocessError) as exc:
+            self.report_error('Could not open Trash', exc)
 
     def open_home(self):
         QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.expanduser('~')))
