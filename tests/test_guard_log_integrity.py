@@ -7,22 +7,21 @@ import hashlib
 import io
 import json
 import pathlib
-import runpy
 import stat
 import tempfile
 import unittest
 
 GUARD = pathlib.Path(__file__).resolve().parents[1] / "overlay/usr/libexec/@OS_ID@-guard"
-MODULE = runpy.run_path(str(GUARD))
-GLOBALS = MODULE["check_log"].__globals__
+MODULE = {"__name__": "guard_test_module"}
+exec(compile(GUARD.read_text(), str(GUARD), "exec"), MODULE)
 
 
 class GuardLogIntegrityTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.state = pathlib.Path(self.temp.name)
-        GLOBALS["STATE"] = str(self.state)
-        GLOBALS["LOG"] = str(self.state / "events.jsonl")
+        MODULE["STATE"] = str(self.state)
+        MODULE["LOG"] = str(self.state / "events.jsonl")
         (self.state / "events.jsonl").write_bytes(b"")
 
     def tearDown(self):
@@ -92,7 +91,7 @@ class GuardLogIntegrityTests(unittest.TestCase):
         self.assertEqual(self.status()["result"], "empty_log")
 
     def test_log_read_error_is_not_misreported_as_tampering(self):
-        GLOBALS["LOG"] = str(self.state)
+        MODULE["LOG"] = str(self.state)
         self.assertEqual(self.check(), 2, getattr(self, "last_output", ""))
         self.assertEqual(self.status()["result"], "error")
 
