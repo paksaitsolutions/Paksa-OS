@@ -293,3 +293,5 @@ Paksa OS is an independent project by Paksa IT Solutions. It is not affiliated w
 ### Local Paksa Guard incident report
 
 Ask Paksa AI **"incident report"**, **"review security incident"** or **"show security incident report"** for a local chronological summary of the personal Guard alert feed. It reports the available observation window, severity totals, repeated alert titles and individual event details, including recorded frozen-process counts and user decisions. The timeline is chronological but does not infer causality or claim that a compromise is confirmed. It is limited to the current user's feed (up to 50 events) and does not stop, resume or otherwise control processes.
+
+The report also adds conservative, rule-based triage guidance for recognized Guard alert families (for example, possible ransomware, remote command sessions, password guessing, unexpected account changes and disabled protections). Guidance is advisory, asks the user to verify the event, and never executes containment or configuration changes.
