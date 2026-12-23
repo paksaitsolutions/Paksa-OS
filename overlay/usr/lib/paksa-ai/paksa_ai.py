@@ -111,8 +111,25 @@ def _extract_office_document(path):
                     raise ValueError('PowerPoint archive contains too many entries.')
                 slide_names = sorted(
                     (info.filename for info in infos
-                     if re.fullmatch(r'ppt/slides/slide[0-9]+\\.xml', info.filename)),
-                    key=lambda name: int(re.search(r'slide([0-9]+)\\.xml
+                     if re.fullmatch(r'ppt/slides/slide[0-9]+\.xml', info.filename)),
+                    key=lambda name: int(re.search(r'slide([0-9]+)\.xml$', name).group(1)),
+                )[:80]
+                for slide_number, name in enumerate(slide_names, start=1):
+                    info = archive.getinfo(name)
+                    if info.file_size > 10 * 1024 * 1024:
+                        raise ValueError('A PowerPoint slide is too large to inspect safely.')
+                    root = ET.fromstring(archive.read(info))
+                    slide_text = [node.text or '' for node in root.iter()
+                                  if node.tag.rsplit('}', 1)[-1] == 't']
+                    text_value = '\n'.join(value.strip() for value in slide_text if value.strip())
+                    if text_value:
+                        sections.append('\n[Slide ' + str(slide_number) + ']')
+                        sections.append(text_value)
+                    if sum(map(len, sections)) >= maximum_chars:
+                        break
+        except (zipfile.BadZipFile, ET.ParseError) as exc:
+            raise ValueError('The PowerPoint file is invalid or its slide content could not be read.') from exc
+
     elif extension in ('.odt', '.ott', '.ods', '.ots', '.odp', '.otp', '.odg', '.otg', '.odf'):
         # Read only the standard content.xml member; never extract archive paths.
         try:
