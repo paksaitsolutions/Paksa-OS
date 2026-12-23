@@ -809,7 +809,7 @@ def handle_local_command(text):
         except OSError as exc:
             return True, 'Could not open Software Center: ' + str(exc)
     else:
-        notification = re.fullmatch(r'(?:notify me|show notification|send notification)\\s+(.+)', command)
+        notification = re.fullmatch(r'(?:notify me|show notification|send notification)\s+(.+)', text.strip(), re.IGNORECASE)
         if notification:
             message = notification.group(1).strip()
             if not message:
@@ -826,7 +826,7 @@ def handle_local_command(text):
                 return True, 'Desktop notification sent.'
             except (OSError, subprocess.SubprocessError) as exc:
                 return True, 'Could not show the notification: ' + str(exc)
-        match = re.fullmatch(r'(?:open|launch|start)\\s+(.+)', command)
+        match = re.fullmatch(r'(?:open|launch|start)\s+(.+)', command)
         if not match:
             return False, ''
         app_name = match.group(1).strip()
