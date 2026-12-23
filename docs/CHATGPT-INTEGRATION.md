@@ -102,3 +102,8 @@ Paksa AI also keeps a local file-action history at `$XDG_STATE_HOME/paksa-ai/fil
 
 
 The File action history screen supports text search across operation names, file names and recorded paths, plus All dates, Today, Last 7 days and Last 30 days filters. Multi-step undo lets the user request up to 20 supported operations in reverse order, confirms before starting, checks each operation independently and stops at the first unsafe or unavailable step. Trash actions are not included in undo and must be restored through the desktop Trash.
+
+
+## User-approved desktop workflows
+
+Paksa AI includes a Workflows dialog for creating, reviewing, running and deleting saved desktop routines. A workflow contains up to 12 application entries selected from the existing `LOCAL_APPS` allowlist; it cannot store shell commands, scripts, arbitrary paths or user-supplied executable arguments. Before launch, Paksa AI validates every application against the allowlist and resolves all executables. If any application is unavailable, nothing is launched. The user sees the full launch order and must explicitly approve execution. Apps are started as separate desktop processes; if a launch fails after earlier apps started, Paksa AI reports the partial completion and does not claim the workflow fully succeeded. Workflow definitions are stored in the user's Paksa AI QSettings profile. This milestone automates launching application workspaces only; it does not click through app interfaces or perform destructive actions inside other applications.
