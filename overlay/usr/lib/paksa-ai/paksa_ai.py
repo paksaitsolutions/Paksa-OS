@@ -2083,7 +2083,7 @@ def approve_local_action_request(parent, request):
     if len(title) > 160 or len(impact) > 400 or len(action_id) > 80:
         return False
     preview = (
-        'Paksa AI is requesting approval for this local action.\\n\\n'
+        'Paksa AI is requesting approval for this local action.\n\n'
         + title + '\n\n'
         + impact + '\n\n'
         + 'Nothing will happen unless you approve this request.'
