@@ -136,3 +136,9 @@ Use **Action history** in the Paksa AI toolbar to inspect local action events. T
 Ask Paksa AI **incident report**, **review security incident** or **show security incident report** to build a local chronological review of the current user's Guard alerts. It summarizes the time window, severity totals and repeated titles, then lists the individual observations with any recorded frozen-process count and user decision. The report uses up to 50 events from the personal feed. It does not infer causality, prove compromise, access the privileged event log or control processes.
 
 The report includes conservative rule-based review guidance for recognized alert families such as possible ransomware, remote command sessions, password guessing, account/login-key changes and disabled protections. This guidance is advisory only: verify the event and use Paksa OS Center for any decisions. Paksa AI does not perform containment or modify security settings.
+
+## Guard evidence integrity
+
+Before Paksa AI displays or analyzes Guard alerts, it checks the personal feed's ownership, permissions, file type and size, event schema, increasing event IDs, frozen-process records and decision values. If any event is malformed or inconsistent, it rejects the feed rather than creating a partial report.
+
+This validates structure only. The personal feed is a filtered projection and does not contain the complete global hash chain, so Paksa AI labels cryptographic integrity **NOT VERIFIED**. The privileged Guard `--check-log` verifier is required to verify the global chain. Paksa AI does not access the root log or run privileged verification, and a well-formed alteration to the personal projection cannot be ruled out.
