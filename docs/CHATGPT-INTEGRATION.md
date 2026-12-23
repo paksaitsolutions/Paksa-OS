@@ -140,3 +140,8 @@ The user receives a confirmation dialog with a clear description. The default is
 ## Local security posture check
 
 The Security check dialog runs local status commands only. It does not elevate privileges, change firewall rules, enable services, install updates, or claim that a machine is secure. A listening socket is not proof of internet exposure; verify network routing and firewall policy separately. A missing utility or unsupported platform is reported as unknown rather than treated as a pass.
+
+
+## Local action audit
+
+For exact supported local state-changing requests, Paksa AI records the request, the user's approval or decline, and the local handler's reported outcome. The JSONL audit is stored at `$XDG_STATE_HOME/paksa-ai/local-action-audit.jsonl` (or `~/.local/state/paksa-ai/local-action-audit.jsonl`) with owner-only directory and file permissions. Records contain a timestamp, event type, allowlisted action ID and short display title only. Raw prompts, notification bodies, credentials, shell commands and executable arguments are not recorded. The log rotates when it grows beyond 1 MiB, retaining one previous file. Audit-write failure does not grant permission, block an otherwise approved action, or change its execution result. The recorded outcome reflects the local handler's response and is not independent proof of the resulting device state.
