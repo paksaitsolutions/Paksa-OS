@@ -937,7 +937,7 @@ def handle_local_command(text):
             output = _run_local_command([
                 'nmcli', '-t', '-f', 'DEVICE,TYPE,STATE,CONNECTION', 'device', 'status'
             ], timeout=12)
-            return True, 'Network connections (device:type:state:connection):\\n' + (output or 'No network devices reported.')
+            return True, 'Network connections (device:type:state:connection):\n' + (output or 'No network devices reported.')
         except Exception as exc:
             return True, 'Could not read network status: ' + str(exc)
     elif command in ('check for updates', 'check system updates', 'available updates'):
@@ -949,9 +949,9 @@ def handle_local_command(text):
             ]
             if not packages:
                 return True, 'No package upgrades are currently listed. This is a read-only check; no updates were installed.'
-            preview = '\\n'.join('• ' + name for name in packages[:25])
-            suffix = '\\n…and ' + str(len(packages) - 25) + ' more.' if len(packages) > 25 else ''
-            return True, 'Available package updates: ' + str(len(packages)) + '\\n' + preview + suffix + '\\nNo changes were made. Open Software Center to review and install updates.'
+            preview = '\n'.join('• ' + name for name in packages[:25])
+            suffix = '\n…and ' + str(len(packages) - 25) + ' more.' if len(packages) > 25 else ''
+            return True, 'Available package updates: ' + str(len(packages)) + '\\n' + preview + suffix + '\nNo changes were made. Open Software Center to review and install updates.'
         except Exception as exc:
             return True, 'Could not check updates: ' + str(exc)
     elif command in ('open software center', 'open updates', 'manage updates'):
@@ -983,24 +983,6 @@ def handle_local_command(text):
                 return True, 'Desktop notification sent.'
             except (OSError, subprocess.SubprocessError) as exc:
                 return True, 'Could not show the notification: ' + str(exc)
-        match = re.fullmatch(r'(?:open|launch|start)\s+(.+)', command)
-        if not match:
-            return False, ''
-        app_name = match.group(1).strip()
-        if app_name not in LOCAL_APPS:
-            return True, 'I can open these installed apps: ' + ', '.join(sorted(LOCAL_APPS)) + '.'
-        action = LOCAL_APPS[app_name]
-        executable = shutil.which(action[0])
-        if not executable:
-            return True, 'The ' + app_name + ' application is not installed.'
-        try:
-            subprocess.Popen(
-                [executable] + action[1:], stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
-            )
-            return True, 'Opened ' + app_name + '.'
-        except OSError as exc:
-            return True, 'Could not open ' + app_name + ': ' + str(exc)
         match = re.fullmatch(r'(?:open|launch|start)\s+(.+)', command)
         if not match:
             return False, ''
