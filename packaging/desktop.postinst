@@ -12,7 +12,7 @@ done
 systemctl --global enable @OS_ID@-alerts.timer @OS_ID@-usb-blocked.path @OS_ID@-storage-blocked.path @OS_ID@-decoys.service @OS_ID@-guard-notice.path @OS_ID@-jobs.service
 # Turn these on once, also when updating from a version without them. An administrator who turns one off later keeps that choice.
 new=; mkdir -p /var/lib/@OS_ID@/enabled
-for u in @OS_ID@-guard.service @OS_ID@-guard-verify.timer @OS_ID@-policy.service @OS_ID@-policy.path @OS_ID@-log-sender.service; do
+for u in @OS_ID@-guard.service @OS_ID@-guard-verify.timer @OS_ID@-guard-log-check.timer @OS_ID@-policy.service @OS_ID@-policy.path @OS_ID@-log-sender.service; do
   [ -e "/var/lib/@OS_ID@/enabled/$u" ] || { systemctl enable "$u"; : > "/var/lib/@OS_ID@/enabled/$u"; new="$new $u"; }
 done
 if [ -z "${2:-}" ]; then
