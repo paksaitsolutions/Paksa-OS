@@ -127,37 +127,52 @@ def read_batch(after_id, checkpoint_digest=None, limit=MAX_BATCH_EVENTS):
     fd = os.open(LOG, os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0))
     try:
         info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o077 or info.st_size > MAX_LOG:
-            raise AnchorError("Guard event log failed ownership, permissions or size checks")
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o077:
+            raise AnchorError("Guard event log failed ownership, permissions or type checks")
+        # Snapshot the current length. Guard only appends; never hold a lock that
+        # could delay its detection loop while an old prefix is being scanned.
+        snapshot_size = info.st_size
+        previous, consumed, number = b"", 0, 0
+        selected, selected_bytes = [], 0
         with os.fdopen(fd, "rb", closefd=False) as source:
-            fcntl.flock(source, fcntl.LOCK_SH)
-            raw_lines = source.readlines()
+            while consumed < snapshot_size:
+                raw = source.readline(131073)
+                if not raw:
+                    break
+                if consumed + len(raw) > snapshot_size:
+                    # A Guard append raced the snapshot; ignore the incomplete
+                    # tail and let the next timer run pick it up.
+                    break
+                consumed += len(raw)
+                number += 1
+                if len(raw) > 131072 or not raw.endswith(b"\\n"):
+                    raise AnchorError(f"malformed Guard event line {number}")
+                try:
+                    event = json.loads(raw)
+                except (ValueError, UnicodeDecodeError):
+                    raise AnchorError(f"invalid Guard event JSON at line {number}")
+                if not isinstance(event, dict) or type(event.get("id")) is not int or event["id"] != number:
+                    raise AnchorError(f"Guard event sequence mismatch at line {number}")
+                if event.get("previous") != sha(previous):
+                    raise AnchorError(f"Guard event hash link mismatch at line {number}")
+                if number == after_id and checkpoint_digest and sha(raw) != checkpoint_digest:
+                    raise AnchorError("local Guard history conflicts with the last signed remote receipt")
+                previous = raw
+                if number <= after_id:
+                    continue
+                if selected and selected_bytes + len(raw) > MAX_BATCH_BYTES:
+                    break
+                if len(raw) > MAX_BATCH_BYTES:
+                    raise AnchorError("a Guard event is larger than the maximum remote batch")
+                selected.append(raw)
+                selected_bytes += len(raw)
+                if len(selected) >= limit or selected_bytes >= MAX_BATCH_BYTES:
+                    break
     finally:
         os.close(fd)
-    if len(raw_lines) > 1_000_000:
-        raise AnchorError("Guard event log has too many records")
-    previous = b""
-    selected = []
-    for number, raw in enumerate(raw_lines, 1):
-        if not raw.endswith(b"\n") or len(raw) > 131072:
-            raise AnchorError(f"malformed Guard event line {number}")
-        try:
-            event = json.loads(raw)
-        except (ValueError, UnicodeDecodeError):
-            raise AnchorError(f"invalid Guard event JSON at line {number}")
-        if not isinstance(event, dict) or type(event.get("id")) is not int or event["id"] != number:
-            raise AnchorError(f"Guard event sequence mismatch at line {number}")
-        if event.get("previous") != sha(previous):
-            raise AnchorError(f"Guard event hash link mismatch at line {number}")
-        if number == after_id and checkpoint_digest and sha(raw) != checkpoint_digest:
-            raise AnchorError("local Guard history conflicts with the last signed remote receipt")
-        previous = raw
-        if number > after_id and len(selected) < limit:
-            selected.append(raw)
-    if after_id > len(raw_lines):
+    if after_id > number:
         raise AnchorError("local Guard log is shorter than the last acknowledged receipt")
     return selected
-
 
 def atomic_receipt(fields):
     os.makedirs(STATE, mode=0o700, exist_ok=True)
