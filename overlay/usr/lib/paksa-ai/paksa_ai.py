@@ -719,9 +719,9 @@ def handle_local_command(text):
     if command in ('help', 'what can you do', 'what can paksa ai do', 'show local commands'):
         return True, (
             'Free Paksa OS assistant — available without an API key:\n'
-            '• Open apps: browser, files, terminal, text editor, calculator, settings, software center, screenshot, photos, video player, music player, office, writer, spreadsheet.\n'
+            '• Open apps: browser, files, terminal, text editor, calculator, settings, system monitor, software center, screenshot, photos, video player, music player, office, writer, spreadsheet.\n'
             '• System status: battery, memory, disk space, Wi-Fi and audio volume.\n'
-            '• Controls: volume up/down/mute/unmute; Wi-Fi on/off; Bluetooth on/off; lock screen.\n'
+            '• Controls: volume up/down/mute/unmute; brightness up/down; Wi-Fi on/off; Bluetooth on/off; lock screen.\n'
             'These are local, allowlisted actions. Paksa AI never runs arbitrary shell commands.'
         )
     if command in ('system status', 'show system status', 'check system status', 'system info', 'computer status', 'device status', 'battery status', 'what is my battery level', 'how much disk space', 'how much ram', 'how is my computer'):
