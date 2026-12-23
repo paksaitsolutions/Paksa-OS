@@ -91,4 +91,5 @@ Official resources:
 7. Delivered: on-demand AI-generated spoken responses through Realtime, selectable voice, and stop-playback control.
 8. Delivered: persistent Realtime voice session with contextual multi-turn push-to-talk and explicit session shutdown.
 9. Delivered in code; runtime validation pending: stream microphone PCM, use server-side VAD, automatically create voice responses, and interrupt playback with conversation-item truncation.
-10. Next: expand the local allowlisted OS assistant with user-confirmed settings changes and audit-friendly action history. No arbitrary shell access.
+10. Delivered: expanded free local controls for network connection status, read-only package update checks, opening Software Center for user-reviewed maintenance, and desktop notifications. All commands remain allowlisted and run locally.
+11. Next: add user-confirmed file operations and audit-friendly action history. No arbitrary shell access.
