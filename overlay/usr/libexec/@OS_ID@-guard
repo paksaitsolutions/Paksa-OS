@@ -107,14 +107,22 @@ def check_log():
                     event = json.loads(line)
                 except (ValueError, UnicodeDecodeError):
                     event = {}
+                frozen = event.get("frozen", []) if isinstance(event, dict) else None
+                previous = event.get("previous") if isinstance(event, dict) else None
                 valid = (isinstance(event, dict)
                          and type(event.get("id")) is int and event["id"] == n
                          and type(event.get("time")) is int and event["time"] >= 0
-                         and event.get("level") in LEVELS
-                         and isinstance(event.get("title"), str)
-                         and isinstance(event.get("text"), str)
-                         and isinstance(event.get("frozen", []), list)
-                         and event.get("previous") == hashlib.sha256(before).hexdigest())
+                         and isinstance(event.get("level"), str) and event["level"] in LEVELS
+                         and isinstance(event.get("title"), str) and len(event["title"]) <= 160
+                         and isinstance(event.get("text"), str) and len(event["text"]) <= 700
+                         and isinstance(frozen, list) and len(frozen) <= 1000
+                         and all(isinstance(item, list) and len(item) == 2
+                                 and type(item[0]) is int and item[0] > 0
+                                 and isinstance(item[1], str) for item in frozen)
+                         and (event.get("uid") is None or (type(event.get("uid")) is int and event["uid"] >= 0))
+                         and event.get("decided") in (None, "stop", "continue")
+                         and isinstance(previous, str)
+                         and previous == hashlib.sha256(before).hexdigest())
                 if not valid:
                     failure_line, mismatch = n, f"invalid event or hash link at line {n}"
                     break
