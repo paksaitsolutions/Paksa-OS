@@ -721,7 +721,10 @@ def handle_local_command(text):
             'Free Paksa OS assistant — available without an API key:\n'
             '• Open apps: browser, files, terminal, text editor, calculator, settings, system monitor, software center, screenshot, photos, video player, music player, office, writer, spreadsheet.\n'
             '• System status: battery, memory, disk space, Wi-Fi and audio volume.\n'
-            '• Controls: volume up/down/mute/unmute; brightness up/down; Wi-Fi on/off; Bluetooth on/off; lock screen.\n'
+            '• Network: network status, Wi-Fi status, Bluetooth status, Wi-Fi on/off.\n'
+            '• Controls: volume up/down/mute/unmute; brightness up/down; Bluetooth on/off; lock screen.\n'
+            '• Maintenance: check for available system updates (read-only); open the software center to install updates.\n'
+            '• Notifications: say “notify me <message>” to show a desktop notification.\n'
             'These are local, allowlisted actions. Paksa AI never runs arbitrary shell commands.'
         )
     if command in ('system status', 'show system status', 'check system status', 'system info', 'computer status', 'device status', 'battery status', 'what is my battery level', 'how much disk space', 'how much ram', 'how is my computer'):
@@ -772,7 +775,75 @@ def handle_local_command(text):
             return True, 'Bluetooth: ' + state
         except Exception as exc:
             return True, 'Could not read Bluetooth status: ' + str(exc)
+    elif command in ('network status', 'show network status', 'internet status', 'connection status'):
+        try:
+            output = _run_local_command([
+                'nmcli', '-t', '-f', 'DEVICE,TYPE,STATE,CONNECTION', 'device', 'status'
+            ], timeout=12)
+            return True, 'Network connections (device:type:state:connection):\\n' + (output or 'No network devices reported.')
+        except Exception as exc:
+            return True, 'Could not read network status: ' + str(exc)
+    elif command in ('check for updates', 'check system updates', 'available updates'):
+        try:
+            output = _run_local_command(['apt-get', '-s', 'upgrade'], timeout=30)
+            packages = [
+                line[4:].strip() for line in output.splitlines()
+                if line.startswith('Inst ')
+            ]
+            if not packages:
+                return True, 'No package upgrades are currently listed. This is a read-only check; no updates were installed.'
+            preview = '\\n'.join('• ' + name for name in packages[:25])
+            suffix = '\\n…and ' + str(len(packages) - 25) + ' more.' if len(packages) > 25 else ''
+            return True, 'Available package updates: ' + str(len(packages)) + '\\n' + preview + suffix + '\\nNo changes were made. Open Software Center to review and install updates.'
+        except Exception as exc:
+            return True, 'Could not check updates: ' + str(exc)
+    elif command in ('open software center', 'open updates', 'manage updates'):
+        app = LOCAL_APPS['software center']
+        executable = shutil.which(app[0])
+        if not executable:
+            return True, 'The software center is not installed.'
+        try:
+            subprocess.Popen([executable], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+            return True, 'Opened Software Center. Review updates there before installing.'
+        except OSError as exc:
+            return True, 'Could not open Software Center: ' + str(exc)
     else:
+        notification = re.fullmatch(r'(?:notify me|show notification|send notification)\\s+(.+)', command)
+        if notification:
+            message = notification.group(1).strip()
+            if not message:
+                return True, 'Please include a short notification message.'
+            if len(message) > 240:
+                return True, 'Notification text is limited to 240 characters.'
+            executable = shutil.which('notify-send')
+            if not executable:
+                return True, 'Desktop notifications are unavailable because notify-send is not installed.'
+            try:
+                subprocess.run([executable, 'Paksa AI', message], stdin=subprocess.DEVNULL,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                               text=True, timeout=5, check=True)
+                return True, 'Desktop notification sent.'
+            except (OSError, subprocess.SubprocessError) as exc:
+                return True, 'Could not show the notification: ' + str(exc)
+        match = re.fullmatch(r'(?:open|launch|start)\\s+(.+)', command)
+        if not match:
+            return False, ''
+        app_name = match.group(1).strip()
+        if app_name not in LOCAL_APPS:
+            return True, 'I can open these installed apps: ' + ', '.join(sorted(LOCAL_APPS)) + '.'
+        action = LOCAL_APPS[app_name]
+        executable = shutil.which(action[0])
+        if not executable:
+            return True, 'The ' + app_name + ' application is not installed.'
+        try:
+            subprocess.Popen(
+                [executable] + action[1:], stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+            )
+            return True, 'Opened ' + app_name + '.'
+        except OSError as exc:
+            return True, 'Could not open ' + app_name + ': ' + str(exc)
         match = re.fullmatch(r'(?:open|launch|start)\s+(.+)', command)
         if not match:
             return False, ''
