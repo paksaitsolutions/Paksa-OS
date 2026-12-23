@@ -155,4 +155,4 @@ Paksa Guard's `--check-log` command validates event structure and the previous-r
 
 The current event format does not keep an independently protected checksum of the final record. A clean check therefore confirms internal link consistency only; it cannot rule out a final-record edit or tail truncation. Local event logs are not immutable against a privileged attacker. Use an independently administered log collector for stronger evidence retention.
 
-The proposed independent anchoring protocol is documented in [Guard remote log anchoring](../docs/GUARD-REMOTE-ANCHORING.md). It requires a separate HTTPS collector, durable event acceptance and signed checkpoints; the existing TLS syslog sender is not sufficient. This remains a design target and is not enabled or implemented.
+The proposed independent anchoring protocol is documented in [Guard remote log anchoring](https://github.com/paksaitsolutions/Paksa-OS/blob/main/docs/GUARD-REMOTE-ANCHORING.md). It requires a separate HTTPS collector, durable event acceptance and signed checkpoints; the existing TLS syslog sender is not sufficient. This remains a design target and is not enabled or implemented.
