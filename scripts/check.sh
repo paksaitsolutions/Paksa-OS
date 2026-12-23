@@ -27,6 +27,7 @@ for n in sorted({n for n in names if names.count(n) > 1}): print(f"FAILED: {n} i
 sys.exit(bad)
 P
 while IFS= read -r f; do sh -n "$f" || fail "$f"; done < <(grep -rlE '^#! ?/bin/sh' overlay packaging)
+! grep -rl --exclude-dir={.git,build,output} -e "BEGIN PGP PRIVATE KEY" . | grep -v "^./scripts/check.sh$" || fail "a private key is in the source. Remove it and make a new one"
 if [ "${1:-}" = --packages ]; then
   source config/os.conf
   list=$(sed 's/#.*//' config/packages.list | awk 'NF{print $1}' | sort -u)

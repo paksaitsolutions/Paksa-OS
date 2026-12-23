@@ -15,6 +15,7 @@ Pin-Priority: -10
 P
 echo "keyboard-configuration keyboard-configuration/layoutcode string us
 sddm shared/default-x-display-manager select sddm" | in_fs debconf-set-selections || true
+rm -f "$FS/etc/apt/sources.list.d/$OS_ID.sources"   # when building again: our own package comes from this folder
 in_fs apt-get update -q
 in_fs apt-get -y -q dist-upgrade
 mapfile -t pkgs < <(sed 's/#.*//' "$ROOT/config/packages.list" | awk 'NF{print $1}')

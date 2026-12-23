@@ -40,6 +40,16 @@ DISTRIB_RELEASE=$SUITE_VERSION
 DISTRIB_CODENAME=$SUITE
 DISTRIB_DESCRIPTION="$OS_NAME $OS_VERSION"
 R
+# Updates to our own package. Off until there is a key to check them with.
+if [ -s "$ROOT/config/update-key.asc" ]; then
+  host=${UPDATES_URL#*://}; host=${host%%/*}; host=${host%%:*}
+  install -Dm644 "$ROOT/config/update-key.asc" "$D/usr/share/keyrings/$OS_ID-updates.asc"
+  mkdir -p "$D"/etc/apt/{sources.list.d,preferences.d,apt.conf.d}
+  printf 'Types: deb\nURIs: %s\nSuites: stable\nComponents: main\nArchitectures: amd64\nSigned-By: /usr/share/keyrings/%s-updates.asc\n' "$UPDATES_URL" "$OS_ID" > "$D/etc/apt/sources.list.d/$OS_ID.sources"
+  # Our own package only: this source must never replace a system package.
+  printf 'Package: %s-desktop\nPin: origin %s\nPin-Priority: 500\n\nPackage: *\nPin: origin %s\nPin-Priority: -1\n' "$OS_ID" "$host" "$host" > "$D/etc/apt/preferences.d/$OS_ID"
+  printf 'Unattended-Upgrade::Origins-Pattern { "site=%s"; };\n' "$host" > "$D/etc/apt/apt.conf.d/52$OS_ID-upgrades"
+fi
 find "$T" -depth -name '*@OS_ID@*' | while read -r p; do mv "$p" "$(dirname "$p")/$(basename "$p" | sed "s/@OS_ID@/$OS_ID/g")"; done
 find "$T" -type f -exec sed -i -e "s|@OS_NAME@|$OS_NAME|g; s|@OS_ID@|$OS_ID|g; s|@OS_ID_CAP@|${OS_ID^}|g; s|@OS_VERSION@|$OS_VERSION|g" \
   -e "s|@OS_CODENAME@|$OS_CODENAME|g; s|@OS_URL@|$OS_URL|g; s|@ACCENT@|$ACCENT|g" {} +

@@ -1,0 +1,52 @@
+# Publishes Paksa OS updates to installed computers. Start it from the Actions tab, "Run workflow". Setup: docs/UPDATES.md
+name: Publish updates
+on: workflow_dispatch
+permissions:
+  contents: read
+concurrency: updates
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update -q && sudo apt-get install -y -q shellcheck python3-yaml librsvg2-bin imagemagick fonts-inter
+      - run: scripts/check.sh --packages
+      - run: scripts/package.sh packages
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages
+          path: packages/
+  # Separate, so the signing key is never on the computer that builds. The "updates" environment asks for approval first.
+  sign:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: updates
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update -q && sudo apt-get install -y -q apt-utils gnupg curl
+      - uses: actions/download-artifact@v8
+        with:
+          name: packages
+          path: packages
+      - run: scripts/publish-updates.sh packages site
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+  publish:
+    needs: sign
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v5
+        id: deploy
