@@ -573,7 +573,7 @@ def _local_action_audit_path():
 
 def _record_local_action_event(request, event):
     """Append minimal metadata for a locally approved action; never store prompt contents."""
-    if not isinstance(request, dict) or event not in ('requested', 'approved', 'declined', 'completed', 'failed'):
+    if not isinstance(request, dict) or event not in ('requested', 'approved', 'declined', 'verified', 'unverified', 'failed'):
         return False
     action_id = request.get('action_id')
     title = request.get('title')
@@ -647,7 +647,7 @@ class LocalActionHistoryDialog(QDialog):
         self.search = QLineEdit()
         self.search.setPlaceholderText('Search action title or ID')
         self.event_filter = QComboBox()
-        self.event_filter.addItems(['All events', 'Requested', 'Approved', 'Declined', 'Completed', 'Failed'])
+        self.event_filter.addItems(['All events', 'Requested', 'Approved', 'Declined', 'Verified', 'Unverified', 'Failed'])
         self.entries = _read_local_action_audit()
         self.list = QListWidget()
         self.summary = QLabel()
@@ -2146,6 +2146,28 @@ def handle_local_command(text):
     except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
         return True, 'Could not complete that local action: ' + str(exc)
 
+
+
+
+def _verify_local_action_request(request):
+    """Return True only when a read-only system query confirms the requested final state."""
+    if not isinstance(request, dict):
+        return False
+    action_id = request.get('action_id')
+    try:
+        if action_id in ('network.wifi_on', 'network.wifi_off'):
+            state = _run_local_command(['nmcli', '-t', '-f', 'WIFI', 'radio']).strip().lower()
+            return state == ('enabled' if action_id.endswith('_on') else 'disabled')
+        if action_id in ('bluetooth.power_on', 'bluetooth.power_off'):
+            output = _run_local_command(['bluetoothctl', 'show'])
+            powered = next((line.split(':', 1)[1].strip().lower()
+                            for line in output.splitlines() if 'Powered:' in line), '')
+            return powered == ('yes' if action_id.endswith('_on') else 'no')
+    except (RuntimeError, OSError, subprocess.TimeoutExpired, IndexError):
+        return False
+    # Volume/brightness are relative operations; app launches, notifications and
+    # session locking are transient. A read-back cannot prove this request caused them.
+    return False
 
 
 def build_local_action_request(text):
@@ -4059,8 +4081,17 @@ class MainWindow(QMainWindow):
         if local_handled:
             if action_request:
                 failure_markers = ('could not ', 'not installed', 'unavailable', 'please include', 'limited to ')
-                outcome = 'failed' if local_answer.lower().startswith(failure_markers) else 'completed'
+                if local_answer.lower().startswith(failure_markers):
+                    outcome = 'failed'
+                elif _verify_local_action_request(action_request):
+                    outcome = 'verified'
+                else:
+                    outcome = 'unverified'
                 _record_local_action_event(action_request, outcome)
+                if outcome == 'verified':
+                    local_answer += '\\nVerified: the system reports the requested state.'
+                elif outcome == 'unverified':
+                    local_answer += '\\nUnverified: the action was attempted, but Paksa AI could not independently confirm the resulting state.'
             self.messages.append({'role': 'user', 'content': prompt})
             self.messages.append({'role': 'assistant', 'content': local_answer})
             self.append('You', prompt)
