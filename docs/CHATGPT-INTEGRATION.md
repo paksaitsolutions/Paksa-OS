@@ -22,6 +22,10 @@ Paksa AI is the native desktop assistant included with Paksa OS. Its free local 
 - **Assistant memory:** the Memory dialog lets users add, edit and delete up to 30 local notes (1,000 characters each). Notes are stored under `$XDG_STATE_HOME/paksa-ai/assistant-memory.json` (or `~/.local/state/paksa-ai/assistant-memory.json`) with owner-only file permissions. Notes are opt-in and included as context in cloud AI requests; they are not automatically inferred from chat. Do not store secrets or credentials. Notes are local to the device and are not included in local-only OS commands.
 - **Task planning:** the Plan task button asks the cloud assistant for an ordered plan with dependencies, inputs, outputs, risks and completion checks. Planning does not execute commands, open applications or modify files. After a plan completes, **Save plan** lets the user save it as a Markdown file at a chosen location. The **Task checklist** dialog provides a separate, persistent checklist of up to 50 user-authored steps with completion states. Checklist entries are not interpreted as commands and do not execute actions.
 
+## Cross-application work assistance
+
+Choose a **Work mode** beside the message composer to tailor Paksa AI to the task underway in another application. Available modes are General, Spreadsheet / Excel, Presentations, Documents / Writing, Coding / Development, Email / Communication, and Research / Analysis. Spreadsheet mode helps with formulas, cell references, errors, tables, charts and data analysis; presentation mode helps with story structure, slide copy, speaker notes and visual planning; the other modes provide comparable domain-focused assistance. The selected mode is saved locally in the Paksa AI settings and can be changed at any time. Attach an approved screenshot or supported document when the assistant needs to inspect the current work. The mode changes response guidance only: it does not grant the model access to other applications, read their files, or perform actions in them.
+
 ## First run
 
 1. Build and boot or install Paksa OS.
