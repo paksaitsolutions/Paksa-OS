@@ -37,6 +37,42 @@ class DeviceDoctorTests(unittest.TestCase):
         self.assertEqual(result["repair"], "device-doctor-bluetooth-start")
         self.assertEqual(len(result["paired_devices"]), 1)
 
+    def test_bluetooth_device_states_distinguish_connected_and_disconnected(self):
+        result = DOCTOR._bluetooth_device_states(
+            {"returncode": 0, "stdout":
+             "Device AA:BB:CC:DD:EE:01 Office Headphones\\n"
+             "Device AA:BB:CC:DD:EE:02 Keyboard\\n"
+             "Device AA:BB:CC:DD:EE:01 Duplicate Name\\n"},
+            {"returncode": 0, "stdout": "Device AA:BB:CC:DD:EE:01 Office Headphones\\n"})
+        self.assertTrue(result["available"])
+        self.assertEqual(result["connected"], ["AA:BB:CC:DD:EE:01"])
+        self.assertEqual(result["disconnected"], ["AA:BB:CC:DD:EE:02"])
+        self.assertEqual(len(result["devices"]), 2)
+        self.assertEqual(result["devices"][0]["state"], "paired_not_connected")
+
+    def test_bluetooth_device_states_reject_malformed_addresses_and_fail_closed(self):
+        result = DOCTOR._bluetooth_device_states(
+            {"returncode": 0, "stdout": "Device invalid-address Fake\\n"
+             "Device AA:BB:CC:DD:EE:03 Valid Device\\n"},
+            {"returncode": 1, "stdout": "Device AA:BB:CC:DD:EE:03 Valid Device"})
+        self.assertEqual(result["connected"], [])
+        self.assertEqual(result["disconnected"], ["AA:BB:CC:DD:EE:03"])
+        unavailable = DOCTOR._bluetooth_device_states(
+            {"returncode": 1, "stdout": ""}, {"returncode": 0, "stdout": ""})
+        self.assertFalse(unavailable["available"])
+        self.assertEqual(unavailable["devices"], [])
+
+    def test_device_report_displays_bluetooth_connection_health_without_false_faults(self):
+        report = DOCTOR.format_device_diagnostics({"printers": {},
+            "bluetooth": {"service": "active", "controller_detected": True, "powered": "yes",
+                "paired_devices": ["Device AA:BB:CC:DD:EE:04 Speaker"],
+                "connection_scan_available": True,
+                "paired_device_states": [{"address": "AA:BB:CC:DD:EE:04",
+                    "name": "Speaker", "state": "paired_not_connected"}],
+                "paired_not_connected": ["AA:BB:CC:DD:EE:04"]}})
+        self.assertIn("PAIRED · NOT CONNECTED", report)
+        self.assertIn("not necessarily faulty", report)
+
     def test_bluetooth_radio_recovery_choices(self):
         for blocked, expected in ((True, "device-doctor-bluetooth-unblock"), (False, "device-doctor-bluetooth-power")):
             with self.subTest(blocked=blocked), patch.object(DOCTOR, "_service", return_value="active"), patch.object(DOCTOR, "_run") as run:
