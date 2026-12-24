@@ -77,6 +77,17 @@ The monitor does not terminate, signal, reprioritize or disable processes, appli
 
 Use the readings to identify resource pressure before deciding what to change. High memory use can be normal because Linux uses spare RAM for cache; available memory and swap activity provide more useful context than memory percentage alone. High disk I/O or CPU usage is a measurement, not proof that a process is unnecessary or malicious.
 
+
+## Performance Advisor
+
+The Performance Advisor translates the current sample into conservative suggestions:
+
+- Low available RAM, heavy swap occupancy and low home-filesystem free space are flagged separately.
+- Processes with unusually high sampled CPU use or a large resident-memory footprint are identified by process name and PID.
+- A clear result means only that the current snapshot did not cross the advisory thresholds; it is not a complete health or security assessment.
+
+Recommendations are informational. The advisor does not terminate processes, change priorities, disable startup entries, stop services, or delete files. A single CPU sample is not evidence of sustained load, and normal Linux memory caching should not be treated as a fault. Review the process and workload before making any change.
+
 ## History and undo
 
 The History tab displays recent job activity. The history is bounded to the latest 300 entries. Sorting records file moves and supports undo. Undo may be incomplete if a file was moved, renamed or a conflicting path was created after the original job.

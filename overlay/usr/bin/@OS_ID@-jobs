@@ -11,6 +11,7 @@ sys.path.insert(0, "/usr/lib/@OS_ID@")
 import documents
 from documents import ending, free_name, move
 from maintenance import CACHE_DAYS, cache_plan, clean_cache, format_bytes
+from performance import snapshot as performance_snapshot, cpu_percent, process_usage, io_rates, startup_entries, running_services, performance_advice
 
 OS_NAME, OS_ID = "@OS_NAME@", "@OS_ID@"
 HOME = os.path.expanduser("~")
@@ -469,6 +470,8 @@ def window():
     metrics = QLabel("Collecting performance data…"); metrics.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse); box5.addWidget(metrics)
     process_title = QLabel("Top resource-consuming processes"); process_title.setStyleSheet("font-weight: bold"); box5.addWidget(process_title)
     process_list = QListWidget(); process_list.setAccessibleName("Top resource-consuming processes"); process_list.setMaximumHeight(190); box5.addWidget(process_list)
+    advice_title = QLabel("Performance Advisor"); advice_title.setStyleSheet("font-weight: bold"); box5.addWidget(advice_title)
+    advice_list = QListWidget(); advice_list.setAccessibleName("Read-only performance recommendations"); advice_list.setMaximumHeight(145); box5.addWidget(advice_list)
     startup_title = QLabel("Enabled desktop startup applications"); startup_title.setStyleSheet("font-weight: bold"); box5.addWidget(startup_title)
     startup_list = QListWidget(); startup_list.setAccessibleName("Enabled desktop startup applications"); startup_list.setMaximumHeight(120); box5.addWidget(startup_list)
     service_title = QLabel("Running system services"); service_title.setStyleSheet("font-weight: bold"); box5.addWidget(service_title)
@@ -505,6 +508,9 @@ def window():
                 process_list.addItem(f"{item['cpu_percent']:5.1f}% CPU   {format_bytes(item['rss'])} RAM   PID {item['pid']}   {item['name'][:100]}")
             if not process_rows:
                 process_list.addItem("No process sample available yet.")
+            advice_list.clear()
+            for item in performance_advice(current, process_rows):
+                advice_list.addItem("[{}] {} — {}".format(item["level"].upper(), item["title"], item["detail"]))
         except (OSError, ValueError, KeyError) as exc:
             monitor_status.setText(f"Performance data is temporarily unavailable: {type(exc).__name__}")
 

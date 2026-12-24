@@ -181,3 +181,44 @@ def running_services(user=False):
         return []
     return sorted({fields[0][:160] for line in result.stdout.splitlines()
                    if (fields := line.split()) and fields[0].endswith(".service")})
+
+
+def performance_advice(current, processes=None):
+    """Return conservative, evidence-based suggestions; never perform changes."""
+    processes = processes or []
+    memory, disk = current.get("memory", {}), current.get("disk", {})
+    advice = []
+    available, total = memory.get("available", 0), memory.get("total", 0)
+    if total > 0 and available / total < 0.05:
+        advice.append({"level": "warning", "title": "Very low available RAM",
+                       "detail": "Less than 5% of physical memory is available. Save open work and inspect the largest applications before starting more workloads."})
+    elif total > 0 and available / total < 0.10:
+        advice.append({"level": "notice", "title": "Available RAM is getting low",
+                       "detail": "Less than 10% of physical memory is available. Check whether large applications or browser sessions are still needed."})
+    swap_total, swap_used = memory.get("swap_total", 0), memory.get("swap_used", 0)
+    if swap_total > 0 and swap_used / swap_total >= 0.75:
+        advice.append({"level": "warning", "title": "Swap is heavily occupied",
+                       "detail": "At least 75% of configured swap is in use. Check available RAM and current workloads; swap use alone does not prove a fault."})
+    elif swap_used > 0 and total > 0 and available / total < 0.10:
+        advice.append({"level": "notice", "title": "Swap is in use while RAM is low",
+                       "detail": "Review memory-heavy applications and close only work you no longer need."})
+    disk_total, disk_free = disk.get("total", 0), disk.get("free", 0)
+    if disk_total > 0 and disk_free / disk_total < 0.05:
+        advice.append({"level": "warning", "title": "Home storage is nearly full",
+                       "detail": "Less than 5% of the home filesystem is available. Review large personal files and backups; do not remove files you cannot identify."})
+    elif disk_total > 0 and disk_free / disk_total < 0.10:
+        advice.append({"level": "notice", "title": "Home storage is running low",
+                       "detail": "Less than 10% of the home filesystem is available. Review storage usage before installing or downloading large files."})
+    for process in processes[:3]:
+        cpu, rss = process.get("cpu_percent", 0), process.get("rss", 0)
+        name, pid = process.get("name", "Unknown process")[:70], process.get("pid", "?")
+        if cpu >= 50:
+            advice.append({"level": "notice", "title": "High CPU activity: " + name,
+                           "detail": "PID " + str(pid) + " used about " + format(cpu, ".1f") + "% of total system CPU in the last sample interval. Check whether the workload is expected before taking action."})
+        if total > 0 and rss / total >= 0.20:
+            advice.append({"level": "notice", "title": "Large memory footprint: " + name,
+                           "detail": "PID " + str(pid) + " is using about " + format(100 * rss / total, ".1f") + "% of physical RAM. Confirm the application and its current task before closing it."})
+    if not advice:
+        advice.append({"level": "good", "title": "No immediate resource pressure detected",
+                       "detail": "The current snapshot did not cross the monitor's advisory thresholds. This is not a full system health or security assessment."})
+    return advice

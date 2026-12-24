@@ -87,6 +87,33 @@ class PerformanceTests(unittest.TestCase):
         self.assertEqual(run.call_args.args[0], ["systemctl", "list-units", "--type=service", "--state=running", "--no-legend", "--no-pager"])
         self.assertEqual(run.call_args.kwargs["timeout"], 3)
 
+
+    def test_performance_advice_flags_low_memory_swap_and_disk(self):
+        current = {"memory": {"total": 1000, "available": 40, "swap_total": 1000, "swap_used": 800},
+                   "disk": {"total": 1000, "free": 30}}
+        advice = PERFORMANCE.performance_advice(current)
+        titles = [item["title"] for item in advice]
+        self.assertIn("Very low available RAM", titles)
+        self.assertIn("Swap is heavily occupied", titles)
+        self.assertIn("Home storage is nearly full", titles)
+        self.assertTrue(all(item["level"] in {"warning", "notice", "good"} for item in advice))
+
+    def test_performance_advice_identifies_heavy_process_without_action(self):
+        current = {"memory": {"total": 1000, "available": 500, "swap_total": 0, "swap_used": 0},
+                   "disk": {"total": 1000, "free": 500}}
+        processes = [{"pid": 77, "name": "render-job", "cpu_percent": 65.0, "rss": 250}]
+        advice = PERFORMANCE.performance_advice(current, processes)
+        titles = [item["title"] for item in advice]
+        self.assertIn("High CPU activity: render-job", titles)
+        self.assertIn("Large memory footprint: render-job", titles)
+
+    def test_performance_advice_reports_clear_snapshot_without_false_alarm(self):
+        current = {"memory": {"total": 1000, "available": 700, "swap_total": 1000, "swap_used": 0},
+                   "disk": {"total": 1000, "free": 700}}
+        advice = PERFORMANCE.performance_advice(current)
+        self.assertEqual(len(advice), 1)
+        self.assertEqual(advice[0]["level"], "good")
+
     def test_invalid_proc_data_is_handled(self):
         (self.root / "stat").write_text("not proc data\n")
         self.assertEqual(PERFORMANCE.cpu_times(str(self.root)), (0, 0))
