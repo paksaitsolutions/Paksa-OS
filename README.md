@@ -432,3 +432,8 @@ Startup Diagnostics checks failed system/user services, systemd boot timing, slo
 ### Battery and power diagnostics
 
 A read-only battery and power utility reports current charge, estimated capacity health, charge cycles, adapter state and power-profile information, with practical guidance for common charging and runtime problems. It does not alter firmware or power policy.
+
+
+### Software and package diagnostics
+
+Paksa Maintenance includes read-only dpkg and APT dependency checks plus a no-download simulated repair summary. Package changes remain under KDE Discover and the existing Ubuntu package-management and administrator-approval controls.

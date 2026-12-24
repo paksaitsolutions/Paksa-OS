@@ -18,6 +18,7 @@ from audio_diagnostics import collect_audio, format_audio, open_sound_settings, 
 from display_diagnostics import collect_display, format_display, open_display_settings
 from startup_diagnostics import collect_startup, format_startup
 from power_diagnostics import collect_power, format_power
+from package_diagnostics import collect_package_health, format_package_health
 from device_doctor import (diagnose_devices, format_device_diagnostics,
                            printer_setup_guidance, launch_printer_setup,
                            scanner_setup_guidance, launch_scanner_app,
@@ -995,6 +996,38 @@ def window():
             power_button.setEnabled(True); power_button.setText("Diagnose battery and power"); poll.deleteLater()
         poll.timeout.connect(finish_power_check); poll.start()
     power_button.clicked.connect(run_power_diagnosis)
+
+    page14 = QWidget(); box14 = QVBoxLayout(page14); box14.setContentsMargins(20, 16, 20, 16); box14.setSpacing(10)
+    package_title = QLabel("Software and Package Diagnostics"); package_font = package_title.font(); package_font.setPointSize(16); package_font.setBold(True); package_title.setFont(package_font); box14.addWidget(package_title)
+    package_note = QLabel("Inspect unfinished dpkg operations, dependency consistency, repository definitions and a no-download simulated repair. These checks never install, remove, upgrade or configure packages."); package_note.setWordWrap(True); box14.addWidget(package_note)
+    package_button = QPushButton("Diagnose software and packages"); box14.addWidget(package_button)
+    package_open_button = QPushButton("Open Discover Software Center"); box14.addWidget(package_open_button)
+    package_result = QTextEdit(); package_result.setReadOnly(True); package_result.setAccessibleName("Software and package diagnostic results"); package_result.setPlaceholderText("Run diagnostics to inspect the local package database."); box14.addWidget(package_result, 1)
+    tabs.addTab(page14, QIcon.fromTheme("plasma-discover"), "Software Diagnostics")
+    def run_package_diagnosis():
+        package_button.setEnabled(False); package_button.setText("Checking package database…")
+        package_result.setPlainText("Checking dpkg state, APT dependencies and a simulated repair…")
+        outcome = []
+        def worker():
+            try: outcome.append((True, collect_package_health()))
+            except Exception as exc: outcome.append((False, type(exc).__name__))
+        threading.Thread(target=worker, name="paksa-package-diagnostics", daemon=True).start()
+        poll = QTimer(tabs); poll.setInterval(100)
+        def finish_package_check():
+            if not outcome: return
+            poll.stop(); ok, result = outcome[0]
+            package_result.setPlainText(format_package_health(result) if ok else "Software diagnostics could not complete: " + result)
+            package_button.setEnabled(True); package_button.setText("Diagnose software and packages"); poll.deleteLater()
+        poll.timeout.connect(finish_package_check); poll.start()
+    def open_discover():
+        try:
+            subprocess.Popen(["plasma-discover"], stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
+        except OSError:
+            QMessageBox.information(tabs, "Discover Software Center",
+                                    "Discover could not be opened. You can launch it from the application menu.")
+    package_button.clicked.connect(run_package_diagnosis)
+    package_open_button.clicked.connect(open_discover)
 
     tabs.show(); return app.exec()
 

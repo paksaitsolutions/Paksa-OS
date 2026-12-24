@@ -229,3 +229,15 @@ Open **Paksa Maintenance & Daily Jobs → Battery & Power**. Review current char
 - **No battery detected:** normal on desktop computers; some devices do not expose battery telemetry through Linux.
 
 Paksa only reads hardware and power-policy status. It does not alter firmware, charging limits, power profiles, CPU governors or thermal controls.
+
+
+## Applications fail to install, update or open after an update
+
+1. Open **Paksa Maintenance & Daily Jobs → Software Diagnostics**.
+2. Run the read-only checks and review dpkg state, APT dependency consistency and the simulated repair summary.
+3. If another package operation is running, let it finish and repeat the check.
+4. If repository signatures or metadata are reported as invalid, do not disable signature verification. Verify the configured Ubuntu or publisher repository and its signing key.
+5. Open **Discover Software Center** to inspect and approve any package changes. Review proposed removals carefully before confirming.
+6. If the filesystem is full, free space before attempting package recovery.
+
+The diagnostic never performs package installation, removal, upgrade or configuration. Its simulation uses local package indexes and does not establish that repositories are currently reachable.

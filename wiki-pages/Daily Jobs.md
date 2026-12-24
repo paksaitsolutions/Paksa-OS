@@ -167,3 +167,8 @@ Connectivity Assistant can identify three narrowly defined switch states and off
 The **Battery & Power** tab checks battery charge, estimated full-charge health compared with design capacity, charge cycles and temperature when the kernel exposes them. It also checks external power, active power profile and CPU frequency governor. It reports common low-health, low-charge and adapter/charging mismatches with targeted guidance. No battery is normal on many desktop systems.
 
 All checks are read-only. Paksa does not modify firmware, charging thresholds, power profiles, CPU governors or thermal controls. Battery health is an estimate and may be unavailable or uncalibrated on some hardware.
+
+
+## Software and Package Diagnostics
+
+The **Software Diagnostics** tab performs read-only checks of unfinished dpkg operations, APT dependency consistency, configured repository definitions and a simulated dependency repair using local package indexes. It reports whether a simulation proposes installs, configuration changes or removals; proposed removals receive a clear warning. It does not run a real repair, download packages, alter repository configuration or display repository URLs and credentials. The **Open Discover Software Center** button hands package management to KDE Discover for user-reviewed actions.
