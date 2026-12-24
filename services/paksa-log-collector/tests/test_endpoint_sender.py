@@ -15,9 +15,8 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 SOURCE = Path(__file__).parents[3] / "overlay" / "usr" / "libexec" / "@OS_ID@-guard-anchor"
-NAMESPACE = {"__name__": "guard_anchor"}
-exec(compile(SOURCE.read_text(encoding="utf-8"), str(SOURCE), "exec"), NAMESPACE)
-MODULE = types.SimpleNamespace(**NAMESPACE)
+MODULE = types.ModuleType("guard_anchor")  # a real module, so that setting MODULE.LOG reaches the code
+exec(compile(SOURCE.read_text(encoding="utf-8"), str(SOURCE), "exec"), MODULE.__dict__)
 
 
 class AnchorTests(unittest.TestCase):
@@ -86,8 +85,8 @@ class AnchorTests(unittest.TestCase):
                                  "previous": hashlib.sha256(original_first).hexdigest()}).encode() + b"\n"
             Path(MODULE.LOG).write_bytes(changed_first + second)
             os.chmod(MODULE.LOG, 0o600)
-            with self.assertRaises(MODULE.AnchorError):
-                MODULE.read_batch(1)
+            with self.assertRaisesRegex(MODULE.AnchorError, "hash link mismatch"):
+                MODULE.read_batch(1, expected_owner=os.getuid())
 
     def test_local_prefix_must_match_signed_checkpoint(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -103,7 +102,7 @@ class AnchorTests(unittest.TestCase):
                 previous = raw
             Path(MODULE.LOG).write_bytes(b"".join(rows))
             os.chmod(MODULE.LOG, 0o600)
-            with self.assertRaises(MODULE.AnchorError):
+            with self.assertRaisesRegex(MODULE.AnchorError, "conflicts with the last signed"):
                 MODULE.read_batch(1, "f" * 64, expected_owner=os.getuid())
 
 

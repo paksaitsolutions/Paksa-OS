@@ -146,7 +146,7 @@ def read_batch(after_id, checkpoint_digest=None, limit=MAX_BATCH_EVENTS, expecte
                     break
                 consumed += len(raw)
                 number += 1
-                if len(raw) > 131072 or not raw.endswith(b"\\n"):
+                if len(raw) > 131072 or not raw.endswith(b"\n"):
                     raise AnchorError(f"malformed Guard event line {number}")
                 try:
                     event = json.loads(raw)
