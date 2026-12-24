@@ -429,4 +429,49 @@ class DeviceDoctorTests(unittest.TestCase):
         self.assertFalse(DOCTOR.verify_repair("bluetooth_radio", radio_still_blocked,
                                               "device-doctor-bluetooth-unblock"))
 
+    def test_bluetooth_adapter_inventory_reports_bound_driver_and_identity(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "bluetooth"
+            device = Path(tmp) / "pci" / "usb"
+            driver = Path(tmp) / "drivers" / "btusb"
+            module = Path(tmp) / "modules" / "btusb"
+            (root / "hci0").mkdir(parents=True)
+            device.mkdir(parents=True)
+            driver.mkdir(parents=True)
+            module.mkdir(parents=True)
+            (root / "hci0" / "device").symlink_to(device)
+            (device / "driver").symlink_to(driver)
+            (driver / "module").symlink_to(module)
+            for name, value in (("vendor", "0a12"), ("device", "0001"),
+                                ("manufacturer", "Example"), ("product", "Bluetooth Adapter")):
+                (device / name).write_text(value, encoding="utf-8")
+            with patch.object(DOCTOR.os.path, "isdir", return_value=True):
+                result = DOCTOR._bluetooth_adapter_inventory(str(root))
+        self.assertTrue(result["available"])
+        self.assertEqual(result["adapters"][0]["driver"], "btusb")
+        self.assertEqual(result["adapters"][0]["module"], "btusb")
+        self.assertTrue(result["adapters"][0]["module_loaded"])
+        self.assertEqual(result["adapters"][0]["vendor_id"], "0a12")
+        self.assertEqual(result["adapters"][0]["product"], "Bluetooth Adapter")
+        self.assertEqual(result["adapters"][0]["firmware_status"], "unknown")
+
+    def test_bluetooth_adapter_inventory_reports_unavailable_and_no_controller(self):
+        self.assertFalse(DOCTOR._bluetooth_adapter_inventory("/path/that/does/not/exist")["available"])
+        with tempfile.TemporaryDirectory() as tmp:
+            result = DOCTOR._bluetooth_adapter_inventory(tmp)
+        self.assertTrue(result["available"])
+        self.assertEqual(result["adapters"], [])
+
+    def test_device_report_explains_bluetooth_driver_and_firmware_uncertainty(self):
+        report = DOCTOR.format_device_diagnostics({"printers": {}, "scanners": {},
+            "bluetooth": {"service": "active", "controller_detected": True, "powered": "yes",
+                "adapter_inventory_available": True, "adapters": [{
+                    "controller": "hci0", "manufacturer": "Example", "product": "Adapter",
+                    "driver": "btusb", "module": "btusb", "module_loaded": True,
+                    "vendor_id": "0a12", "device_id": "0001", "firmware_status": "unknown"}],
+                "paired_devices": [], "connection_scan_available": False}})
+        self.assertIn("driver: btusb", report)
+        self.assertIn("Kernel module btusb loaded: yes", report)
+        self.assertIn("Firmware status: unknown", report)
+
 if __name__ == "__main__": unittest.main()
