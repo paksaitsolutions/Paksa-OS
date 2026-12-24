@@ -246,12 +246,20 @@ For video editing, use at least 8 GB RAM. Real hardware compatibility depends on
 
 ## Get and verify an ISO
 
+### Download
+
+1. Open the [latest release](https://github.com/paksaitsolutions/Paksa-OS/releases/latest).
+2. Download all parts of the ISO. GitHub allows files of up to 2 GB, so the ISO comes in parts.
+3. Join and check them as the release describes: one command on Windows, Linux or macOS.
+
+If a release only shows "Source code", it was made by hand without an ISO. Choose one with files that end in `.iso.001` and `.iso.002`.
+
 ### Build with GitHub Actions
 
 1. Open [Actions → Build ISO](https://github.com/paksaitsolutions/Paksa-OS/actions/workflows/build.yml).
 2. Select **Run workflow** on the branch/commit you intend to test.
-3. Wait for a successful run and download its `iso` artifact.
-4. Extract the ISO and checksum from the artifact.
+3. After a successful run on `main`, the ISO is on the Releases page. Untick the release option for a private test build.
+4. The whole ISO is also stored with the run as the `iso` artifact for 90 days. Downloading it needs a GitHub account.
 
 Verify build provenance with the GitHub CLI:
 
@@ -265,7 +273,7 @@ Use the exact filename produced by the workflow. Verify the checksum separately:
 sha256sum -c paksa-1.0-amd64.iso.sha256
 ```
 
-An artifact is available only after a successful build workflow run.
+After installing, follow the [test checklist](https://paksaitsolutions.github.io/Paksa-OS/Test-on-a-Real-Computer) and tell us how it went.
 
 ## Build from source
 

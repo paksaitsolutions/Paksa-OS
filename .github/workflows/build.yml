@@ -1,6 +1,12 @@
-# Builds the ISO on GitHub's computers. Start it from the Actions tab, "Run workflow".
+# Builds the ISO on GitHub's computers and puts it on the Releases page. Start it from the Actions tab, "Run workflow".
 name: Build ISO
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Put the ISO on the Releases page, where everyone can download it (main only)
+        type: boolean
+        default: true
 permissions:
   contents: read
   id-token: write       # these two let GitHub sign a statement of where the ISO was built
@@ -25,3 +31,22 @@ jobs:
       - uses: actions/attest-build-provenance@v4
         with:
           subject-path: output/*.iso
+  # Separate, so that the computer that builds can't change the project.
+  release:
+    needs: iso
+    if: inputs.release && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: iso
+          path: iso
+      - run: |
+          source config/os.conf
+          scripts/release.sh iso "v$OS_VERSION-$(date -u +%Y%m%d).$GITHUB_RUN_NUMBER" "$GITHUB_SHA"
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -1,0 +1,28 @@
+name: Test on a real computer
+description: Tell us how Paksa OS works on your computer, also when everything is fine.
+title: "Tested on: "
+body:
+  - type: markdown
+    attributes:
+      value: "This report is public. Leave out names, passwords, serial numbers and Wi-Fi names. Checklist: https://paksaitsolutions.github.io/Paksa-OS/Test-on-a-Real-Computer"
+  - type: input
+    attributes: {label: Brand and model of the computer, placeholder: "Example: Lenovo ThinkPad T480"}
+    validations: {required: true}
+  - type: input
+    attributes: {label: Release, placeholder: "Example: v1.0-20261224.5"}
+    validations: {required: true}
+  - type: checkboxes
+    attributes:
+      label: What worked
+      options:
+        - label: Starting from the USB stick with Secure Boot on
+        - label: Screen
+        - label: Wi-Fi
+        - label: Sound
+        - label: Touchpad
+        - label: Camera and microphone
+        - label: Installing with encryption
+        - label: Sleep and wake up
+        - label: Protections and Backup
+  - type: textarea
+    attributes: {label: What did not work, description: "What did you do, what happened, and what did you expect?"}

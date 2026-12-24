@@ -1,5 +1,13 @@
 # Download and Verify
 
+## Download the ISO
+
+1. Open the [latest release](https://github.com/paksaitsolutions/Paksa-OS/releases/latest).
+2. Download all parts of the ISO. GitHub allows files of up to 2 GB, so the ISO comes in parts.
+3. Join and check them as the release describes: one command on Windows, Linux or macOS.
+
+If a release only shows "Source code", it was made by hand without an ISO. Choose one with files that end in `.iso.001` and `.iso.002`.
+
 ## Build an ISO with GitHub Actions
 
 The repository defines a manually triggered **Build ISO** workflow.
@@ -7,8 +15,8 @@ The repository defines a manually triggered **Build ISO** workflow.
 1. Open [Actions → Build ISO](https://github.com/paksaitsolutions/Paksa-OS/actions/workflows/build.yml).
 2. Select **Run workflow** on the branch and commit you intend to test.
 3. Wait for the workflow to finish successfully.
-4. Open the workflow run and download the artifact named `iso`.
-5. Extract the artifact to access the ISO and SHA-256 checksum.
+4. A build on `main` appears on the Releases page by itself. Untick the release option for a private test build.
+5. The whole ISO is also stored with the run as the artifact `iso` for 90 days. Downloading it needs a GitHub account.
 
 The workflow runs on an Ubuntu 24.04 GitHub-hosted runner, executes `sudo ./build.sh`, uploads `output/`, and creates a GitHub build-provenance attestation for the ISO. An artifact exists only after a successful run.
 
@@ -34,7 +42,7 @@ A successful checksum confirms that the ISO matches the checksum file. A checksu
 
 ## Safe handling
 
-- Check the workflow's branch and commit SHA before using the artifact.
+- Check the branch and commit before using a build artifact.
 - Do not use an ISO from an unknown mirror or file-sharing link.
 - Do not install an unverified image on a computer containing important data.
 - Re-verify after copying the ISO to removable media if you suspect corruption.

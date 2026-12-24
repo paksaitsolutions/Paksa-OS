@@ -2,7 +2,7 @@
 
 ## Prepare installation media
 
-1. Obtain an ISO from a successful project build.
+1. [Download the ISO](Download-and-Verify) and join its parts.
 2. Verify its checksum and GitHub provenance.
 3. Use [balenaEtcher](https://etcher.balena.io) or [Rufus](https://rufus.ie) to write the ISO to a USB drive.
 4. Confirm the target USB device. Writing the image erases the selected drive.

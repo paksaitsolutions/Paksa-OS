@@ -50,6 +50,7 @@ These features complement one another, but they do not make Paksa OS immune to a
 - [System Requirements](System-Requirements)
 - [Download and Verify](Download-and-Verify)
 - [Install and First Boot](Install-and-First-Boot)
+- [Test on a Real Computer](Test-on-a-Real-Computer)
 - [Desktop and Applications](Desktop-and-Applications)
 - [Paksa AI](Paksa-AI)
 - [Paksa Guard and Company Controls](Paksa-Guard-and-Company-Controls)
