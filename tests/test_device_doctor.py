@@ -272,4 +272,35 @@ class DeviceDoctorTests(unittest.TestCase):
         self.assertEqual(run.call_args.args[0], ["lpstat", "-r"])
         self.assertEqual(run.call_args.kwargs["timeout"], 2)
 
+
+    def test_repair_verification_requires_fresh_target_state(self):
+        base = {"printers": {"service": "active", "scheduler_ready": True, "disabled_queues": []},
+                "bluetooth": {"service": "active", "controller_detected": True, "powered": "yes",
+                              "rfkill_available": True, "soft_blocked": False}}
+        self.assertTrue(DOCTOR.verify_repair("cups", base))
+        self.assertTrue(DOCTOR.verify_repair("bluetooth", base))
+        self.assertTrue(DOCTOR.verify_repair("bluetooth_radio", base, "device-doctor-bluetooth-power"))
+        self.assertTrue(DOCTOR.verify_repair("bluetooth_radio", base, "device-doctor-bluetooth-unblock"))
+        self.assertTrue(DOCTOR.verify_repair("queue", base, queue_name="Office_Printer"))
+
+    def test_repair_verification_fails_closed_for_incomplete_or_unavailable_data(self):
+        self.assertFalse(DOCTOR.verify_repair("cups", {}))
+        self.assertFalse(DOCTOR.verify_repair("cups", {"printers": {"service": "active"}}))
+        self.assertFalse(DOCTOR.verify_repair("bluetooth_radio", {
+            "bluetooth": {"controller_detected": True, "powered": "yes"}} ,
+            "device-doctor-bluetooth-power"))
+        self.assertFalse(DOCTOR.verify_repair("queue", {
+            "printers": {"disabled_queues": []}}, queue_name=None))
+        self.assertFalse(DOCTOR.verify_repair("unknown", {
+            "printers": {}, "bluetooth": {}}))
+
+    def test_repair_verification_rejects_successful_command_without_state_change(self):
+        still_disabled = {"printers": {"service": "active", "scheduler_ready": True,
+                                       "disabled_queues": ["Office_Printer"]}, "bluetooth": {}}
+        self.assertFalse(DOCTOR.verify_repair("queue", still_disabled, queue_name="Office_Printer"))
+        radio_still_blocked = {"printers": {}, "bluetooth": {
+            "rfkill_available": True, "soft_blocked": True}}
+        self.assertFalse(DOCTOR.verify_repair("bluetooth_radio", radio_still_blocked,
+                                              "device-doctor-bluetooth-unblock"))
+
 if __name__ == "__main__": unittest.main()
