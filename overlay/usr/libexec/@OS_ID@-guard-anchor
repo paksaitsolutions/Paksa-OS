@@ -44,18 +44,38 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def secure_regular(path, owner=0, max_mode=0o022, max_size=None):
-    info = os.stat(path, follow_symlinks=False)
-    if not stat.S_ISREG(info.st_mode) or info.st_uid != owner or info.st_mode & max_mode:
-        raise AnchorError(f"unsafe file ownership, type or permissions: {path}")
-    if max_size is not None and info.st_size > max_size:
-        raise AnchorError(f"file is too large: {path}")
-    return info
+def secure_read(path, owner=0, max_mode=0o022, max_size=None):
+    """Read one protected file through a no-follow descriptor and verify that descriptor."""
+    flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(path, flags)
+    except FileNotFoundError:
+        raise  # normal for the receipt before the first submission
+    except OSError as error:
+        raise AnchorError(f"cannot safely open protected file: {path}") from error
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != owner or info.st_mode & max_mode:
+            raise AnchorError(f"unsafe file ownership, type or permissions: {path}")
+        if max_size is not None and info.st_size > max_size:
+            raise AnchorError(f"file is too large: {path}")
+        chunks = []
+        total = 0
+        while True:
+            chunk = os.read(fd, min(65536, (max_size + 1 - total) if max_size is not None else 65536))
+            if not chunk:
+                break
+            total += len(chunk)
+            if max_size is not None and total > max_size:
+                raise AnchorError(f"file is too large: {path}")
+            chunks.append(chunk)
+        return b"".join(chunks)
+    finally:
+        os.close(fd)
 
 
 def load_config(path=CONFIG):
-    secure_regular(path, max_size=16384)
-    value = json.loads(Path(path).read_text(encoding="utf-8"))
+    value = json.loads(secure_read(path, max_size=16384))
     if not isinstance(value, dict) or value.get("schema") != 1 or value.get("enabled") is not True:
         raise AnchorError("remote anchoring is not enabled by an administrator")
     url = value.get("url")
@@ -77,8 +97,7 @@ def load_config(path=CONFIG):
 
 def read_receipt(path=RECEIPT):
     try:
-        secure_regular(path, max_size=8192)
-        value = json.loads(Path(path).read_text(encoding="utf-8"))
+        value = json.loads(secure_read(path, max_size=8192))
     except FileNotFoundError:
         return None
     if not isinstance(value, dict):
@@ -117,8 +136,7 @@ def verify_receipt(receipt, public_key, config, min_event=0):
 
 
 def load_public_key(path):
-    secure_regular(path, max_size=8192)
-    key = serialization.load_pem_public_key(Path(path).read_bytes())
+    key = serialization.load_pem_public_key(secure_read(path, max_size=8192))
     if not isinstance(key, Ed25519PublicKey):
         raise AnchorError("pinned receipt key must be Ed25519")
     return key
@@ -133,8 +151,7 @@ def open_log(expected_owner):
     try:
         fcntl.flock(lock, fcntl.LOCK_EX)
         try:
-            secure_regular(f"{state}/base.json", expected_owner, max_size=4096)
-            base = json.loads(Path(f"{state}/base.json").read_text(encoding="utf-8"))
+            base = json.loads(secure_read(f"{state}/base.json", expected_owner, max_size=4096))
         except FileNotFoundError:
             base = {"id": 0, "hash": sha(b"")}
         if (not isinstance(base, dict) or type(base.get("id")) is not int or base["id"] < 0
@@ -249,7 +266,7 @@ def submit(config, lines, prior_id, credentials):
     last_checksum = sha(lines[-1])
     key = sha(f"{config['device_id']}:{first}:{last}".encode())
     payload = {"version": 1, "first_event": first, "last_event": last,
-               "event_lines": [line.decode("utf-8") for line in lines],
+               "event_lines": [line[:-1].decode("utf-8") for line in lines],  # the collector adds the line end itself
                "last_checksum": last_checksum, "idempotency_key": key}
     context = ssl.create_default_context(cafile=credentials["client_ca"])
     context.minimum_version = ssl.TLSVersion.TLSv1_2

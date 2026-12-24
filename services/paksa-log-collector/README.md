@@ -98,4 +98,10 @@ The sender is **not enabled by default**. An administrator must create `/etc/pak
 
 The systemd service uses systemd credentials, has no Linux capabilities, a read-only system filesystem, restricted network address families and write access only to Guard state. Network, DNS, TLS, collector rejection or credential errors fail the sender run; they do not stop or delay Guard detection or local event logging. The timer retries on its next scheduled activation. No collector response is executed as a command.
 
-This remains an endpoint sender and receipt-verification preview, not a completed remote-anchoring rollout. The scheduled local receipt/status verifier, Paksa AI read-only status integration, end-to-end mTLS deployment tests, key rotation/revocation procedures and operational alerting remain outstanding. Existing company syslog-over-TLS forwarding is unchanged and is not signed remote anchoring.
+A separate local verifier is now included at `overlay/usr/libexec/@OS_ID@-guard-anchor-check`. It verifies the stored receipt signature and pinned collector/device/key identity, checks the complete local Guard event chain through the acknowledged event, detects truncation or prefix mismatch, and publishes a bounded root-owned status file at `/var/lib/paksa-guard/remote-anchor-integrity.json`. Its sandboxed oneshot service and 15-minute timer are also optional and are not enabled by default. Paksa AI reads this status through its existing read-only security review and never receives keys or invokes the verifier.
+
+After provisioning the sender as above, an administrator may explicitly enable both timers:
+`systemctl enable --now @OS_ID@-guard-anchor.timer @OS_ID@-guard-anchor-check.timer`.
+The checker runs offline and does not contact the collector. It reports **anchored** only through the exact signed receipt event, **pending** when newer local events exist, **stale** when the last receipt is old, and **mismatch/error/unavailable** for their respective failure conditions.
+
+This remains a preview, not a completed remote-anchoring rollout. End-to-end mTLS deployment tests against a separately administered collector, key rotation/revocation procedures and operational alerting remain outstanding. Existing company syslog-over-TLS forwarding is unchanged and is not signed remote anchoring.

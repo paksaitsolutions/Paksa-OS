@@ -1991,6 +1991,75 @@ def _load_paksa_guard_integrity_status():
             'last_checksum': checksum, 'failure_line': failure_line}, ''
 
 
+def _load_paksa_guard_remote_anchor_status():
+    """Read the root-published remote checkpoint result without invoking privileged services."""
+    path = '/var/lib/paksa-guard/remote-anchor-integrity.json'
+    descriptor = -1
+    try:
+        flags = os.O_RDONLY | getattr(os, 'O_CLOEXEC', 0) | getattr(os, 'O_NOFOLLOW', 0)
+        descriptor = os.open(path, flags)
+        info = os.fstat(descriptor)
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0
+                or info.st_mode & 0o022 or info.st_size > 4096):
+            return None, 'The remote checkpoint status is not a safe root-owned file.'
+        with os.fdopen(descriptor, 'r', encoding='utf-8') as source:
+            descriptor = -1
+            payload = json.load(source)
+    except FileNotFoundError:
+        return None, 'No local remote-checkpoint verification result is available. Remote anchoring may be unconfigured or its checker has not run.'
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None, 'The remote checkpoint status could not be read safely.'
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
+    if not isinstance(payload, dict):
+        return None, 'The remote checkpoint status has an invalid structure.'
+    checked_at = payload.get('checked_at')
+    receipt_event_id = payload.get('receipt_event_id')
+    local_events = payload.get('local_events')
+    accepted_at = payload.get('accepted_at')
+    result = payload.get('result')
+    if (type(payload.get('schema')) is not int or payload['schema'] != 1
+            or type(checked_at) is not int or checked_at < 0
+            or type(receipt_event_id) is not int or receipt_event_id < 0
+            or type(local_events) is not int or local_events < 0
+            or type(accepted_at) is not int or accepted_at < 0
+            or result not in ('anchored', 'pending', 'stale', 'unavailable', 'mismatch', 'error')
+            or not all(isinstance(payload.get(field), str) and len(payload[field]) <= 80
+                       for field in ('collector_id', 'device_id', 'key_id'))
+            or not isinstance(payload.get('detail'), str) or len(payload['detail']) > 240
+            or (result in ('anchored', 'pending', 'stale')
+                and (receipt_event_id < 1 or local_events < receipt_event_id or accepted_at < 1))):
+        return None, 'The remote checkpoint status failed schema validation.'
+    if checked_at > int(time.time()) + 300 or accepted_at > checked_at + 300:
+        return None, 'The remote checkpoint status has an invalid future timestamp.'
+    return payload, ''
+
+
+def _paksa_guard_remote_anchor_note():
+    status, error = _load_paksa_guard_remote_anchor_status()
+    if error:
+        return 'Remote Guard anchoring: NOT AVAILABLE — ' + error
+    checked = time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(status['checked_at']))
+    age = max(0, int(time.time()) - status['checked_at'])
+    if status['result'] == 'mismatch':
+        return f"Remote Guard anchoring: MISMATCH — {status['detail']} (checked {checked}). Treat the local log as untrusted."
+    if status['result'] == 'error':
+        return f"Remote Guard anchoring: VERIFICATION ERROR — {status['detail']} (checked {checked}). Integrity is unknown."
+    if age > 26 * 3600:
+        return f"Remote Guard anchoring: STATUS STALE — last local verification {checked}; do not treat this as a current pass."
+    if status['result'] == 'unavailable':
+        return 'Remote Guard anchoring: NOT CONFIGURED OR NO SIGNED RECEIPT — ' + status['detail']
+    accepted = time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(status['accepted_at']))
+    if status['result'] == 'pending':
+        pending = max(0, status['local_events'] - status['receipt_event_id'])
+        return (f"Remote Guard anchoring: PENDING — signed checkpoint through event {status['receipt_event_id']}; "
+                f"{pending} newer local events are not yet anchored. Last receipt {accepted}; collector {status['collector_id']}.")
+    return (f"Remote Guard anchoring: ANCHORED through event {status['receipt_event_id']} "
+            f"(local events {status['local_events']}; receipt {accepted}; collector {status['collector_id']}). "
+            "This proves the local chain matches the signed receipt only through that event.")
+
+
 def _paksa_guard_integrity_note():
     status, error = _load_paksa_guard_integrity_status()
     if error:
@@ -2012,8 +2081,8 @@ def _paksa_guard_integrity_note():
                      f"(checked {checked}; final checksum {status['last_checksum']}). "
                      "The final record is not independently anchored, so tail edits or truncation cannot be ruled out.")
     return ('Personal feed structure: validated separately. ' + check +
-            ' Cryptographic tamper-proof integrity: NOT ESTABLISHED. The personal feed is a filtered projection, '
-            'and the global chain has no independent trusted tail anchor in this version.')
+            ' Cryptographic tamper-proof integrity: NOT ESTABLISHED by this local hash-link check. The personal feed is a filtered projection.\n' +
+            _paksa_guard_remote_anchor_note())
 
 
 def _format_paksa_guard_alerts():
@@ -2109,7 +2178,7 @@ def handle_local_command(text):
         return True, _format_paksa_guard_alerts()
     if command in ('incident report', 'review security incident', 'show security incident report'):
         return True, _format_paksa_guard_incident_report()
-    if command in ('review guard integrity', 'check guard log integrity', 'show guard verification status'):
+    if command in ('review guard integrity', 'check guard log integrity', 'show guard verification status', 'review remote guard anchoring'):
         return True, _paksa_guard_integrity_note()
     if command in ('help', 'what can you do', 'what can paksa ai do', 'show local commands'):
         return True, (

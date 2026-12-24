@@ -91,6 +91,19 @@ class Segments(unittest.TestCase):
         with self.assertRaisesRegex(names["AnchorError"], "no longer keeps"): read(3, expected_owner=me)
         with self.assertRaisesRegex(names["AnchorError"], "shorter"): read(99, expected_owner=me)
 
+    @unittest.skipUnless(cryptography, "python3-cryptography not installed")
+    def test_receipt_check_reads_all_parts(self):
+        check = load("guard-anchor-check")["verify_local"]; names = check.__globals__
+        names["LOG"] = self.g["LOG"]; me = os.getuid(); sha = lambda b: __import__("hashlib").sha256(b).hexdigest()
+        (self.state / "anchor.json").write_text("{}"); self.add(5)
+        third = (self.state / "events-3-3.jsonl").read_bytes(); fields = {"event_id": 3, "event_digest": sha(third)}
+        self.assertEqual(check(fields, me), 5)
+        (self.state / "remote-anchor-receipt.json").write_text(json.dumps(fields)); self.add(1)
+        self.assertEqual(json.loads((self.state / "base.json").read_text())["id"], 3)
+        self.assertEqual(check(fields, me), 6)  # the confirmed event itself is gone, its checksum is not
+        for wrong, text in (({"event_id": 3, "event_digest": "f" * 64}, "conflicts"), ({**fields, "event_id": 2}, "no longer"), ({**fields, "event_id": 9}, "shorter")):
+            with self.assertRaisesRegex(names["VerificationError"], text): check(wrong, me)
+
     def test_console_agent_reads_past_a_rotation(self):
         self.g["KEEP_ARCHIVES"] = 20; self.add(12)
         agent = load("console-agent")["events"]; real = open; real_glob = __import__("glob").glob

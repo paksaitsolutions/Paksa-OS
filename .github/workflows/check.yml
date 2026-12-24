@@ -16,6 +16,8 @@ jobs:
       - run: python3 tests/test_guard_log_integrity.py
       - run: python3 services/paksa-log-collector/tests/test_collector.py
       - run: python3 services/paksa-log-collector/tests/test_endpoint_sender.py
+      - run: python3 services/paksa-log-collector/tests/test_anchor_checkpoint.py
+      - run: python3 services/paksa-log-collector/tests/test_mtls_integration.py
       - run: scripts/check.sh --packages
       - run: scripts/package.sh
       - run: scripts/check-packages.sh
