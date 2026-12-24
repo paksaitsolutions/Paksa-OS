@@ -41,6 +41,9 @@ class Backup(unittest.TestCase):
         self.assertEqual([d["uuid"] for d in self.m["find_drives"](tree)], ["stick", "opened", "whole"])
         self.assertEqual(self.m["find_drives"]({}), [])
 
+    def test_partitions_come_with_their_drive(self):
+        self.assertIn('"-Jbo", "NAME,PATH,', SOURCE)
+
     def test_damaged_settings_and_state(self):
         for bad in ("", "[]", '{"uuid": 5}', '{"uuid":"a","name":"b","folder":"../../etc"}', '{"uuid":"a","name":"b","folder":""}'):
             self.m["write"](f"{self.m['CONFIG']}/backup.json", bad); self.assertEqual(self.m["settings"](), {})
@@ -92,6 +95,15 @@ class Backup(unittest.TestCase):
         m["set_up"]("U-1", "", "blue river 2"); self.assertEqual(m["settings"]()["folder"], folder + "-2")
         # The backup is gone from the drive
         shutil.rmtree(self.drive / "Paksa OS Backup"); self.assertRaisesRegex(m["Problem"], "no longer", m["back_up"])
+
+    @unittest.skipUnless(shutil.which("restic") and os.getuid(), "needs restic and an ordinary user")
+    def test_names_files_that_cannot_be_read(self):
+        m = self.m; (self.home / "good").write_text("x"); (self.home / "secret").write_text("x"); (self.home / "secret").chmod(0)
+        m["set_up"]("U-1", "", "green river"); m["back_up"](); self.assertEqual((m["state"]()["unread"], m["state"]()["error"]), (["secret"], ""))
+
+    def test_files_that_vanish_are_not_missed(self):
+        (self.home / "here").touch(); say = lambda n: json.dumps({"message_type": "error", "error": {"message": "x"}, "item": f"{self.home}/{n}"})
+        self.assertEqual(self.m["unreadable"]("\n".join([say("gone"), say("here"), "odd", "[]", '{"message_type":"error"}'])), ["here"])
 
     @unittest.skipUnless(shutil.which("restic"), "restic is not installed")
     def test_full_or_damaged_drive(self):

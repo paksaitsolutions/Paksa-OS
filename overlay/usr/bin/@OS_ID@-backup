@@ -72,7 +72,8 @@ def find_drives(tree):
 
 
 def drives():
-    r = subprocess.run(["lsblk", "-Jbo", "PATH,UUID,LABEL,FSTYPE,SIZE,MOUNTPOINTS,HOTPLUG,TRAN,RO"], capture_output=True, text=True)
+    # Without NAME the answer is a flat list that does not tell which partition is on which drive.
+    r = subprocess.run(["lsblk", "-Jbo", "NAME,PATH,UUID,LABEL,FSTYPE,SIZE,MOUNTPOINTS,HOTPLUG,TRAN,RO"], capture_output=True, text=True)
     try: return find_drives(json.loads(r.stdout))
     except ValueError: return []
 
@@ -192,10 +193,10 @@ def copy(place, say):
             except ValueError: continue
             if m.get("message_type") == "status": say(f"{100 * number(m.get('percent_done')):.0f}")
             elif m.get("message_type") == "summary": summary = m
-        code = p.wait(); p.stdout.close(); errors.seek(0); wrong = errors.read()[-4000:]
-    if code not in (0, 3) or not summary.get("snapshot_id"): print(wrong, file=sys.stderr); raise Problem(explain(wrong))  # 3: done, but some files could not be read
+        code = p.wait(); p.stdout.close(); errors.seek(0); wrong = errors.read()
+    if code not in (0, 3) or not summary.get("snapshot_id"): print(wrong[-4000:], file=sys.stderr); raise Problem(explain(wrong))  # 3: done, but some files could not be read
     old = state(); total = number(summary.get("total_files_processed"))
-    remember(last=now, files=total, error="", unread=code == 3)
+    remember(last=now, files=total, error="", unread=unreadable(wrong)[:200])
     if strange(number(old.get("files")), summary):
         remember(strange=now); tell("Most of your files changed since the last backup", "If you did not do this yourself, something may be locking or deleting them. Older versions are safe in your backup: unplug the drive now and open Backup later to get them back.")
     say("clean")
@@ -206,6 +207,16 @@ def copy(place, say):
         remember(cleaned=now)
     except Problem as e:  # the new version is stored already
         if "in use" not in str(e): raise Problem("Your files were copied, but the backup on the drive may be damaged. Start a new backup, on another drive if you can.") from None
+
+
+def unreadable(messages):
+    """The files that restic could not read. Not those that were gone a moment later, such as temporary ones."""
+    found = []
+    for line in messages.splitlines():
+        try: m = json.loads(line)
+        except ValueError: continue
+        if isinstance(m, dict) and m.get("message_type") == "error" and isinstance(m.get("item"), str) and os.path.lexists(m["item"]): found.append(os.path.relpath(m["item"], HOME))
+    return sorted(set(found))
 
 
 def due(remembered, now): return not 0 <= now - number(remembered.get("last")) < 20 * 3600 and not 0 <= now - number(remembered.get("error_time")) < 3600
@@ -335,7 +346,7 @@ def window():
         if not s: pages.setCurrentWidget(first); return show_drives()
         last = number(st.get("last")); title.setText(f"Last backup {when(last)}" if last else "No backup yet"); pages.setCurrentWidget(second)
         about.setText(f"Your files go to “{s['name']}” once a day when it is connected. You don’t have to do anything.\n\nUnplug the drive when you don’t need it, so that nothing on this computer can reach it."
-                      + ("\n\nSome files could not be read and are not in the backup." if st.get("unread") else ""))
+                      + (f"\n\nNot in the backup, because they could not be read: {', '.join(map(str, missing[:5]))}{f' and {len(missing) - 5} more' if len(missing) > 5 else ''}." if (missing := st.get("unread")) and isinstance(missing, list) else ""))
         note.setText(problem or (st.get("error") if isinstance(st.get("error"), str) else "") or "")
 
     def run_now():

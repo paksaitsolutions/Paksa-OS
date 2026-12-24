@@ -589,7 +589,7 @@ class Center(QWidget):
     def steps(self):
         """What a new computer needs: [(name, result of a check)], in the order to do them."""
         found = {check: self.results.get(i) for i, check in enumerate(SECURITY)}; able = can_protect(self.results.values()); bad = [what for what, wrong in able if wrong]
-        protected = (WARN if bad else INFO, "Turn on your protections", ", ".join(PROTECT[w][0] for w, _ in able) + ".", "Choose", "protect") if able else (GOOD, "Your protections are on", "Firewall, attack detection and updates work by themselves.", None, None)
+        protected = (WARN if bad else INFO, "Turn on your protections" if bad else "Add more protection", ". ".join(PROTECT[w][0] for w, _ in able) + ".", "Choose", "protect") if able else (GOOD, "Your protections are on", "Firewall, attack detection and updates work by themselves.", None, None)
         phone = found.get(check_phone)
         if phone and phone[0] == GOOD: phone = (INFO, "Connect your phone, if you like", "Share files, photos and notifications over your own network. Skip this if you don’t need it.", "Connect", "phone")
         elif phone: phone = (GOOD, "Your phone can connect", "You approve each phone yourself.", "Open", "phone")
