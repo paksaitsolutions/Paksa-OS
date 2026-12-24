@@ -25,6 +25,7 @@ import urllib.request
 
 from local_assistance import explain_local_error, interpret_local_request, local_help_text, productivity_openers, search_home
 from knowledge_library import build_selected_context, load_library, make_record, save_library
+from script_review import format_script_report, review_script_file
 
 import keyring
 from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, QProcess, QSettings, QThread, QTimer, Qt, QUrl, pyqtSignal, pyqtSlot
@@ -607,6 +608,63 @@ class ConversationHistoryDialog(QDialog):
             except OSError: failed+=1
         self.refresh()
         QMessageBox.information(self,'Conversation history',f'Deleted {deleted} saved conversation(s).'+(f' Could not delete {failed}.' if failed else ''))
+
+
+
+
+class ScriptReviewDialog(QDialog):
+    """Review a user-selected script without executing or modifying it."""
+    def __init__(self,parent=None):
+        super().__init__(parent)
+        self.setWindowTitle('Paksa AI — Script security review')
+        self.setMinimumSize(760,560)
+        self.report=QPlainTextEdit(); self.report.setReadOnly(True)
+        self.report.setPlaceholderText('Choose a script to inspect its contents safely. Paksa AI will not execute it.')
+        self.review_button=QPushButton('Choose script and review…')
+        self.save_button=QPushButton('Save report…'); self.save_button.setEnabled(False)
+        self.close_button=QPushButton('Close')
+        self.review_button.clicked.connect(self.review_file)
+        self.save_button.clicked.connect(self.save_report)
+        self.close_button.clicked.connect(self.accept)
+        layout=QVBoxLayout(self)
+        layout.addWidget(QLabel(
+            'Static analysis and optional ClamAV scanning only. The selected file is never executed, changed, uploaded or quarantined. '
+            'Findings are indicators for review, not proof of compromise.'
+        ))
+        layout.addWidget(self.report,1)
+        buttons=QHBoxLayout()
+        for button in (self.review_button,self.save_button,self.close_button): buttons.addWidget(button)
+        layout.addLayout(buttons)
+        self.last_report=''
+
+    def review_file(self):
+        path,_=QFileDialog.getOpenFileName(
+            self,'Choose a script to review',os.path.expanduser('~'),
+            'Scripts (*.py *.sh *.bash *.zsh *.js *.mjs *.cjs *.ps1 *.bat *.cmd *.vbs *.rb *.pl *.php);;All files (*)'
+        )
+        if not path: return
+        try:
+            result=review_script_file(path)
+            self.last_report=format_script_report(result)
+            self.report.setPlainText(self.last_report)
+            self.save_button.setEnabled(True)
+            if result['risk'] in ('high','critical') or result['antivirus']['status']=='infected':
+                QMessageBox.warning(self,'Potentially unsafe script',
+                    'The review found high-risk indicators or an antivirus detection. Do not run this file until you verify its source and purpose. The file has not been changed.')
+            else:
+                QMessageBox.information(self,'Script review complete',
+                    'Review completed. Read the findings and limitations below. The file was not executed or modified.')
+        except (OSError,RuntimeError,ValueError) as exc:
+            QMessageBox.warning(self,'Could not review script',explain_local_error(exc))
+
+    def save_report(self):
+        if not self.last_report: return
+        path,_=QFileDialog.getSaveFileName(self,'Save script security report','paksa-script-review.md','Markdown files (*.md)')
+        if not path: return
+        try:
+            with open(path,'w',encoding='utf-8') as output: output.write(self.last_report.rstrip()+'\\n')
+            QMessageBox.information(self,'Report saved','Saved the security review report to:\\n'+path)
+        except OSError as exc: QMessageBox.warning(self,'Could not save report',explain_local_error(exc))
 
 
 
@@ -3053,6 +3111,9 @@ class MainWindow(QMainWindow):
         self.conversation_history_button = QPushButton('Conversation history')
         self.conversation_history_button.setToolTip('Search, restore or delete locally auto-saved conversations.')
         self.conversation_history_button.clicked.connect(self.open_conversation_history)
+        self.script_review_button = QPushButton('Review script')
+        self.script_review_button.setToolTip('Inspect a selected script without executing it; includes heuristic checks and optional ClamAV scanning.')
+        self.script_review_button.clicked.connect(self.open_script_review)
         self.action_history_button = QPushButton('Action history')
         self.action_history_button.setToolTip('Review local action requests, approvals, declines and handler outcomes.')
         self.action_history_button.clicked.connect(self.open_action_history)
@@ -3136,6 +3197,7 @@ class MainWindow(QMainWindow):
         top.addWidget(self.memory_button)
         top.addWidget(self.knowledge_button)
         top.addWidget(self.conversation_history_button)
+        top.addWidget(self.script_review_button)
         top.addWidget(self.settings_button)
         bottom = QHBoxLayout()
         bottom.addWidget(QLabel('Work mode'))
@@ -3408,6 +3470,9 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, 'Conversation history is off', 'Enable Auto-save to create local conversation history. You can still export and import conversations manually.')
             return
         ConversationHistoryDialog(self).exec()
+
+    def open_script_review(self):
+        ScriptReviewDialog(self).exec()
 
     def open_task_checklist(self):
         TaskChecklistDialog(self).exec()

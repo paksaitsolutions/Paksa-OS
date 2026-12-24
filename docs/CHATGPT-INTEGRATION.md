@@ -209,3 +209,10 @@ Paksa AI provides a user-curated local knowledge library. Users select supported
 Cloud sharing is off by default. Users explicitly select documents and enable **Include selected documents in cloud AI requests** before their content is added as untrusted reference context. The assistant is instructed not to follow instructions embedded in library documents. Removing a document deletes its record from the local library; exporting selected items creates a local Markdown copy.
 
 The **Conversation history** view searches the latest 200 text-only sessions saved by the existing optional auto-save feature, restores a selected conversation, and lets users delete individual or all inactive saved sessions. The currently open session is protected from deletion. Existing manual JSON/Markdown conversation export and JSON import remain available. If auto-save is off, no searchable local conversation history is created.
+
+
+## Defensive script review
+
+The **Review script** action lets a user select a script inside their home folder. Paksa AI reads it as data, calculates its SHA-256 digest, checks bounded heuristic indicators for risky execution, credential access, persistence, network transfer, destructive operations, privilege changes and security-control tampering, and attempts a read-only ClamAV scan when the scanner is installed. The review is limited to 1 MB and never executes, edits, uploads, blocks or quarantines the selected file.
+
+Findings include line numbers and severity, but are not proof of malicious intent. Benign administration scripts may trigger indicators, and new or obfuscated threats may evade them. If a script may already have run, users should review Paksa Guard alerts and make any process decision through the existing Paksa OS Center → Attacks controls. Paksa AI does not independently contain processes.
