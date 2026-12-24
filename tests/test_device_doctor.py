@@ -558,4 +558,31 @@ class DeviceDoctorTests(unittest.TestCase):
         self.assertIn("No standard USB imaging-class interface was found", guidance)
         self.assertIn("does not rule out vendor-specific USB protocols", guidance)
 
-if __name__ == "__main__": unittest.main()
+
+    def test_sane_backend_inventory_lists_installed_and_enabled_backends(self):
+        with tempfile.TemporaryDirectory() as directory:
+            library = Path(directory) / "libsane-airscan.so.1"
+            library.touch()
+            config = Path(directory) / "dll.conf"
+            config.write_text("# comment\\nairscan\\npixma # local\\nairscan\\ninvalid backend\\n", encoding="utf-8")
+            with patch.object(DOCTOR.glob, "glob", return_value=[str(library)]):
+                result = DOCTOR._sane_backend_inventory(str(config))
+        self.assertTrue(result["config_available"])
+        self.assertEqual(result["installed_backends"], ["airscan"])
+        self.assertEqual(result["enabled_backends"], ["airscan", "pixma"])
+
+    def test_sane_backend_inventory_fails_closed_when_config_and_libraries_unavailable(self):
+        with patch.object(DOCTOR.glob, "glob", return_value=[]):
+            result = DOCTOR._sane_backend_inventory("/path/that/does/not/exist/dll.conf")
+        self.assertFalse(result["config_available"])
+        self.assertEqual(result["installed_backends"], [])
+        self.assertEqual(result["enabled_backends"], [])
+
+    def test_scanner_guidance_reports_backend_inventory_without_claiming_compatibility(self):
+        guidance = DOCTOR.scanner_setup_guidance({
+            "devices": [], "usb_devices": [],
+            "backend_inventory": {"config_available": True,
+                "installed_backends": ["airscan", "pixma"], "enabled_backends": ["airscan"]}})
+        self.assertIn("Installed SANE backends: airscan, pixma", guidance)
+        self.assertIn("Enabled backends in dll.conf: airscan", guidance)
+\nif __name__ == "__main__": unittest.main()
