@@ -19,7 +19,7 @@ from display_diagnostics import collect_display, format_display, open_display_se
 from startup_diagnostics import collect_startup, format_startup
 from power_diagnostics import collect_power, format_power
 from package_diagnostics import collect_package_health, format_package_health
-from device_doctor import (diagnose_devices, format_device_diagnostics,
+from device_doctor import (diagnose_devices, format_device_diagnostics, verify_repair,
                            printer_setup_guidance, launch_printer_setup,
                            scanner_setup_guidance, launch_scanner_app,
                            bluetooth_pairing_guidance, launch_bluetooth_settings)
@@ -724,9 +724,17 @@ def window():
         def finish_repair():
             if len(outcome) < 2: return
             poll.stop(); repaired, detail = outcome[0]; checked, result = outcome[1]
-            prefix = ("Printer queue re-enable request completed." if kind == "queue" else
-                      "Bluetooth radio repair request completed." if kind == "bluetooth_radio" else
-                      "Service start request completed.") if repaired else "Repair was not completed: {}.".format(detail)
+            verified = checked and repaired and verify_repair(kind, result, action=action, queue_name=queue_name)
+            if not repaired:
+                prefix = "Repair request failed: {}.".format(detail)
+            elif not checked:
+                prefix = "Repair command returned successfully, but fresh verification could not run. Status is not verified."
+            elif verified:
+                prefix = ("Printer queue re-enabled and verified." if kind == "queue" else
+                          "Bluetooth radio state restored and verified." if kind == "bluetooth_radio" else
+                          "Service started and verified.")
+            else:
+                prefix = "Repair command returned successfully, but the requested device state was not verified. Review the findings below; no success is claimed."
             doctor_result.setPlainText(prefix + "\n\n" + (format_device_diagnostics(result) if checked else "Verification could not complete: " + str(result)))
             if checked:
                 doctor_actions.update({"cups": result["printers"].get("repair"), "bluetooth": result["bluetooth"].get("service_repair"), "bluetooth_radio": result["bluetooth"].get("radio_repair"), "disabled_queues": result["printers"].get("disabled_queues", []), "printer_status": result["printers"]})
