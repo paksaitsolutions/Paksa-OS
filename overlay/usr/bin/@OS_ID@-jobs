@@ -582,7 +582,7 @@ def window():
                 bluetooth_fix_button.setEnabled(bool(doctor_actions["bluetooth"]))
             else:
                 doctor_result.setPlainText("Device diagnostics could not complete: " + result)
-                cups_fix_button.setEnabled(False); bluetooth_fix_button.setEnabled(False)
+                cups_fix_button.setEnabled(False); bluetooth_fix_button.setEnabled(False); enable_queue_button.setEnabled(False)
             doctor_button.setEnabled(True); doctor_button.setText("Diagnose printers and Bluetooth"); poll.deleteLater()
         poll.timeout.connect(finish); poll.start()
     def repair_device_service(kind, queue_name=None):
@@ -592,14 +592,16 @@ def window():
             action = "device-doctor-cups-enable"
             action_args = [action, queue_name]
             description = "Re-enable printer queue {}? Pending print jobs will be kept.".format(queue_name)
+            progress_text = "Requesting administrator approval to re-enable printer queue {}…".format(queue_name)
         elif action in ("device-doctor-cups-start", "device-doctor-bluetooth-start"):
             action_args = [action]
             service_name = "printing" if kind == "cups" else "Bluetooth"
             description = "Start the {} service? This does not delete print jobs or change device pairings.".format(service_name)
+            progress_text = "Requesting administrator approval to start the {} service…".format(service_name)
         else: return
         if QMessageBox.question(tabs, "Device Doctor", description) != QMessageBox.StandardButton.Yes: return
-        cups_fix_button.setEnabled(False); bluetooth_fix_button.setEnabled(False)
-        doctor_result.setPlainText("Requesting administrator approval to start the {} service…".format(service_name))
+        cups_fix_button.setEnabled(False); bluetooth_fix_button.setEnabled(False); enable_queue_button.setEnabled(False)
+        doctor_result.setPlainText(progress_text)
         outcome = []
         def worker():
             try:
@@ -613,7 +615,7 @@ def window():
         def finish_repair():
             if len(outcome) < 2: return
             poll.stop(); repaired, detail = outcome[0]; checked, result = outcome[1]
-            prefix = "Service start request completed." if repaired else "Service start was not completed: {}.".format(detail)
+            prefix = ("Printer queue re-enable request completed." if kind == "queue" else "Service start request completed.") if repaired else "Repair was not completed: {}.".format(detail)
             doctor_result.setPlainText(prefix + "\n\n" + (format_device_diagnostics(result) if checked else "Verification could not complete: " + str(result)))
             if checked:
                 doctor_actions.update({"cups": result["printers"].get("repair"), "bluetooth": result["bluetooth"].get("repair"), "disabled_queues": result["printers"].get("disabled_queues", [])})

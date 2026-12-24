@@ -32,9 +32,11 @@ def _printers():
     disabled_queues = []
     for line in queue_detail["stdout"].splitlines():
         fields = line.split()
-        if len(fields) >= 4 and fields[0] == "printer" and fields[2] == "is" and fields[3] == "disabled":
+        if queue_detail["returncode"] == 0 and fields and fields[0] == "printer" and (
+                (len(fields) >= 3 and fields[2] == "disabled") or
+                (len(fields) >= 4 and fields[2] == "is" and fields[3] == "disabled")):
             name = fields[1]
-            if len(name) <= 127 and name and all(char.isalnum() or char in "_.-" for char in name):
+            if len(name) <= 127 and name and all(char in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-" for char in name):
                 disabled_queues.append(name)
     driverless_supported = any("everywhere" in line.lower() or "driverless" in line.lower()
                                for line in models["stdout"].splitlines())

@@ -66,7 +66,7 @@ class DeviceDoctorTests(unittest.TestCase):
         with patch.object(DOCTOR, "_service", return_value="active"), patch.object(DOCTOR, "_run") as run:
             run.side_effect = [
                 {"returncode": 0, "stdout": "scheduler is running\n", "stderr": ""},
-                {"returncode": 0, "stdout": "printer Office_Printer is disabled since today - paused\n", "stderr": ""},
+                {"returncode": 0, "stdout": "printer Office_Printer disabled since today - paused\n", "stderr": ""},
                 {"returncode": 0, "stdout": "printer Office_Printer is disabled since today - paused\n  Reason: paper jam\n", "stderr": ""},
                 {"returncode": 0, "stdout": "", "stderr": ""},
                 {"returncode": 0, "stdout": "direct usb://printer\n", "stderr": ""},
