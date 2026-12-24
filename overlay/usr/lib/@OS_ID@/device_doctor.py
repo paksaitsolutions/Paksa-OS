@@ -397,6 +397,32 @@ def _usb_scanner_interfaces(root="/sys/bus/usb/devices"):
     return {"available": True, "interfaces": found[:20]}
 
 
+def _sane_backend_inventory(config_path="/etc/sane.d/dll.conf"):
+    """Report installed SANE backend libraries and configured backend names, read-only."""
+    patterns = ("/usr/lib/sane/libsane-*.so*", "/usr/lib/*/sane/libsane-*.so*",
+                "/usr/local/lib/sane/libsane-*.so*", "/usr/local/lib/*/sane/libsane-*.so*")
+    installed = set()
+    for pattern in patterns:
+        for path in glob.glob(pattern)[:200]:
+            match = re.search(r"libsane-([A-Za-z0-9_-]+)\\.so(?:\\..*)?$", os.path.basename(path))
+            if match:
+                installed.add(match.group(1))
+    enabled = []
+    config_available = False
+    try:
+        with open(config_path, encoding="utf-8") as stream:
+            config_available = True
+            for raw in stream:
+                name = raw.split("#", 1)[0].strip()
+                if name and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", name) and name not in enabled:
+                    enabled.append(name)
+    except OSError:
+        pass
+    return {"config_available": config_available,
+            "enabled_backends": enabled[:100],
+            "installed_backends": sorted(installed)[:100]}
+
+
 def _scanners():
     """Bounded SANE discovery; never opens, modifies or transmits scanner documents."""
     scanimage = shutil.which("scanimage")
@@ -410,15 +436,16 @@ def _scanners():
     usb_devices = [line.strip()[:300] for line in usb["stdout"].splitlines()
                    if line.strip().lower().startswith("found ")][:20]
     usb_interfaces = _usb_scanner_interfaces()
-    return {"scanimage_available": bool(scanimage), "usb_probe_available": bool(finder),
+    backends = _sane_backend_inventory()
+    return {"backend_inventory": backends,
+            "scanimage_available": bool(scanimage), "usb_probe_available": bool(finder),
             "scanimage_checked": listed["returncode"] == 0,
             "usb_probe_checked": usb["returncode"] == 0,
             "devices": devices, "usb_devices": usb_devices,
             "usb_interface_scan_available": usb_interfaces["available"],
             "usb_scanner_interfaces": usb_interfaces["interfaces"],
             "scan_app_available": bool(shutil.which("skanlite")),
-            "network_backend_available": bool(shutil.which("scanimage")) and
-                bool(glob.glob("/usr/lib/*/sane/libsane-airscan.so*"))}
+            "network_backend_available": "airscan" in backends["installed_backends"]}
 
 
 def scanner_setup_guidance(scanner_status):
@@ -433,6 +460,18 @@ def scanner_setup_guidance(scanner_status):
         lines.append("   A USB scanner was seen by the hardware probe, but no usable scanner backend is listed yet.")
     else:
         lines.append("   No usable scanner was discovered. Check the USB cable, power, Wi-Fi/Ethernet and that the scanner is on the same trusted local network.")
+    backend_inventory = scanner_status.get("backend_inventory", {})
+    if isinstance(backend_inventory, dict):
+        installed = backend_inventory.get("installed_backends", [])
+        enabled = backend_inventory.get("enabled_backends", [])
+        if installed:
+            lines.append("   Installed SANE backends: " + ", ".join(installed[:20]) + ".")
+        else:
+            lines.append("   No SANE backend libraries were found in standard library locations, or the inventory is unavailable.")
+        if backend_inventory.get("config_available"):
+            lines.append("   Enabled backends in dll.conf: " + (", ".join(enabled[:20]) if enabled else "none listed") + ".")
+        else:
+            lines.append("   SANE backend configuration (dll.conf) could not be read; enabled state is unknown.")
     interfaces = scanner_status.get("usb_scanner_interfaces", [])
     if scanner_status.get("usb_interface_scan_available") and interfaces:
         lines.append("   USB imaging-class interface(s) detected: " + ", ".join(
