@@ -122,3 +122,7 @@ The package manifest includes fonts for multiple scripts, Chinese/Japanese/Korea
 ## Hardware controls
 
 Paksa OS Center exposes supported actions for phone connectivity, camera control, USB restrictions and other desktop settings. Some changes require administrator authentication. Company policy may override user-level choices on managed computers.
+
+## Device troubleshooting
+
+**Device Doctor** in Paksa Maintenance helps diagnose printers and Bluetooth. It checks the print scheduler, printer queues and discoverable connections, as well as Bluetooth service, adapter, radio and paired-device state. It can offer administrator-approved service startup and verifies the result. It never clears print jobs or removes Bluetooth pairings automatically. See [Device Doctor](Daily-Jobs#device-doctor).

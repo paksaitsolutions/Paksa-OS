@@ -131,3 +131,10 @@ The tool does not change network configuration, restart NetworkManager, scan por
 Hardware Diagnostics is a manual, read-only check in Paksa Maintenance. It reports CPU model and logical core count, memory capacity and availability, battery charge and estimated wear when firmware exposes design/full-capacity values, hardware temperature sensors, and disk SMART overall-health status when smartmontools and device permissions permit. SMART queries use health-only read operations; no self-tests or stress tests are started.
 
 A missing battery is normal on desktops. Missing temperature sensors, SMART support or permissions are reported as unavailable, not as a hardware failure. Generic temperature and battery-wear thresholds are advisory; consult the device manufacturer for model-specific limits. This utility does not write to disks, change firmware settings, or modify power/thermal policies.
+
+
+## Device Doctor
+
+Device Doctor checks printer and Bluetooth problems from a single tab in Paksa Maintenance. For printing it checks the CUPS service and scheduler, configured printer queues, pending jobs and printer connection discovery. For Bluetooth it checks the system service, adapter visibility, radio power/block state and paired devices.
+
+If the print or Bluetooth service is inactive, Device Doctor offers a narrowly scoped **Start service** repair. The user must approve the action and authenticate as an administrator. It then reruns diagnostics to verify the result. It does not clear print queues, delete jobs, remove pairings, install third-party drivers, unblock radios or change device power automatically. When a printer or Bluetooth adapter is not detected, it provides hardware, cable, radio and desktop-settings checks rather than claiming a software repair will fix it.

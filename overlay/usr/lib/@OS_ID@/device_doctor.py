@@ -1,0 +1,90 @@
+"""Read-only printer and Bluetooth diagnostics with explicit, narrow repairs."""
+import os
+import subprocess
+
+
+def _run(args, timeout=6):
+    try:
+        result = subprocess.run(args, capture_output=True, text=True, timeout=timeout, check=False,
+                                env={**os.environ, "LC_ALL": "C"})
+        return {"returncode": result.returncode, "stdout": result.stdout[:24000], "stderr": result.stderr[:2000]}
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return {"returncode": None, "stdout": "", "stderr": type(exc).__name__}
+
+
+def _service(name):
+    result = _run(["systemctl", "is-active", name], timeout=4)
+    state = result["stdout"].strip() if result["returncode"] in (0, 3, 4) else "unknown"
+    return state or "unknown"
+
+
+def _printers():
+    service = _service("cups.service")
+    scheduler = _run(["lpstat", "-r"], timeout=5)
+    queues = _run(["lpstat", "-p", "-d"], timeout=6)
+    jobs = _run(["lpstat", "-o"], timeout=6)
+    devices = _run(["lpinfo", "-v"], timeout=8)
+    queue_lines = [line.strip()[:240] for line in queues["stdout"].splitlines() if line.strip()][:40]
+    job_lines = [line.strip()[:240] for line in jobs["stdout"].splitlines() if line.strip()][:30]
+    device_lines = [line.strip()[:240] for line in devices["stdout"].splitlines() if line.strip()][:30]
+    scheduler_ready = scheduler["returncode"] == 0 and "running" in scheduler["stdout"].lower()
+    return {"service": service, "scheduler_ready": scheduler_ready, "scheduler_detail":
+            (scheduler["stdout"] or scheduler["stderr"] or "CUPS scheduler status unavailable.")[:300],
+            "queues": queue_lines, "pending_jobs": job_lines, "devices": device_lines,
+            "device_scan_available": devices["returncode"] == 0,
+            "repair": "device-doctor-cups-start" if service != "active" else None}
+
+
+def _bluetooth():
+    service = _service("bluetooth.service")
+    show = _run(["bluetoothctl", "show"], timeout=5)
+    listed = _run(["bluetoothctl", "list"], timeout=5)
+    rfkill = _run(["rfkill", "list", "bluetooth"], timeout=4)
+    details = show["stdout"]
+    controller = any(line.strip().startswith("Controller ") for line in listed["stdout"].splitlines())
+    powered = next((line.split(":", 1)[1].strip().lower() for line in details.splitlines()
+                    if line.strip().startswith("Powered:") and ":" in line), "unknown")
+    soft_blocked = any("soft blocked: yes" in line.lower() for line in rfkill["stdout"].splitlines())
+    paired = _run(["bluetoothctl", "devices", "Paired"], timeout=5)
+    paired_lines = [line.strip()[:200] for line in paired["stdout"].splitlines() if line.strip()][:30]
+    return {"service": service, "controller_detected": controller, "powered": powered,
+            "soft_blocked": soft_blocked, "adapter_detail": (details or listed["stdout"] or show["stderr"] or "No Bluetooth controller information returned.")[:500],
+            "paired_devices": paired_lines,
+            "repair": "device-doctor-bluetooth-start" if service != "active" else None}
+
+
+def diagnose_devices():
+    """Collect bounded, local device status. Does not pair, scan, restart or alter devices."""
+    return {"printers": _printers(), "bluetooth": _bluetooth()}
+
+
+def format_device_diagnostics(result):
+    printers, bluetooth = result.get("printers", {}), result.get("bluetooth", {})
+    lines = ["PAKSA OS — DEVICE DOCTOR", "", "PRINTERS"]
+    lines.append("  CUPS service: " + str(printers.get("service", "unknown")).upper())
+    lines.append("  Scheduler: " + ("READY" if printers.get("scheduler_ready") else "NOT READY / UNKNOWN"))
+    lines.append("  " + str(printers.get("scheduler_detail", "")))
+    lines.append("  Configured printers:")
+    lines.extend("    " + item for item in printers.get("queues", []) if item)
+    if not printers.get("queues"): lines.append("    No printer queue details returned. Add or check printers in System Settings → Printers.")
+    lines.append("  Discovered printer connections:")
+    lines.extend("    " + item for item in printers.get("devices", []) if item)
+    if not printers.get("devices"): lines.append("    No discovery results. Check printer power, USB cable, Wi-Fi and local network.")
+    lines.append("  Pending print jobs: " + str(len(printers.get("pending_jobs", []))))
+    lines.extend("    " + item for item in printers.get("pending_jobs", [])[:8])
+    if printers.get("repair"): lines.append("  Suggested safe repair: start the CUPS service (does not clear print jobs).")
+    elif printers.get("pending_jobs"): lines.append("  Some jobs are queued. Review them in Print Manager; Paksa will not delete jobs automatically.")
+    lines += ["", "BLUETOOTH", "  Service: " + str(bluetooth.get("service", "unknown")).upper(),
+              "  Adapter detected: " + ("yes" if bluetooth.get("controller_detected") else "no / unavailable"),
+              "  Radio powered: " + str(bluetooth.get("powered", "unknown")),
+              "  Software blocked: " + ("yes" if bluetooth.get("soft_blocked") else "no / unknown"),
+              "  " + str(bluetooth.get("adapter_detail", ""))]
+    lines.append("  Paired devices: " + str(len(bluetooth.get("paired_devices", []))))
+    lines.extend("    " + item for item in bluetooth.get("paired_devices", []))
+    if bluetooth.get("repair"): lines.append("  Suggested safe repair: start the Bluetooth service. Pairing and radio settings will not be changed.")
+    elif not bluetooth.get("controller_detected"): lines.append("  Check the physical Bluetooth adapter, USB connection, airplane mode and hardware switch.")
+    elif bluetooth.get("soft_blocked"): lines.append("  Bluetooth is blocked by a radio setting. Review the Bluetooth/airplane-mode controls.")
+    elif bluetooth.get("powered") == "no": lines.append("  Turn on Bluetooth in the desktop quick settings, then retry pairing.")
+    lines += ["", "SAFETY", "  Checks are read-only. Paksa never clears print queues, removes pairings, installs unverified drivers or changes radio state automatically.",
+              "  Starting an inactive service requires administrator approval. Re-run diagnostics after a repair to verify the result."]
+    return "\n".join(lines)

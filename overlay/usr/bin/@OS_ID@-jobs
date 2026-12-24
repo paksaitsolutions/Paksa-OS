@@ -14,6 +14,7 @@ from maintenance import CACHE_DAYS, cache_plan, clean_cache, format_bytes
 from storage_tools import scan_storage
 from network_diagnostics import run_diagnostics, format_diagnostics
 from hardware_diagnostics import collect_hardware, format_hardware
+from device_doctor import diagnose_devices, format_device_diagnostics
 from performance import snapshot as performance_snapshot, cpu_percent, process_usage, io_rates, startup_entries, running_services, performance_advice
 
 OS_NAME, OS_ID = "@OS_NAME@", "@OS_ID@"
@@ -550,6 +551,68 @@ def window():
             hardware_button.setEnabled(True); hardware_button.setText("Run hardware diagnostics"); poll.deleteLater()
         poll.timeout.connect(finish_hardware_check); poll.start()
     hardware_button.clicked.connect(diagnose_hardware)
+
+    page9 = QWidget(); box9 = QVBoxLayout(page9); box9.setContentsMargins(20, 16, 20, 16); box9.setSpacing(10)
+    doctor_title = QLabel("Device Doctor"); doctor_font = doctor_title.font(); doctor_font.setPointSize(16); doctor_font.setBold(True); doctor_title.setFont(doctor_font); box9.addWidget(doctor_title)
+    doctor_note = QLabel("Find printer installation, detection and queue problems, plus Bluetooth adapter, radio and service issues. Diagnostics are read-only. Safe service repairs require administrator approval and are verified afterwards."); doctor_note.setWordWrap(True); box9.addWidget(doctor_note)
+    doctor_button = QPushButton("Diagnose printers and Bluetooth"); box9.addWidget(doctor_button)
+    cups_fix_button = QPushButton("Start print service"); cups_fix_button.setEnabled(False); box9.addWidget(cups_fix_button)
+    bluetooth_fix_button = QPushButton("Start Bluetooth service"); bluetooth_fix_button.setEnabled(False); box9.addWidget(bluetooth_fix_button)
+    doctor_result = QTextEdit(); doctor_result.setReadOnly(True); doctor_result.setAccessibleName("Device Doctor results"); doctor_result.setPlaceholderText("Run diagnostics to check printers and Bluetooth."); box9.addWidget(doctor_result, 1)
+    tabs.addTab(page9, QIcon.fromTheme("preferences-devices"), "Device Doctor")
+    doctor_actions = {}
+    def run_device_diagnosis():
+        doctor_button.setEnabled(False); doctor_button.setText("Diagnosing devices…")
+        doctor_result.setPlainText("Checking CUPS, printer queues, printer discovery, Bluetooth service and adapter…")
+        outcome = []
+        def worker():
+            try: outcome.append((True, diagnose_devices()))
+            except Exception as exc: outcome.append((False, type(exc).__name__))
+        threading.Thread(target=worker, name="paksa-device-doctor", daemon=True).start()
+        poll = QTimer(tabs); poll.setInterval(100)
+        def finish():
+            if not outcome: return
+            poll.stop(); ok, result = outcome[0]
+            if ok:
+                doctor_result.setPlainText(format_device_diagnostics(result))
+                doctor_actions.update({"cups": result["printers"].get("repair"), "bluetooth": result["bluetooth"].get("repair")})
+                cups_fix_button.setEnabled(bool(doctor_actions["cups"]))
+                bluetooth_fix_button.setEnabled(bool(doctor_actions["bluetooth"]))
+            else:
+                doctor_result.setPlainText("Device diagnostics could not complete: " + result)
+                cups_fix_button.setEnabled(False); bluetooth_fix_button.setEnabled(False)
+            doctor_button.setEnabled(True); doctor_button.setText("Diagnose printers and Bluetooth"); poll.deleteLater()
+        poll.timeout.connect(finish); poll.start()
+    def repair_device_service(kind):
+        action = doctor_actions.get(kind)
+        if action not in ("device-doctor-cups-start", "device-doctor-bluetooth-start"): return
+        service_name = "printing" if kind == "cups" else "Bluetooth"
+        if QMessageBox.question(tabs, "Device Doctor", "Start the {} service? This does not delete print jobs or change device pairings.".format(service_name)) != QMessageBox.StandardButton.Yes: return
+        cups_fix_button.setEnabled(False); bluetooth_fix_button.setEnabled(False)
+        doctor_result.setPlainText("Requesting administrator approval to start the {} service…".format(service_name))
+        outcome = []
+        def worker():
+            try:
+                repair = subprocess.run(["pkexec", f"/usr/libexec/{OS_ID}-helper", action], capture_output=True, text=True, timeout=90, check=False)
+                outcome.append((repair.returncode == 0, repair.returncode))
+            except (OSError, subprocess.TimeoutExpired) as exc: outcome.append((False, type(exc).__name__))
+            try: outcome.append((True, diagnose_devices()))
+            except Exception as exc: outcome.append((False, type(exc).__name__))
+        threading.Thread(target=worker, name="paksa-device-repair", daemon=True).start()
+        poll = QTimer(tabs); poll.setInterval(150)
+        def finish_repair():
+            if len(outcome) < 2: return
+            poll.stop(); repaired, detail = outcome[0]; checked, result = outcome[1]
+            prefix = "Service start request completed." if repaired else "Service start was not completed: {}.".format(detail)
+            doctor_result.setPlainText(prefix + "\n\n" + (format_device_diagnostics(result) if checked else "Verification could not complete: " + str(result)))
+            if checked:
+                doctor_actions.update({"cups": result["printers"].get("repair"), "bluetooth": result["bluetooth"].get("repair")})
+                cups_fix_button.setEnabled(bool(doctor_actions["cups"])); bluetooth_fix_button.setEnabled(bool(doctor_actions["bluetooth"]))
+            doctor_button.setEnabled(True); poll.deleteLater()
+        poll.timeout.connect(finish_repair); poll.start()
+    doctor_button.clicked.connect(run_device_diagnosis)
+    cups_fix_button.clicked.connect(lambda: repair_device_service("cups"))
+    bluetooth_fix_button.clicked.connect(lambda: repair_device_service("bluetooth"))
 
     def scan_storage_folder():
         folder = QFileDialog.getExistingDirectory(tabs, "Choose a folder to analyze", HOME)

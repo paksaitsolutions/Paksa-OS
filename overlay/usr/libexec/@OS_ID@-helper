@@ -36,6 +36,8 @@ case "${1:-}" in
     echo 'install uvcvideo /bin/false' > "$camera"; chmod 644 "$camera"
     modprobe -r uvcvideo || true ;;   # still in use: takes effect after a restart
   camera-on) rm -f "$camera"; modprobe uvcvideo ;;
+  device-doctor-cups-start) exec systemctl start cups.service ;;
+  device-doctor-bluetooth-start) exec systemctl start bluetooth.service ;;
   guard-on) exec systemctl enable --now @OS_ID@-guard.service @OS_ID@-guard-verify.timer ;;
   guard-stop|guard-continue) exec /usr/libexec/@OS_ID@-guard --resolve "${1#guard-}" "${2:?}" ;;
   network-off) exec nmcli networking off ;;   # stays off after a restart
