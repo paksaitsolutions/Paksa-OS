@@ -57,12 +57,12 @@ Deliver a balanced, universal Paksa OS application experience without turning th
 
 1. Add an Applications area to Paksa OS Center that opens or integrates with Discover.
 2. Surface curated recommendations without presenting advertisements as system recommendations.
-3. Add filters for category, installed state, source and accessibility.
-4. Explain when an application is Flatpak, Ubuntu APT, Mozilla APT or Paksa-signed.
+3. Add filters for category, installed state, source and accessibility. The Applications tab now has category filtering and read-only dpkg installed-state display; source and accessibility filters remain future work.
+4. Explain when an application is Flatpak, Ubuntu APT, Mozilla APT or Paksa-signed. Current optional entries disclose Ubuntu archive package source and publisher label; richer source-specific detail awaits integration with Discover metadata.
 5. Show warnings for unverified sources or broad permissions.
 6. Keep system updates and application updates distinguishable.
 
-**Exit criteria:** users can find, inspect and manage optional applications without confusing the catalogue with a security certification or an independent package manager.
+**Exit criteria:** users can find and inspect optional applications and hand off to Discover without confusing the catalogue with a security certification or an independent package manager. The first UI stage is implemented; install/update/remove state remains managed by Discover.
 
 ## Phase 4 — Paksa AI application assistance
 

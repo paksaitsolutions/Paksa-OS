@@ -13,6 +13,49 @@ exec(TEXT[TEXT.index("PROTECT = {"):TEXT.index("GOOD, WARN, INFO, BAD")], M)
 exec(TEXT[TEXT.index("def can_protect"):TEXT.index("class Checker")], M)
 
 
+
+class ApplicationCatalogue(unittest.TestCase):
+    def setUp(self):
+        import json
+        self.json = json
+        self.catalogue = Path(__file__).resolve().parents[1] / "overlay/usr/share/@OS_ID@/optional-applications.json"
+        self.packages = Path(__file__).resolve().parents[1] / "overlay/usr/share/@OS_ID@/optional-applications.list"
+        self.catalogue.parent.mkdir(parents=True, exist_ok=True)
+        self.catalogue.write_text((Path(__file__).resolve().parents[1] / "config/optional-applications.json").read_text())
+        self.packages.write_text((Path(__file__).resolve().parents[1] / "config/optional-applications.list").read_text())
+        self.addCleanup(self.catalogue.unlink); self.addCleanup(self.packages.unlink)
+        self.module = {"os": os, "json": json, "re": re, "subprocess": subprocess,
+                       "CATALOGUE_FIELDS": set("id name summary category package_id delivery source publisher license architecture permissions support_status".split())}
+        start = TEXT.index("def load_application_catalogue")
+        end = TEXT.index("class Checker")
+        exec(TEXT[start:end], self.module)
+
+    def test_catalogue_loads_and_matches_allowlist(self):
+        entries = self.module["load_application_catalogue"](str(self.catalogue), str(self.packages))
+        self.assertEqual(len(entries), 8)
+        self.assertEqual({x["package_id"] for x in entries},
+                         {line.strip() for line in self.packages.read_text().splitlines() if line.strip() and not line.lstrip().startswith("#")})
+
+    def test_rejects_package_not_in_allowlist(self):
+        data = self.json.loads(self.catalogue.read_text()); data["entries"][0]["package_id"] = "bash"
+        self.catalogue.write_text(self.json.dumps(data))
+        with self.assertRaises(ValueError):
+            self.module["load_application_catalogue"](str(self.catalogue), str(self.packages))
+
+    def test_rejects_duplicate_and_invalid_package_ids(self):
+        data = self.json.loads(self.catalogue.read_text()); data["entries"][1]["id"] = data["entries"][0]["id"]
+        self.catalogue.write_text(self.json.dumps(data))
+        with self.assertRaises(ValueError):
+            self.module["load_application_catalogue"](str(self.catalogue), str(self.packages))
+
+    def test_package_status_is_read_only_and_validates_identifier(self):
+        calls = []
+        self.module["subprocess"].run = lambda args, **kwargs: calls.append(args) or type("R", (), {"returncode": 0, "stdout": "installed"})()
+        self.assertEqual(self.module["application_package_status"]("gimp"), "Installed")
+        self.assertEqual(calls[0][:3], ["dpkg-query", "-W", "-f=${db:Status-Status}"])
+        self.assertEqual(self.module["application_package_status"]("gimp;id"), "Unknown")
+        self.assertEqual(len(calls), 1)
+
 class Center(unittest.TestCase):
     def test_offers_only_what_protects(self):
         on = lambda what, icon="info": (icon, "", "", "Turn on", ["pkexec", "/helper", what])

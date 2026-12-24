@@ -3,7 +3,7 @@
 import datetime, glob, json, os, pwd, re, shutil, subprocess, sys
 from PyQt6.QtCore import QFile, QFileSystemWatcher, Qt, QProcess, QThread, QSettings, pyqtSignal
 from PyQt6.QtGui import QIcon
-from PyQt6.QtWidgets import (QApplication, QCheckBox, QFrame, QGridLayout, QHBoxLayout, QDialog, QDialogButtonBox, QLabel, QMessageBox,
+from PyQt6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QDialog, QDialogButtonBox, QLabel, QListWidget, QMessageBox,
     QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QTabWidget, QToolButton, QVBoxLayout, QWidget)
 
 OS_NAME, OS_ID = "@OS_NAME@", "@OS_ID@"
@@ -17,6 +17,62 @@ LOGIN = f"/var/lib/{OS_ID}/company-login.json"  # only on computers that joined 
 CONSOLE = f"/var/lib/{OS_ID}/console.json"
 STORAGE_BLOCKED = f"/run/{OS_ID}-usb-storage/blocked"
 LIVE = "boot=casper" in open("/proc/cmdline").read()
+
+CATALOGUE_FILE = f"/usr/share/{OS_ID}/optional-applications.json"
+OPTIONAL_PACKAGES_FILE = f"/usr/share/{OS_ID}/optional-applications.list"
+CATALOGUE_FIELDS = {"id", "name", "summary", "category", "package_id", "delivery", "source",
+                    "publisher", "license", "architecture", "permissions", "support_status"}
+
+
+def load_application_catalogue(catalogue_path=CATALOGUE_FILE, package_list_path=OPTIONAL_PACKAGES_FILE):
+    """Load bounded, packaged catalogue metadata and enforce the package allowlist."""
+    try:
+        if os.path.getsize(catalogue_path) > 256 * 1024:
+            raise ValueError("catalogue file is too large")
+        with open(catalogue_path, encoding="utf-8") as stream:
+            data = json.load(stream)
+        with open(package_list_path, encoding="utf-8") as stream:
+            allowed = {line.split("#", 1)[0].strip().split()[0]
+                       for line in stream if line.split("#", 1)[0].strip()}
+        if not isinstance(data, dict) or data.get("schema_version") != 1 or data.get("catalogue_id") != "paksa-optional-applications":
+            raise ValueError("unsupported catalogue schema")
+        entries = data.get("entries")
+        if not isinstance(entries, list) or len(entries) > 200:
+            raise ValueError("invalid catalogue entries")
+        seen_ids, seen_packages, valid = set(), set(), []
+        for entry in entries:
+            if not isinstance(entry, dict) or set(entry) != CATALOGUE_FIELDS:
+                raise ValueError("invalid catalogue entry fields")
+            if any(not isinstance(entry[key], str) or not entry[key].strip() or len(entry[key]) > 500 for key in CATALOGUE_FIELDS):
+                raise ValueError("invalid catalogue text field")
+            package = entry["package_id"]
+            if not re.fullmatch(r"[a-z0-9][a-z0-9+.-]{0,127}", package):
+                raise ValueError("invalid package identifier")
+            if entry["delivery"] != "optional" or entry["source"] != "ubuntu-archive" or package not in allowed:
+                raise ValueError("catalogue entry is outside the optional package allowlist")
+            if entry["id"] in seen_ids or package in seen_packages:
+                raise ValueError("duplicate catalogue identifier or package")
+            seen_ids.add(entry["id"]); seen_packages.add(package); valid.append(entry)
+        if seen_packages != allowed:
+            raise ValueError("catalogue and optional package allowlist do not match")
+        return valid
+    except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
+        raise ValueError("The optional application catalogue is unavailable or invalid: " + str(exc)) from exc
+
+
+def application_package_status(package):
+    """Read installed state from dpkg; never install or alter packages."""
+    if not isinstance(package, str) or not re.fullmatch(r"[a-z0-9][a-z0-9+.-]{0,127}", package):
+        return "Unknown"
+    try:
+        result = subprocess.run(["dpkg-query", "-W", "-f=\${db:Status-Status}", "--", package],
+                                capture_output=True, text=True, timeout=5, check=False,
+                                env={**os.environ, "LC_ALL": "C"})
+        return "Installed" if result.returncode == 0 and result.stdout.strip() == "installed" else "Available"
+    except (OSError, subprocess.TimeoutExpired):
+        return "Status unavailable"
+
+
 PROTECT = {  # what “Protect me” can turn on, in plain words
     "firewall-on": ("Firewall", "Blocks connections from other devices that you did not ask for."),
     "guard-on": ("Attack detection", "Watches for ransomware and break-ins, and freezes programs that behave like it."),
@@ -308,11 +364,12 @@ class Center(QWidget):
         self.setWindowTitle(f"{OS_NAME} Center"); self.resize(860, 660)
         self.tabs = QTabWidget()
         self.tabs.addTab(self.welcome_page(), QIcon.fromTheme("go-home"), "Welcome")
+        self.tabs.addTab(self.applications_page(), QIcon.fromTheme("applications-other"), "Applications")
         self.cards, self.summaries, self.results = [], [], {}
         self.tabs.addTab(self.check_page(SECURITY), QIcon.fromTheme("security-high"), "Security")
         self.tabs.addTab(self.check_page(SPEED), QIcon.fromTheme("speedometer"), "Speed")
         self.tabs.addTab(self.attacks_page(), QIcon.fromTheme(GOOD), "Attacks")
-        self.tabs.currentChanged.connect(lambda page: self.show_attacks() if page == 3 else None)
+        self.tabs.currentChanged.connect(lambda page: self.show_attacks() if page == 4 else None)
         self.log = QPlainTextEdit(); self.log.setReadOnly(True); self.log.setMaximumHeight(130); self.log.hide()
         self.trash = QPushButton(QIcon.fromTheme("edit-delete"), "Move these files to the Trash"); self.trash.clicked.connect(self.move_to_trash); self.trash.hide()
         box = QVBoxLayout(self); box.addWidget(self.tabs); box.addWidget(self.log); box.addWidget(self.trash)
@@ -326,9 +383,9 @@ class Center(QWidget):
         if command == "protect":
             return self.protect()
         if command == "security":
-            return self.tabs.setCurrentIndex(1)
+            return self.tabs.setCurrentIndex(2)
         if command == "attacks":
-            return self.tabs.setCurrentIndex(3)
+            return self.tabs.setCurrentIndex(4)
         if not shutil.which(command[0]):
             return QMessageBox.warning(self, OS_NAME, f"{command[0]} is not installed. You can get it from Discover.")
         if command[0] in ("pkexec", "powerprofilesctl", f"/usr/libexec/{OS_ID}-boot-menu"):  # look again afterwards
@@ -344,6 +401,67 @@ class Center(QWidget):
         process = QProcess(self)  # opens the firewall for the local network, after asking for the password
         process.finished.connect(lambda code, _status: opened() if code == 0 else None)
         process.start("pkexec", [HELPER, "phone-on"])
+
+    def applications_page(self):
+        page = QWidget(); box = QVBoxLayout(page); box.setContentsMargins(24, 20, 24, 16); box.setSpacing(10)
+        title = QLabel("Optional applications"); font = title.font(); font.setPointSize(17); font.setBold(True); title.setFont(font)
+        intro = QLabel("Explore useful applications that are not installed by default. Paksa OS Center only displays catalogue information; KDE Discover handles installation, updates and removal.")
+        intro.setWordWrap(True); box.addWidget(title); box.addWidget(intro)
+        self.application_filter = QComboBox()
+        self.application_filter.addItem("All categories", "")
+        self.application_entries = []
+        self.application_details = QLabel("Choose an application to see its details.")
+        self.application_details.setWordWrap(True)
+        self.application_list = QListWidget()
+        self.application_list.currentRowChanged.connect(self.show_application_details)
+        self.application_filter.currentIndexChanged.connect(self.filter_applications)
+        box.addWidget(self.application_filter); box.addWidget(self.application_list, 1)
+        box.addWidget(self.application_details)
+        actions = QHBoxLayout()
+        self.application_open = QPushButton(QIcon.fromTheme("plasmadiscover"), "Open KDE Discover")
+        self.application_open.clicked.connect(lambda: self.launch(["plasma-discover"]))
+        actions.addStretch(1); actions.addWidget(self.application_open); box.addLayout(actions)
+        try:
+            self.application_entries = load_application_catalogue()
+            categories = sorted({entry["category"] for entry in self.application_entries})
+            for category in categories:
+                self.application_filter.addItem(category.replace("-", " ").title(), category)
+            self.filter_applications()
+        except ValueError as exc:
+            self.application_details.setText(str(exc))
+            self.application_open.setEnabled(False)
+        return page
+
+    def filter_applications(self, *_):
+        if not hasattr(self, "application_list"):
+            return
+        selected = self.application_filter.currentData()
+        self.application_list.clear()
+        self.visible_applications = [entry for entry in self.application_entries
+                                     if not selected or entry["category"] == selected]
+        for entry in self.visible_applications:
+            status = application_package_status(entry["package_id"])
+            self.application_list.addItem(f'{entry["name"]}  —  {status}')
+        if self.visible_applications:
+            self.application_list.setCurrentRow(0)
+        else:
+            self.application_details.setText("No applications are listed in this category.")
+
+    def show_application_details(self, row):
+        if row < 0 or row >= len(getattr(self, "visible_applications", [])):
+            return
+        entry = self.visible_applications[row]
+        status = application_package_status(entry["package_id"])
+        self.application_details.setText(
+            f'{entry["name"]}\n{entry["summary"]}\n\n'
+            f'Category: {entry["category"].replace("-", " ").title()}\n'
+            f'Package: {entry["package_id"]}\nSource: {entry["publisher"]} ({entry["source"]})\n'
+            f'License: {entry["license"]}\nArchitecture: {entry["architecture"]}\n'
+            f'Permissions: {entry["permissions"]}\nStatus: {status}\n'
+            f'Support: {entry["support_status"]}\n\n'
+            'Review the package and its source in KDE Discover before installing. '
+            'This catalogue is descriptive and is not a security certification.'
+        )
 
     def welcome_page(self):
         page = QWidget(); box = QVBoxLayout(page); box.setContentsMargins(24, 20, 24, 16); box.setSpacing(14)
@@ -545,8 +663,8 @@ def main():
     if "--autostart" in sys.argv and not QSettings(OS_ID, "center").value("autostart", True, bool):
         return 0
     window = Center()
-    if "--security" in sys.argv: window.tabs.setCurrentIndex(1)
-    if "--attacks" in sys.argv: window.tabs.setCurrentIndex(3)
+    if "--security" in sys.argv: window.tabs.setCurrentIndex(2)
+    if "--attacks" in sys.argv: window.tabs.setCurrentIndex(4)
     window.show()
     if "--scan" in sys.argv:
         window.tabs.setCurrentIndex(1)

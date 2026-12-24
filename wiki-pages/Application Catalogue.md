@@ -70,6 +70,11 @@ These are useful, but should not all be installed in the default image.
 
 The first balanced-image pass moves HomeBank, GIMP, Kdenlive, OBS Studio, KRDC, qBittorrent, KPatience and KMines out of the default manifest. Their package IDs are recorded in config/optional-applications.list; KDE Discover remains the package manager. Their stable IDs and descriptive metadata are recorded in config/optional-applications.json. The catalogue explicitly labels them as Ubuntu archive package candidates, not Paksa-certified applications. This is metadata and discovery groundwork; the graphical catalogue and live installed/update state are not implemented yet. Kamoso, Skanlite, accessibility, language input, printer/scanner support and security components remain in the default image pending hardware and workflow testing.
 
+
+## Paksa OS Center discovery status
+
+The Applications tab reads the packaged JSON catalogue and optional package allowlist. It rejects schema drift, invalid package identifiers, duplicate entries and entries outside the optional allowlist. Installed state is queried read-only through `dpkg-query`; an unavailable query is shown as unavailable rather than guessed. The Open KDE Discover action launches the existing package-management interface. The Center does not install, remove or update packages itself.
+
 ## Security and trust requirements
 
 1. Prefer Ubuntu archive packages and Paksa-signed packages for system integration.

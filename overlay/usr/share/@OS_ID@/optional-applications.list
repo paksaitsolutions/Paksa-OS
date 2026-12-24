@@ -1,0 +1,16 @@
+# Optional desktop applications; not installed in the default ISO.
+# KDE Discover remains the package manager and resolves these through configured trusted sources.
+# Category: Personal finance
+homebank
+# Category: Creative graphics
+gimp
+# Category: Video production and streaming
+kdenlive
+obs-studio
+# Category: Remote desktop
+krdc
+# Category: Downloads
+qbittorrent
+# Category: Games
+kpat
+kmines
