@@ -101,6 +101,45 @@ class NetworkDiagnosticsTests(unittest.TestCase):
         with patch.object(NETWORK.subprocess, "run", side_effect=FileNotFoundError()):
             self.assertEqual(NETWORK.active_connections(), {"status": "unavailable", "connections": []})
 
+
+    def test_wifi_radio_only_offers_software_unblock_when_hardware_clear(self):
+        output = "0: phy0: Wireless LAN\\n\\tSoft blocked: yes\\n\\tHard blocked: no\\n"
+        completed = type("Result", (), {"returncode": 0, "stdout": output, "stderr": ""})()
+        with patch.object(NETWORK.subprocess, "run", return_value=completed) as run:
+            result = NETWORK.wifi_radio_status()
+        self.assertEqual(result["repair"], "connectivity-wifi-unblock")
+        self.assertEqual(run.call_args.args[0], ["rfkill", "list", "wifi"])
+
+    def test_wifi_radio_never_offers_repair_for_hardware_block(self):
+        output = "0: phy0: Wireless LAN\\n\\tSoft blocked: yes\\n\\tHard blocked: yes\\n"
+        completed = type("Result", (), {"returncode": 0, "stdout": output, "stderr": ""})()
+        with patch.object(NETWORK.subprocess, "run", return_value=completed):
+            result = NETWORK.wifi_radio_status()
+        self.assertIsNone(result["repair"])
+        self.assertTrue(result["hard_blocked"])
+
+    def test_wifi_radio_unknown_state_never_offers_repair(self):
+        completed = type("Result", (), {"returncode": 0, "stdout": "0: phy0: Wireless LAN\\n", "stderr": ""})()
+        with patch.object(NETWORK.subprocess, "run", return_value=completed):
+            result = NETWORK.wifi_radio_status()
+        self.assertEqual(result["status"], "unknown")
+        self.assertIsNone(result["repair"])
+
+    def test_wifi_power_and_networking_switches_offer_narrow_repairs(self):
+        disabled = type("Result", (), {"returncode": 0, "stdout": "disabled\\n", "stderr": ""})()
+        with patch.object(NETWORK.subprocess, "run", return_value=disabled) as run:
+            self.assertEqual(NETWORK.wifi_power_status()["repair"], "connectivity-wifi-on")
+            self.assertEqual(run.call_args.args[0], ["nmcli", "radio", "wifi"])
+        with patch.object(NETWORK.subprocess, "run", return_value=disabled) as run:
+            self.assertEqual(NETWORK.networking_status()["repair"], "network-on")
+            self.assertEqual(run.call_args.args[0], ["nmcli", "networking"])
+
+    def test_network_repair_status_unknown_is_not_actionable(self):
+        unavailable = type("Result", (), {"returncode": 1, "stdout": "", "stderr": ""})()
+        with patch.object(NETWORK.subprocess, "run", return_value=unavailable):
+            self.assertIsNone(NETWORK.wifi_power_status()["repair"])
+            self.assertIsNone(NETWORK.networking_status()["repair"])
+
     def test_nmcli_unavailable_is_handled(self):
         with patch.object(NETWORK.subprocess, "run", side_effect=FileNotFoundError()):
             result = NETWORK.active_devices()

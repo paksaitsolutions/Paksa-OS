@@ -55,6 +55,59 @@ def vpn_status(connections):
     return {"status": "active" if active else "inactive", "active": active}
 
 
+def wifi_radio_status():
+    """Read Wi-Fi rfkill state; never offer to override a physical hardware block."""
+    try:
+        result = subprocess.run(["rfkill", "list", "wifi"], capture_output=True,
+                                text=True, timeout=3, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return {"status": "unknown", "soft_blocked": None, "hard_blocked": None, "repair": None}
+    if result.returncode != 0:
+        return {"status": "unknown", "soft_blocked": None, "hard_blocked": None, "repair": None}
+    values = {}
+    for line in result.stdout.splitlines():
+        if ":" not in line:
+            continue
+        key, value = line.split(":", 1)
+        key = key.strip().lower()
+        if key in ("soft blocked", "hard blocked") and value.strip().lower() in ("yes", "no"):
+            values[key] = value.strip().lower() == "yes"
+    soft, hard = values.get("soft blocked"), values.get("hard blocked")
+    repair = "connectivity-wifi-unblock" if soft is True and hard is False else None
+    return {"status": "ok" if soft is not None and hard is not None else "unknown",
+            "soft_blocked": soft, "hard_blocked": hard, "repair": repair}
+
+
+def wifi_power_status():
+    """Read NetworkManager's Wi-Fi radio switch without changing it."""
+    try:
+        result = subprocess.run(["nmcli", "radio", "wifi"], capture_output=True,
+                                text=True, timeout=3, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return {"status": "unknown", "enabled": None, "repair": None}
+    value = result.stdout.strip().lower()
+    if result.returncode != 0 or value not in ("enabled", "disabled"):
+        return {"status": "unknown", "enabled": None, "repair": None}
+    enabled = value == "enabled"
+    return {"status": "ok", "enabled": enabled,
+            "repair": "connectivity-wifi-on" if not enabled else None}
+
+
+def networking_status():
+    """Read NetworkManager's global networking switch."""
+    try:
+        result = subprocess.run(["nmcli", "networking"], capture_output=True,
+                                text=True, timeout=3, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return {"status": "unknown", "enabled": None, "repair": None}
+    value = result.stdout.strip().lower()
+    if result.returncode != 0 or value not in ("enabled", "disabled"):
+        return {"status": "unknown", "enabled": None, "repair": None}
+    enabled = value == "enabled"
+    return {"status": "ok", "enabled": enabled,
+            "repair": "network-on" if not enabled else None}
+
+
 def default_gateway(route_path="/proc/net/route"):
     """Read the IPv4 default route without invoking a shell."""
     try:
@@ -129,7 +182,11 @@ def run_diagnostics():
     network = active_devices()
     connections = active_connections()
     gateway = default_gateway()
+    radio = wifi_radio_status()
+    wifi_power = wifi_power_status()
+    networking = networking_status()
     return {"network_manager": network, "active_connections": connections, "vpn": vpn_status(connections),
+            "wifi_radio": radio, "wifi_power": wifi_power, "networking": networking,
             "gateway": {"address": gateway, **check_gateway(gateway)},
             "dns": check_dns(), "internet_tls": check_tls()}
 
@@ -155,6 +212,19 @@ def format_diagnostics(result):
     else:
         for item in links["connections"][:20]:
             lines.append("  {type} · {device}".format(**item))
+    radio = result.get("wifi_radio", {})
+    lines += ["", "WI-FI RADIO",
+              "  " + radio.get("status", "unknown").upper() +
+              " · software block: " + str(radio.get("soft_blocked", "unknown")) +
+              " · hardware block: " + str(radio.get("hard_blocked", "unknown"))]
+    wifi_power = result.get("wifi_power", {})
+    lines += ["", "WI-FI POWER",
+              "  " + wifi_power.get("status", "unknown").upper() +
+              " · " + ("enabled" if wifi_power.get("enabled") is True else "disabled" if wifi_power.get("enabled") is False else "unknown")]
+    networking = result.get("networking", {})
+    lines += ["", "NETWORKING SWITCH",
+              "  " + networking.get("status", "unknown").upper() +
+              " · " + ("enabled" if networking.get("enabled") is True else "disabled" if networking.get("enabled") is False else "unknown")]
     vpn = result.get("vpn", {})
     lines += ["", "VPN STATUS", "  " + vpn.get("status", "unknown").upper()]
     if vpn.get("active"):
@@ -183,6 +253,14 @@ def format_diagnostics(result):
         lines.append("  A VPN/WireGuard connection is active. If only selected sites fail, compare behavior with your VPN provider's documented settings; do not disable it automatically.")
     elif vpn.get("status") == "inactive":
         lines.append("  No VPN/WireGuard tunnel is reported as active. This is informational; a VPN may not be required.")
+    if radio.get("hard_blocked") is True:
+        lines.append("  Wi-Fi is blocked by a physical hardware switch or firmware setting. Use the laptop's wireless key/switch or firmware settings; Paksa will not override it.")
+    elif radio.get("soft_blocked") is True:
+        lines.append("  Wi-Fi has a software radio block. Use the approved Unblock Wi-Fi action below if you want to clear it.")
+    if wifi_power.get("enabled") is False and radio.get("hard_blocked") is not True:
+        lines.append("  NetworkManager Wi-Fi radio is switched off. You can explicitly approve turning it on.")
+    if networking.get("enabled") is False:
+        lines.append("  NetworkManager global networking is disabled. You can explicitly approve enabling networking.")
     if gateway.get("status") == "fail":
         lines.append("  Check Wi-Fi/Ethernet association, router power and the local network connection.")
     elif dns.get("status") == "fail" and tls.get("status") == "ok":

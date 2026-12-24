@@ -501,6 +501,9 @@ def window():
     network_title = QLabel("Connectivity Assistant"); network_font = network_title.font(); network_font.setPointSize(16); network_font.setBold(True); network_title.setFont(network_font); box7.addWidget(network_title)
     network_note = QLabel("Run a one-time check of Wi-Fi/Ethernet link state, active VPN/WireGuard tunnel presence, default gateway, DNS and verified TLS connectivity. No network settings are changed and no credentials or saved connection profiles are read."); network_note.setWordWrap(True); box7.addWidget(network_note)
     network_button = QPushButton("Run network diagnostics"); box7.addWidget(network_button)
+    wifi_unblock_button = QPushButton("Unblock Wi-Fi radio"); wifi_unblock_button.setEnabled(False); box7.addWidget(wifi_unblock_button)
+    wifi_power_button = QPushButton("Turn Wi-Fi on"); wifi_power_button.setEnabled(False); box7.addWidget(wifi_power_button)
+    network_enable_button = QPushButton("Enable networking"); network_enable_button.setEnabled(False); box7.addWidget(network_enable_button)
     network_result = QTextEdit(); network_result.setReadOnly(True); network_result.setAccessibleName("Network diagnostic results"); network_result.setPlaceholderText("Select Run network diagnostics to begin."); box7.addWidget(network_result, 1)
     tabs.addTab(page7, QIcon.fromTheme("network-wired"), "Network Diagnostics")
     def diagnose_network():
@@ -519,13 +522,74 @@ def window():
                 return
             poll.stop()
             if outcome[0][0]:
-                network_result.setPlainText(format_diagnostics(outcome[0][1]))
+                result = outcome[0][1]
+                network_result.setPlainText(format_diagnostics(result))
+                radio = result.get("wifi_radio", {})
+                wifi_unblock_button.setEnabled(radio.get("repair") == "connectivity-wifi-unblock")
+                wifi_power_button.setEnabled(result.get("wifi_power", {}).get("repair") == "connectivity-wifi-on"
+                                             and radio.get("hard_blocked") is not True
+                                             and radio.get("soft_blocked") is not True)
+                network_enable_button.setEnabled(result.get("networking", {}).get("repair") == "network-on")
             else:
                 network_result.setPlainText("Diagnostics could not complete: {}".format(outcome[0][1]))
+                wifi_unblock_button.setEnabled(False); wifi_power_button.setEnabled(False); network_enable_button.setEnabled(False)
             network_button.setEnabled(True); network_button.setText("Run network diagnostics")
             poll.deleteLater()
         poll.timeout.connect(finish_network_check); poll.start()
+    def repair_network(action):
+        choices = {
+            "connectivity-wifi-unblock": ("Remove the Wi-Fi software radio block? A physical hardware block will not be changed.", "Wi-Fi radio unblock"),
+            "connectivity-wifi-on": ("Turn on the Wi-Fi radio? This does not select a network or reveal saved credentials.", "Turn Wi-Fi on"),
+            "network-on": ("Enable NetworkManager networking? Existing network and VPN connections may reconnect.", "Enable networking"),
+        }
+        if action not in choices:
+            return
+        description, title = choices[action]
+        if QMessageBox.question(tabs, title, description) != QMessageBox.StandardButton.Yes:
+            return
+        for button in (network_button, wifi_unblock_button, wifi_power_button, network_enable_button):
+            button.setEnabled(False)
+        network_result.setPlainText("Requesting administrator approval for the selected network repair…")
+        outcome = []
+        def worker():
+            try:
+                repair = subprocess.run(["pkexec", f"/usr/libexec/{OS_ID}-helper", action],
+                                        capture_output=True, text=True, timeout=60, check=False)
+                outcome.append((repair.returncode == 0, repair.returncode))
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                outcome.append((False, type(exc).__name__))
+            try:
+                outcome.append((True, run_diagnostics()))
+            except Exception as exc:
+                outcome.append((False, type(exc).__name__))
+        threading.Thread(target=worker, name="paksa-connectivity-repair", daemon=True).start()
+        poll = QTimer(tabs); poll.setInterval(150)
+        def finish():
+            if len(outcome) < 2:
+                return
+            poll.stop()
+            repaired, detail = outcome[0]
+            checked, result = outcome[1]
+            prefix = "Repair request completed." if repaired else "Repair was not completed: {}.".format(detail)
+            network_result.setPlainText(prefix + "\\n\\n" +
+                                        (format_diagnostics(result) if checked else
+                                         "Verification could not complete: " + str(result)))
+            if checked:
+                radio = result.get("wifi_radio", {})
+                wifi_unblock_button.setEnabled(radio.get("repair") == "connectivity-wifi-unblock")
+                wifi_power_button.setEnabled(result.get("wifi_power", {}).get("repair") == "connectivity-wifi-on"
+                                             and radio.get("hard_blocked") is not True
+                                             and radio.get("soft_blocked") is not True)
+                network_enable_button.setEnabled(result.get("networking", {}).get("repair") == "network-on")
+            else:
+                wifi_unblock_button.setEnabled(False); wifi_power_button.setEnabled(False); network_enable_button.setEnabled(False)
+            network_button.setEnabled(True); network_button.setText("Run network diagnostics")
+            poll.deleteLater()
+        poll.timeout.connect(finish); poll.start()
     network_button.clicked.connect(diagnose_network)
+    wifi_unblock_button.clicked.connect(lambda: repair_network("connectivity-wifi-unblock"))
+    wifi_power_button.clicked.connect(lambda: repair_network("connectivity-wifi-on"))
+    network_enable_button.clicked.connect(lambda: repair_network("network-on"))
 
     page8 = QWidget(); box8 = QVBoxLayout(page8); box8.setContentsMargins(20, 16, 20, 16); box8.setSpacing(10)
     hardware_title = QLabel("Hardware Diagnostics"); hardware_font = hardware_title.font(); hardware_font.setPointSize(16); hardware_font.setBold(True); hardware_title.setFont(hardware_font); box8.addWidget(hardware_title)

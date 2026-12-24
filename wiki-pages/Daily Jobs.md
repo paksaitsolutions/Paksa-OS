@@ -155,3 +155,8 @@ Device Doctor distinguishes an inactive Bluetooth service, a software rfkill blo
 Connectivity Assistant extends Network Diagnostics with a focused view of Wi-Fi and Ethernet interface states and active VPN/WireGuard tunnel presence. It reads only NetworkManager's active connection type and device fields; it does not read saved connection profiles, passwords, private keys or VPN credentials. The report combines link state with the existing gateway, DNS and verified TLS probes, then gives cautious next-step guidance for disconnected wireless/wired links and active VPN tunnels.
 
 All checks are manually started, bounded and read-only. No network service is restarted, no connection is disconnected, no VPN is disabled, and no DNS, route, firewall or adapter settings are changed. An inactive VPN is informational and is not treated as a fault.
+
+
+### Approved Wi-Fi recovery
+
+Connectivity Assistant can identify three narrowly defined switch states and offer separate, administrator-approved repairs: remove a **software** Wi-Fi rfkill block, turn on NetworkManager's Wi-Fi radio, or re-enable NetworkManager networking. It never offers to clear a physical hardware/firmware block, and unknown or incomplete radio status is not actionable. After an approved request, it reruns the read-only diagnostics and displays the observed state. These repairs do not choose a Wi-Fi network, change saved profiles, reveal credentials, or promise internet access; the user may still need to select the correct network or resolve router/ISP issues.
