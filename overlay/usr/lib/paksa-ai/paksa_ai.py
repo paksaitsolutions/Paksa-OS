@@ -23,6 +23,8 @@ import time
 import urllib.error
 import urllib.request
 
+from local_assistance import explain_local_error, interpret_local_request, local_help_text, search_home
+
 import keyring
 from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, QProcess, QSettings, QThread, QTimer, Qt, QUrl, pyqtSignal, pyqtSlot
 from PyQt6.QtDBus import QDBusConnection, QDBusInterface, QDBusMessage
@@ -2173,7 +2175,32 @@ def _format_paksa_guard_incident_report():
 
 def handle_local_command(text):
     """Only explicit, allowlisted desktop actions; never execute user-provided shell text."""
-    command = re.sub(r'\s+', ' ', text.strip().lower())
+    intent = interpret_local_request(text)
+    if intent and intent['kind'] == 'search':
+        try:
+            results, truncated = search_home(intent['query'])
+            if not results:
+                return True, 'No file or folder names matched “' + intent['query'] + '” in your home folder. Try a shorter name or check File tools for manual browsing.'
+            lines = [f"{kind}: {path}" for kind, path in results]
+            suffix = '\nSearch was bounded; refine the name to see more results.' if truncated else ''
+            return True, 'Found ' + str(len(results)) + ' matching item(s) in your home folder:\n' + '\n'.join(lines) + suffix + '\nSearch checked names only; it did not read file contents or follow symbolic links.'
+        except (OSError, ValueError) as exc:
+            return True, 'File search could not finish: ' + explain_local_error(exc)
+    if intent and intent['kind'] == 'folder':
+        folder = os.path.join(os.path.expanduser('~'), intent['folder'])
+        if not os.path.isdir(folder):
+            return True, 'Your ' + intent['folder'] + ' folder does not exist yet. You can create it with File tools, or choose another folder.'
+        opener = shutil.which('gio') or shutil.which('xdg-open')
+        if not opener:
+            return True, 'The desktop folder opener is unavailable. Check that the KDE desktop utilities are installed.'
+        try:
+            arguments = [opener, 'open', folder] if os.path.basename(opener) == 'gio' else [opener, folder]
+            subprocess.Popen(arguments, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+            return True, 'Opened your ' + intent['folder'] + ' folder.'
+        except OSError as exc:
+            return True, 'Could not open your folder: ' + explain_local_error(exc)
+    command = intent['command'] if intent and intent['kind'] == 'command' else re.sub(r'\s+', ' ', text.strip().lower())
     if command in ('review security alerts', 'show paksa guard alerts', 'show security alerts', 'check paksa guard'):
         return True, _format_paksa_guard_alerts()
     if command in ('incident report', 'review security incident', 'show security incident report'):
@@ -2181,18 +2208,7 @@ def handle_local_command(text):
     if command in ('review guard integrity', 'check guard log integrity', 'show guard verification status', 'review remote guard anchoring'):
         return True, _paksa_guard_integrity_note()
     if command in ('help', 'what can you do', 'what can paksa ai do', 'show local commands'):
-        return True, (
-            'Free Paksa OS assistant — available without an API key:\n'
-            '• Open apps: browser, files, terminal, text editor, calculator, settings, system monitor, software center, screenshot, photos, video player, music player, office, writer, spreadsheet.\n'
-            '• System status: battery, memory, disk space, Wi-Fi and audio volume.\n'
-            '• Network: network status, Wi-Fi status, Bluetooth status, Wi-Fi on/off.\n'
-            '• Controls: volume up/down/mute/unmute; brightness up/down; Bluetooth on/off; lock screen.\n'
-            '• Maintenance: check for available system updates (read-only); open the software center to install updates.\n'
-            '• Workflows: create and run saved desktop routines from allowlisted apps using the Workflows button.\n'
-            '• Notifications: say “notify me <message>” to show a desktop notification.\n'
-            '• Security: “review security alerts” reads your personal Guard alerts; “review guard integrity” shows the scheduled log-link check (read-only).\n'
-            'These are local, allowlisted actions. Paksa AI never runs arbitrary shell commands.'
-        )
+        return True, local_help_text()
     if command in ('system status', 'show system status', 'check system status', 'system info', 'computer status', 'device status', 'battery status', 'what is my battery level', 'how much disk space', 'how much ram', 'how is my computer'):
         try:
             return True, _system_status()
@@ -2314,7 +2330,7 @@ def handle_local_command(text):
         _run_local_command(action)
         return True, response
     except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
-        return True, 'Could not complete that local action: ' + str(exc)
+        return True, 'Could not complete that local action: ' + explain_local_error(exc)
 
 
 
@@ -2771,7 +2787,7 @@ class MainWindow(QMainWindow):
             self.work_mode_selector.setCurrentText(saved_work_mode)
         self.work_mode_selector.setToolTip('Choose the kind of work Paksa AI should specialize in for your next request.')
         self.work_mode_selector.currentTextChanged.connect(lambda value: QSettings('PaksaIT', 'PaksaAI').setValue('work_mode', value))
-        self.prompt.setPlaceholderText('Message Paksa AI… (Ctrl+Enter to send)')
+        self.prompt.setPlaceholderText('Try: open Downloads · find files named invoice · check internet · make it louder')
         self.prompt.setMaximumHeight(110)
         self.send_button = QPushButton('Send')
         self.send_button.clicked.connect(self.send_message)
