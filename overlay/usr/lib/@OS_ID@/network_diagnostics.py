@@ -46,6 +46,59 @@ def active_connections():
     return {"status": "ok", "connections": connections}
 
 
+
+def wifi_link_status(devices=None):
+    """Read current Wi-Fi association quality only; does not scan for nearby networks."""
+    devices = devices if isinstance(devices, dict) else active_devices()
+    if devices.get("status") != "ok":
+        return {"status": "unknown", "interfaces": []}
+    wifi_names = [item.get("device", "") for item in devices.get("devices", [])
+                  if item.get("type", "").lower() == "wifi"
+                  and isinstance(item.get("device"), str)
+                  and 0 < len(item["device"]) <= 32
+                  and all(char.isalnum() or char in "_.-" for char in item["device"])]
+    results = []
+    for interface in wifi_names[:8]:
+        try:
+            result = subprocess.run(["iw", "dev", interface, "link"], capture_output=True,
+                                    text=True, timeout=3, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            results.append({"interface": interface, "status": "unavailable"})
+            continue
+        if result.returncode != 0:
+            results.append({"interface": interface, "status": "unavailable"})
+            continue
+        output = result.stdout
+        if "Not connected." in output:
+            results.append({"interface": interface, "status": "disconnected"})
+            continue
+        signal = None
+        frequency = None
+        bitrate = None
+        for line in output.splitlines():
+            stripped = line.strip()
+            if stripped.startswith("signal:"):
+                try:
+                    signal = float(stripped.split(":", 1)[1].strip().split()[0])
+                except (ValueError, IndexError):
+                    pass
+            elif stripped.startswith("freq:"):
+                try:
+                    frequency = int(stripped.split(":", 1)[1].strip().split()[0])
+                except (ValueError, IndexError):
+                    pass
+            elif stripped.startswith("tx bitrate:"):
+                bitrate = stripped.split(":", 1)[1].strip()[:48]
+        quality = ("excellent" if signal is not None and signal >= -55 else
+                   "good" if signal is not None and signal >= -67 else
+                   "fair" if signal is not None and signal >= -75 else
+                   "weak" if signal is not None else "unknown")
+        results.append({"interface": interface, "status": "connected",
+                        "signal_dbm": signal, "quality": quality,
+                        "frequency_mhz": frequency, "tx_bitrate": bitrate})
+    return {"status": "ok" if results else "unavailable", "interfaces": results,
+            "detail": "Current association only; no nearby-network scan was performed."}
+
 def vpn_status(connections):
     """Summarize active VPN/WireGuard connection presence without exposing profile details."""
     if connections.get("status") != "ok":
@@ -185,7 +238,7 @@ def run_diagnostics():
     radio = wifi_radio_status()
     wifi_power = wifi_power_status()
     networking = networking_status()
-    return {"network_manager": network, "active_connections": connections, "vpn": vpn_status(connections),
+    return {"network_manager": network, "active_connections": connections, "wifi_link": wifi_link_status(network), "vpn": vpn_status(connections),
             "wifi_radio": radio, "wifi_power": wifi_power, "networking": networking,
             "gateway": {"address": gateway, **check_gateway(gateway)},
             "dns": check_dns(), "internet_tls": check_tls()}
@@ -202,6 +255,21 @@ def format_diagnostics(result):
     else:
         for item in nm["devices"]:
             lines.append("  {device} · {type} · {state} · {connection}".format(**item))
+    link_quality = result.get("wifi_link", {})
+    lines += ["", "WI-FI LINK QUALITY"]
+    if link_quality.get("status") != "ok":
+        lines.append("  Current Wi-Fi link details unavailable; no nearby-network scan was performed.")
+    elif not link_quality.get("interfaces"):
+        lines.append("  No Wi-Fi interfaces reported by NetworkManager.")
+    for item in link_quality.get("interfaces", []):
+        lines.append("  {} · {}".format(item.get("interface", "Wi-Fi"), item.get("status", "unknown")).upper())
+        if item.get("status") == "connected":
+            lines.append("    Signal: {} dBm ({})".format(item.get("signal_dbm", "unknown"), item.get("quality", "unknown")))
+            lines.append("    Frequency: {} MHz · transmit rate: {}".format(item.get("frequency_mhz", "unknown"), item.get("tx_bitrate") or "unknown"))
+            if item.get("quality") == "weak":
+                lines.append("    Signal is weak. Move closer to the access point, reduce obstructions, or try a supported 2.4/5 GHz band.")
+            elif item.get("quality") == "fair":
+                lines.append("    Signal is moderate. Moving closer or reducing walls/obstructions may improve reliability.")
     links = result.get("active_connections", {})
     lines.append("")
     lines.append("ACTIVE CONNECTIONS")

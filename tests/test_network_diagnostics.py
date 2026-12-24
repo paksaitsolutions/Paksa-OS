@@ -73,6 +73,57 @@ class NetworkDiagnosticsTests(unittest.TestCase):
         self.assertEqual(context.hostname, "cloudflare-dns.com")
         self.assertEqual(result["tls_version"], "TLSv1.3")
 
+
+
+    def test_wifi_link_parses_current_signal_frequency_and_bitrate(self):
+        completed = type("Result", (), {"returncode": 0,
+            "stdout": "Connected to aa:bb:cc:dd:ee:ff\nSSID: Office WiFi\nfreq: 5180\nsignal: -61.00 dBm\ntx bitrate: 433.3 MBit/s\n",
+            "stderr": ""})()
+        devices = {"status": "ok", "devices": [{"device": "wlan0", "type": "wifi"}]}
+        with patch.object(NETWORK.subprocess, "run", return_value=completed) as run:
+            result = NETWORK.wifi_link_status(devices)
+        self.assertEqual(result["interfaces"][0]["quality"], "good")
+        self.assertEqual(result["interfaces"][0]["frequency_mhz"], 5180)
+        self.assertEqual(result["interfaces"][0]["tx_bitrate"], "433.3 MBit/s")
+        self.assertEqual(run.call_args.args[0], ["iw", "dev", "wlan0", "link"])
+
+    def test_wifi_link_identifies_weak_signal_without_scanning(self):
+        completed = type("Result", (), {"returncode": 0,
+            "stdout": "Connected to aa:bb:cc:dd:ee:ff\nfreq: 2412\nsignal: -82 dBm\n",
+            "stderr": ""})()
+        devices = {"status": "ok", "devices": [{"device": "wlan0", "type": "wifi"}]}
+        with patch.object(NETWORK.subprocess, "run", return_value=completed) as run:
+            result = NETWORK.wifi_link_status(devices)
+        self.assertEqual(result["interfaces"][0]["quality"], "weak")
+        self.assertNotIn("--scan", run.call_args.args[0])
+        self.assertIn("no nearby-network scan", result["detail"])
+
+    def test_wifi_link_rejects_untrusted_interface_names(self):
+        devices = {"status": "ok", "devices": [{"device": "wlan0;id", "type": "wifi"}]}
+        with patch.object(NETWORK.subprocess, "run") as run:
+            result = NETWORK.wifi_link_status(devices)
+        self.assertEqual(result["status"], "unavailable")
+        run.assert_not_called()
+
+    def test_wifi_link_handles_disconnected_and_missing_iw(self):
+        devices = {"status": "ok", "devices": [{"device": "wlan0", "type": "wifi"}]}
+        completed = type("Result", (), {"returncode": 0, "stdout": "Not connected.\n", "stderr": ""})()
+        with patch.object(NETWORK.subprocess, "run", return_value=completed):
+            self.assertEqual(NETWORK.wifi_link_status(devices)["interfaces"][0]["status"], "disconnected")
+        with patch.object(NETWORK.subprocess, "run", side_effect=FileNotFoundError()):
+            self.assertEqual(NETWORK.wifi_link_status(devices)["interfaces"][0]["status"], "unavailable")
+
+    def test_report_explains_weak_wifi_signal(self):
+        report = NETWORK.format_diagnostics({
+            "network_manager": {"status": "ok", "devices": [{"device": "wlan0", "type": "wifi", "state": "connected", "connection": "Home"}]},
+            "wifi_link": {"status": "ok", "interfaces": [{"interface": "wlan0", "status": "connected",
+                "signal_dbm": -80, "quality": "weak", "frequency_mhz": 2412, "tx_bitrate": None}]},
+            "gateway": {"address": "192.168.1.1", "status": "ok", "detail": "reachable"},
+            "dns": {"status": "ok", "detail": "resolved"}, "internet_tls": {"status": "ok", "detail": "verified"},
+            "vpn": {"status": "inactive"}, "wifi_radio": {}, "wifi_power": {}, "networking": {}})
+        self.assertIn("Signal is weak", report)
+        self.assertIn("Move closer to the access point", report)
+
     def test_report_explains_dns_failure_with_tls_success(self):
         result = {"network_manager": {"status": "ok", "devices": []},
                   "gateway": {"address": "192.168.1.1", "status": "ok", "detail": "reachable"},

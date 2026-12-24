@@ -397,3 +397,8 @@ Hardware Diagnostics reports connected USB device identities, interface classes 
 ### Bluetooth pairing and connection
 
 Device Doctor includes a Bluetooth Connection Assistant for adapter/service/radio diagnostics and guided pairing through KDE Bluetooth Settings. Users verify the device identity and any PIN/passkey themselves. Paksa does not pair, trust or connect Bluetooth devices unattended.
+
+
+### Wi-Fi signal diagnostics
+
+Paksa Network Diagnostics reports current Wi-Fi signal strength, frequency and transmit bitrate when available, with guidance for weak links. No nearby-network scan or saved Wi-Fi credential access is performed.

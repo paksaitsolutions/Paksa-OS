@@ -142,3 +142,14 @@ Open **Paksa OS Center → Device Doctor**, run diagnostics, then choose **Pair 
 Put your accessory into its own pairing mode, open KDE Bluetooth Settings, select the exact device, and verify any PIN/passkey on both devices. Accept only a request you initiated for a device you recognize. For an already paired device, choose Connect in settings. If it will not connect, check its charge, distance and whether it is still connected to another host.
 
 Paksa does not automatically pair, trust, connect, disconnect or remove devices. Hardware radio blocks must be cleared with the physical switch or firmware controls; Paksa cannot override them.
+
+
+## Weak or unstable Wi-Fi signal
+
+In Paksa OS Center → Network Diagnostics, run the one-time diagnostics and review Wi-Fi Link Quality. Paksa reads the current connection's signal strength, frequency and transmit rate from the active interface. It does not scan for nearby networks or collect saved Wi-Fi passwords.
+
+- **Excellent/good:** signal is generally healthy; investigate DNS, router, VPN or upstream connectivity if websites still fail.
+- **Fair/weak:** move closer to the access point, reduce walls and interference, or try another supported band/location.
+- **Disconnected/unavailable:** check the Wi-Fi radio, airplane-mode switch, adapter and Network Settings.
+
+Signal strength is a local snapshot, not a guarantee of internet speed. Network congestion, access-point load and interference can still affect performance.

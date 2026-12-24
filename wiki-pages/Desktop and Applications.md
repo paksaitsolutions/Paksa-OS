@@ -149,3 +149,8 @@ Hardware Diagnostics now inventories connected USB devices and reports their ven
 ### Bluetooth Connection Assistant
 
 Device Doctor guides users through Bluetooth pairing and connection recovery. It distinguishes an inactive service, missing controller, software block, hardware/firmware block and powered-off adapter, and reports adapter discoverability/pairability. The **Pair or connect a Bluetooth device** action opens KDE Bluetooth Settings. Pairing, PIN confirmation, trust and connection remain explicit user actions; Paksa never accepts requests or connects devices automatically.
+
+
+### Wi-Fi link quality
+
+Network Diagnostics now reports the active Wi-Fi interface's signal strength (dBm), frequency and transmit bitrate when the iw utility and driver expose them. It classifies signal quality and suggests practical placement checks for weak links. It reads only the current association and does not scan nearby networks or access saved credentials.
