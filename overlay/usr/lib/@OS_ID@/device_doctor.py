@@ -67,7 +67,7 @@ def _printer_acceptance(acceptance):
     accepting, rejecting = [], []
     for raw in acceptance.get("stdout", "").splitlines():
         fields = raw.strip().split()
-        if len(fields) < 2:
+        if raw[:1].isspace() or len(fields) < 2:  # an indented line is the reason, free text
             continue
         if fields[0].lower() == "printer":
             if len(fields) < 3:
@@ -333,7 +333,9 @@ def verify_repair(kind, result, action=None, queue_name=None):
         return False
     if kind == "queue":
         disabled = printers.get("disabled_queues")
-        return (isinstance(queue_name, str) and bool(queue_name) and
+        # A print system that does not answer lists no disabled queue either: the queue must be seen.
+        return (isinstance(queue_name, str) and bool(queue_name) and printers.get("scheduler_ready") is True and
+                any(line.split()[:2] == ["printer", queue_name] for line in printers.get("queues") or []) and
                 isinstance(disabled, list) and queue_name not in disabled)
     return False
 

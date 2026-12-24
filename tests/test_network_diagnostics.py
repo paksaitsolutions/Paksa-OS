@@ -226,7 +226,7 @@ class NetworkDiagnosticsTests(unittest.TestCase):
         self.assertTrue(result["hard_blocked"])
 
     def test_wifi_radio_unknown_state_never_offers_repair(self):
-        completed = type("Result", (), {"returncode": 0, "stdout": "0: phy0: Wireless LAN\\n", "stderr": ""})()
+        completed = type("Result", (), {"returncode": 0, "stdout": "0: phy0: Wireless LAN\n", "stderr": ""})()
         with patch.object(NETWORK.subprocess, "run", return_value=completed):
             result = NETWORK.wifi_radio_status()
         self.assertEqual(result["status"], "unknown")

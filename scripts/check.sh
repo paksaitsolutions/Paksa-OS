@@ -29,6 +29,7 @@ P
 while IFS= read -r f; do sh -n "$f" || fail "$f"; done < <(grep -rlE '^#! ?/bin/sh' overlay packaging)
 ! grep -rl --exclude-dir={.git,build,output} -e "BEGIN PGP PRIVATE KEY" . | grep -v "^./scripts/check.sh$" || fail "a private key is in the source. Remove it and make a new one"
 if python3 -c "import markdown" 2>/dev/null; then t=$(mktemp -d); scripts/build-site.py "$t" >"$t/log" || { cat "$t/log"; fail website; }; rm -r "${t:?}"; else echo "python3-markdown is not installed: website skipped"; fi
+grep -nF '\\n' tests/*.py && fail "a test uses \\\\n where the real program prints a new line"
 grep -nE 'set(Plain)?Text\(.*\\\\n' overlay/usr/bin/* && fail "a window would show \\n instead of a new line"
 if python3 -c "import pyflakes" 2>/dev/null; then
   # Names that don't exist: Python only notices them when that line runs, so an app may not even open

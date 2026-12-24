@@ -134,9 +134,11 @@ class DeviceDoctorTests(unittest.TestCase):
                 {"returncode": 0, "stdout": "", "stderr": ""},
                 {"returncode": 0, "stdout": "direct usb://printer\n", "stderr": ""},
                 {"returncode": 0, "stdout": "everywhere IPP Everywhere\n", "stderr": ""},
-                {"returncode": 0, "stdout": "Office_Printer not accepting requests since today\\nLabel_Printer accepting requests since today\\n", "stderr": ""}]
+                {"returncode": 0, "stdout": "Office_Printer not accepting requests since today -\n\tRejecting Jobs\nLabel_Printer accepting requests since today\n", "stderr": ""}]
             result = DOCTOR._printers()
         self.assertEqual(result["disabled_queues"], ["Office_Printer"])
+        self.assertEqual(result["rejecting_queues"], ["Office_Printer"])
+        self.assertEqual(result["accepting_queues"], ["Label_Printer"])
         self.assertTrue(result["driverless_supported"])
         self.assertIsNone(result["repair"])
 
@@ -144,19 +146,25 @@ class DeviceDoctorTests(unittest.TestCase):
 
     def test_printer_acceptance_parser_detects_rejecting_queues_safely(self):
         result = DOCTOR._printer_acceptance({"returncode": 0, "stdout":
-            "Office_Printer accepting requests since today\\n"
-            "Label_Printer not accepting requests since today\\n"
-            "bad/name not accepting requests since today\\n"})
+            "Office_Printer accepting requests since Thu Dec 24 21:27:45 2026\n"
+            "Label_Printer not accepting requests since Thu Dec 24 21:27:45 2026 -\n"
+            "\tRejecting Jobs\n"
+            "bad/name not accepting requests since today\n"})
         self.assertTrue(result["available"])
         self.assertEqual(result["accepting"], ["Office_Printer"])
         self.assertEqual(result["rejecting"], ["Label_Printer"])
 
     def test_printer_acceptance_parser_handles_lpstat_printer_prefix(self):
         result = DOCTOR._printer_acceptance({"returncode": 0, "stdout":
-            "printer Office_Printer accepting requests since today\\n"
-            "printer Label_Printer not accepting requests since today\\n"})
+            "printer Office_Printer accepting requests since today\n"
+            "printer Label_Printer not accepting requests since today\n"})
         self.assertEqual(result["accepting"], ["Office_Printer"])
         self.assertEqual(result["rejecting"], ["Label_Printer"])
+
+    def test_printer_acceptance_ignores_the_reason_on_the_next_line(self):
+        result = DOCTOR._printer_acceptance({"returncode": 0, "stdout":
+            "Office not accepting requests since today -\n\tprinter Label not accepting requests\n"})
+        self.assertEqual(result["rejecting"], ["Office"])
 
     def test_printer_acceptance_parser_fails_closed_when_unavailable(self):
         result = DOCTOR._printer_acceptance({"returncode": 1, "stdout": "Office not accepting requests"})
@@ -307,7 +315,8 @@ class DeviceDoctorTests(unittest.TestCase):
 
 
     def test_repair_verification_requires_fresh_target_state(self):
-        base = {"printers": {"service": "active", "scheduler_ready": True, "disabled_queues": []},
+        base = {"printers": {"service": "active", "scheduler_ready": True, "disabled_queues": [],
+                             "queues": ["printer Office_Printer is idle.  enabled since today"]},
                 "bluetooth": {"service": "active", "controller_detected": True, "powered": "yes",
                               "rfkill_available": True, "soft_blocked": False}}
         self.assertTrue(DOCTOR.verify_repair("cups", base))
@@ -324,6 +333,8 @@ class DeviceDoctorTests(unittest.TestCase):
             "device-doctor-bluetooth-power"))
         self.assertFalse(DOCTOR.verify_repair("queue", {
             "printers": {"disabled_queues": []}}, queue_name=None))
+        silent = {"printers": {"scheduler_ready": False, "queues": [], "disabled_queues": []}}
+        self.assertFalse(DOCTOR.verify_repair("queue", silent, queue_name="Office_Printer"))
         self.assertFalse(DOCTOR.verify_repair("unknown", {
             "printers": {}, "bluetooth": {}}))
 
