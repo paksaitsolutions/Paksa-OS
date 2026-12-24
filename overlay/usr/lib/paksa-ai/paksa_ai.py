@@ -2288,7 +2288,7 @@ def handle_local_command(text):
         return True, _format_paksa_guard_alerts()
     if command in ('incident report', 'review security incident', 'show security incident report'):
         return True, _format_paksa_guard_incident_report()
-    if command in ('review guard integrity', 'check guard log integrity', 'show guard verification status'):
+    if command in ('review guard integrity', 'check guard log integrity', 'show guard verification status', 'review remote guard anchoring'):
         return True, _paksa_guard_integrity_note()
     if command in ('help', 'what can you do', 'what can paksa ai do', 'show local commands'):
         return True, (
