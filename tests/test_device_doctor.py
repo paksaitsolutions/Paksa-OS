@@ -133,13 +133,28 @@ class DeviceDoctorTests(unittest.TestCase):
                 {"returncode": 0, "stdout": "printer Office_Printer is disabled since today - paused\n  Reason: paper jam\n", "stderr": ""},
                 {"returncode": 0, "stdout": "", "stderr": ""},
                 {"returncode": 0, "stdout": "direct usb://printer\n", "stderr": ""},
-                {"returncode": 0, "stdout": "everywhere IPP Everywhere\n", "stderr": ""}]
+                {"returncode": 0, "stdout": "everywhere IPP Everywhere\n", "stderr": ""},
+                {"returncode": 0, "stdout": "Office_Printer not accepting requests since today\\nLabel_Printer accepting requests since today\\n", "stderr": ""}]
             result = DOCTOR._printers()
         self.assertEqual(result["disabled_queues"], ["Office_Printer"])
         self.assertTrue(result["driverless_supported"])
         self.assertIsNone(result["repair"])
 
 
+
+    def test_printer_acceptance_parser_detects_rejecting_queues_safely(self):
+        result = DOCTOR._printer_acceptance({"returncode": 0, "stdout":
+            "Office_Printer accepting requests since today\\n"
+            "Label_Printer not accepting requests since today\\n"
+            "bad/name not accepting requests since today\\n"})
+        self.assertTrue(result["available"])
+        self.assertEqual(result["accepting"], ["Office_Printer"])
+        self.assertEqual(result["rejecting"], ["Label_Printer"])
+
+    def test_printer_acceptance_parser_fails_closed_when_unavailable(self):
+        result = DOCTOR._printer_acceptance({"returncode": 1, "stdout": "Office not accepting requests"})
+        self.assertFalse(result["available"])
+        self.assertEqual(result["rejecting"], [])
 
     def test_printer_queue_issue_parser_classifies_common_hardware_faults(self):
         result = DOCTOR._printer_queue_issues({"returncode": 0, "stdout":
@@ -185,6 +200,17 @@ class DeviceDoctorTests(unittest.TestCase):
         self.assertEqual(DOCTOR._printer_queue_issues({"returncode": 1, "stdout": "printer A disabled"}), [])
         self.assertEqual(DOCTOR._printer_queue_issues(None), [])
         self.assertEqual(DOCTOR._printer_queue_issues({"returncode": 0, "stdout": "printer bad/name disabled"}), [])
+
+    def test_device_report_explains_queues_rejecting_new_jobs(self):
+        report = DOCTOR.format_device_diagnostics({"printers": {
+            "service": "active", "scheduler_ready": True, "scheduler_detail": "running",
+            "acceptance_scan_available": True, "accepting_queues": ["Office"],
+            "rejecting_queues": ["Label"], "queues": [], "devices": [],
+            "pending_jobs": [], "queue_issues": [], "disabled_queues": []},
+            "bluetooth": {}})
+        self.assertIn("Accepting print jobs: Office", report)
+        self.assertIn("Rejecting print jobs: Label", report)
+        self.assertIn("will refuse new jobs", report)
 
     def test_device_report_explains_driverless_and_disabled_queue_state(self):
         report = DOCTOR.format_device_diagnostics({"printers": {"service": "active", "scheduler_ready": True,
