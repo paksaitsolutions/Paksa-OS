@@ -216,3 +216,16 @@ Open **Paksa OS Center → Startup Diagnostics**. Paksa checks system and user-s
 - **Bootloader concern:** Paksa inventories common GRUB/systemd-boot assets only. It does not verify bootloader integrity or repair EFI/GRUB entries.
 
 The checks are read-only. Paksa does not restart or disable services, edit mount configuration, change boot order or modify bootloader files. Raw journal messages and filesystem configuration contents are not displayed or sent to cloud AI.
+
+
+## Battery drains quickly, will not charge or power profile seems wrong
+
+Open **Paksa Maintenance & Daily Jobs → Battery & Power**. Review current charge, estimated full-charge capacity relative to design capacity, charge cycles when exposed, adapter status and active power profile.
+
+- **Low estimated battery health:** back up work and arrange a battery health assessment. The estimate comes from kernel-reported capacity and is not a calibrated laboratory test.
+- **Adapter detected but battery discharges:** check adapter rating, cable and port. Review any vendor charging limit or smart-charging feature; this reading alone does not prove a fault.
+- **Battery not charging while plugged in:** some systems intentionally pause charging at a configured threshold.
+- **Short runtime:** consider Balanced or Power Saver mode when running on battery.
+- **No battery detected:** normal on desktop computers; some devices do not expose battery telemetry through Linux.
+
+Paksa only reads hardware and power-policy status. It does not alter firmware, charging limits, power profiles, CPU governors or thermal controls.

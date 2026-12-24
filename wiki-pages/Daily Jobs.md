@@ -160,3 +160,10 @@ All checks are manually started, bounded and read-only. No network service is re
 ### Approved Wi-Fi recovery
 
 Connectivity Assistant can identify three narrowly defined switch states and offer separate, administrator-approved repairs: remove a **software** Wi-Fi rfkill block, turn on NetworkManager's Wi-Fi radio, or re-enable NetworkManager networking. It never offers to clear a physical hardware/firmware block, and unknown or incomplete radio status is not actionable. After an approved request, it reruns the read-only diagnostics and displays the observed state. These repairs do not choose a Wi-Fi network, change saved profiles, reveal credentials, or promise internet access; the user may still need to select the correct network or resolve router/ISP issues.
+
+
+## Battery and Power Diagnostics
+
+The **Battery & Power** tab checks battery charge, estimated full-charge health compared with design capacity, charge cycles and temperature when the kernel exposes them. It also checks external power, active power profile and CPU frequency governor. It reports common low-health, low-charge and adapter/charging mismatches with targeted guidance. No battery is normal on many desktop systems.
+
+All checks are read-only. Paksa does not modify firmware, charging thresholds, power profiles, CPU governors or thermal controls. Battery health is an estimate and may be unavailable or uncalibrated on some hardware.

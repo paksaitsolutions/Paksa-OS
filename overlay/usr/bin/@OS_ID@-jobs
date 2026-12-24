@@ -17,6 +17,7 @@ from hardware_diagnostics import collect_hardware, format_hardware
 from audio_diagnostics import collect_audio, format_audio, open_sound_settings, restart_audio_services
 from display_diagnostics import collect_display, format_display, open_display_settings
 from startup_diagnostics import collect_startup, format_startup
+from power_diagnostics import collect_power, format_power
 from device_doctor import (diagnose_devices, format_device_diagnostics,
                            printer_setup_guidance, launch_printer_setup,
                            scanner_setup_guidance, launch_scanner_app,
@@ -948,6 +949,29 @@ def window():
             startup_button.setEnabled(True); startup_button.setText("Diagnose boot and startup"); poll.deleteLater()
         poll.timeout.connect(finish_startup_check); poll.start()
     startup_button.clicked.connect(run_startup_diagnosis)
+    page13 = QWidget(); box13 = QVBoxLayout(page13); box13.setContentsMargins(20, 16, 20, 16); box13.setSpacing(10)
+    power_title = QLabel("Battery and Power Diagnostics"); power_font = power_title.font(); power_font.setPointSize(16); power_font.setBold(True); power_title.setFont(power_font); box13.addWidget(power_title)
+    power_note = QLabel("Check battery charge and estimated capacity health, charging state, external power, charge cycles and the active power profile. Read-only checks; Paksa never changes firmware, charging thresholds or power settings automatically."); power_note.setWordWrap(True); box13.addWidget(power_note)
+    power_button = QPushButton("Diagnose battery and power"); box13.addWidget(power_button)
+    power_result = QTextEdit(); power_result.setReadOnly(True); power_result.setAccessibleName("Battery and power diagnostic results"); power_result.setPlaceholderText("Run diagnostics to check battery condition and power management."); box13.addWidget(power_result, 1)
+    tabs.addTab(page13, QIcon.fromTheme("battery"), "Battery & Power")
+    def run_power_diagnosis():
+        power_button.setEnabled(False); power_button.setText("Checking battery and power…")
+        power_result.setPlainText("Reading battery, adapter and power-profile status…")
+        outcome = []
+        def worker():
+            try: outcome.append((True, collect_power()))
+            except Exception as exc: outcome.append((False, type(exc).__name__))
+        threading.Thread(target=worker, name="paksa-power-diagnostics", daemon=True).start()
+        poll = QTimer(tabs); poll.setInterval(100)
+        def finish_power_check():
+            if not outcome: return
+            poll.stop(); ok, result = outcome[0]
+            power_result.setPlainText(format_power(result) if ok else "Battery and power diagnostics could not complete: " + result)
+            power_button.setEnabled(True); power_button.setText("Diagnose battery and power"); poll.deleteLater()
+        poll.timeout.connect(finish_power_check); poll.start()
+    power_button.clicked.connect(run_power_diagnosis)
+
     tabs.show(); return app.exec()
 
 

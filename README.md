@@ -427,3 +427,8 @@ Display Diagnostics identifies connected/disabled monitor outputs, current resol
 ### Boot and startup troubleshooting
 
 Startup Diagnostics checks failed system/user services, systemd boot timing, slow startup units, filesystem mount-table validation, common GRUB/systemd-boot assets and desktop autostart entries. It provides targeted next steps without restarting services or modifying boot, mount or EFI configuration.
+
+
+### Battery and power diagnostics
+
+A read-only battery and power utility reports current charge, estimated capacity health, charge cycles, adapter state and power-profile information, with practical guidance for common charging and runtime problems. It does not alter firmware or power policy.

@@ -169,3 +169,8 @@ Paksa checks PipeWire, PipeWire Pulse and WirePlumber user services, output/inpu
 ### Display and Graphics Diagnostics
 
 Paksa checks KDE/X11 monitor detection, connected and disabled outputs, active geometry/resolution/refresh rate, and PCI graphics-controller driver binding. Users can open KDE Display Configuration. All checks are read-only; no automatic resolution, refresh-rate, GPU-driver or Secure Boot changes are made.
+
+
+### Battery and Power Diagnostics
+
+The Maintenance & Daily Jobs utility reports battery charge, kernel-reported full/design capacity health, charge cycles when exposed, external adapter state, power profile and CPU frequency governor. It distinguishes a battery that is not charging from a confirmed hardware fault and explains that vendor charge limits may be intentional. Desktop computers without batteries are reported normally. Checks are read-only; Paksa never changes firmware, charging thresholds, power profiles or CPU governors automatically.
