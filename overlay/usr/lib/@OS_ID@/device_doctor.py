@@ -166,7 +166,8 @@ def _bluetooth_device_states(paired_output, connected_output):
             fields = line.strip().split()
             if len(fields) >= 2 and re.fullmatch(r"(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}", fields[1]):
                 connected_ids.add(fields[1].upper())
-    if not isinstance(paired_output, dict) or paired_output.get("returncode") != 0:
+    if (not isinstance(paired_output, dict) or paired_output.get("returncode") != 0 or
+            not isinstance(connected_output, dict) or connected_output.get("returncode") != 0):
         return {"available": False, "devices": [], "connected": [], "disconnected": []}
     devices, seen = [], set()
     for line in paired_output.get("stdout", "").splitlines():
