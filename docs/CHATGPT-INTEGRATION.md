@@ -216,3 +216,10 @@ The **Conversation history** view searches the latest 200 text-only sessions sav
 The **Review script** action lets a user select a script inside their home folder. Paksa AI reads it as data, calculates its SHA-256 digest, checks bounded heuristic indicators for risky execution, credential access, persistence, network transfer, destructive operations, privilege changes and security-control tampering, and attempts a read-only ClamAV scan when the scanner is installed. The review is limited to 1 MB and never executes, edits, uploads, blocks or quarantines the selected file.
 
 Findings include line numbers and severity, but are not proof of malicious intent. Benign administration scripts may trigger indicators, and new or obfuscated threats may evade them. If a script may already have run, users should review Paksa Guard alerts and make any process decision through the existing Paksa OS Center → Attacks controls. Paksa AI does not independently contain processes.
+
+
+## Optional local AI provider
+
+Paksa AI supports an optional local Ollama provider. When selected in Settings, text requests are sent only to the fixed loopback endpoint `127.0.0.1:11434`; no OpenAI API key or ChatGPT sign-in is used for those requests. Users must install Ollama and download a model themselves. Paksa AI does not install models, execute setup commands or accept a remote Ollama endpoint.
+
+Settings can discover installed local models and suggest a starting model size based on system RAM. Local model recommendations are approximate; actual performance depends on CPU, GPU/VRAM, quantization and context size. Text and explicitly selected knowledge context can be used locally. Image attachments are not passed to this provider in this integration and are identified as omitted in the prompt. Local model output quality and safety vary by model; the same local-action allowlists and user approval boundaries remain in force.
