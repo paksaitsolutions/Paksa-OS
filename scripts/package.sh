@@ -64,6 +64,8 @@ install -m644 "$ART"/{logo.svg,grub.png,watermark.png,wallpaper-dark.jpg} "$S/"
 install -Dm644 "$ART/logo.svg" "$D/usr/share/icons/hicolor/scalable/apps/$OS_ID.svg"
 for v in light dark; do
   install -Dm644 "$ART/wallpaper-$v.jpg" "$D/usr/share/wallpapers/$OS_ID-$v/contents/images/3840x2160.jpg"
+  # Smaller ones too: a small screen then doesn't have to load and shrink the big one at every login
+  for size in 1920x1080 1366x768; do convert "$ART/wallpaper-$v.jpg" -resize "$size!" -quality 92 "$D/usr/share/wallpapers/$OS_ID-$v/contents/images/$size.jpg"; done
   convert "$ART/wallpaper-$v.jpg" -resize 500x "$D/usr/share/wallpapers/$OS_ID-$v/contents/screenshot.jpg"
   L="$D/usr/share/plasma/look-and-feel/org.$OS_ID.$v/contents"
   install -Dm644 "$ART/watermark.png" "$L/splash/images/watermark.png"

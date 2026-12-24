@@ -54,6 +54,12 @@ class Desktop(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in (O / "usr/share/@OS_ID@/light").iterdir()), ["kdeglobals", "kwinrc"])
 
 
+    def test_small_wallpapers(self):
+        # Plasma decodes the wallpaper several times at login; with only the 4K one, a slow computer showed a black screen for minutes
+        script = (ROOT / "scripts/package.sh").read_text()
+        for size in ("1366x768", "1920x1080", "3840x2160"): self.assertIn(size, script)
+
+
 class Background(unittest.TestCase):
     def test_background_work_is_gentle(self):
         for unit in ("apt-daily", "apt-daily-upgrade", "fwupd-refresh", "clamav-freshclam-once"):
