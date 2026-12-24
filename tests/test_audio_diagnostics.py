@@ -74,9 +74,11 @@ class AudioDiagnosticsTests(unittest.TestCase):
         result["sink_volume"]["muted"] = True
         self.assertEqual(AUDIO.diagnose_audio(result)["cause"], "output_muted")
         result = self.healthy()
+        result["sinks"]["devices"].append({"name": "bluez_output.headset", "state": "RUNNING"})
         result["default_sink"] = "bluez_output.headset"
         self.assertEqual(AUDIO.diagnose_audio(result)["cause"], "bluetooth_audio_output")
         result = self.healthy()
+        result["sources"]["devices"].append({"name": "bluez_input.headset", "state": "RUNNING"})
         result["default_source"] = "bluez_input.headset"
         self.assertEqual(AUDIO.diagnose_audio(result)["cause"], "bluetooth_audio_input")
 

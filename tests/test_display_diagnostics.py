@@ -33,7 +33,7 @@ class DisplayDiagnosticsTests(unittest.TestCase):
         self.assertFalse(result[1]["connected"])
 
     def test_collect_prefers_kscreen_and_reads_gpu(self):
-        with patch.object(DISPLAY.shutil, "which", side_effect=lambda name: "/usr/bin/kscreen-doctor" if name == "kscreen-doctor" else None), \
+        with patch.object(DISPLAY.shutil, "which", side_effect=lambda name: "/usr/bin/" + name if name in ("kscreen-doctor", "lspci") else None), \
              patch.object(DISPLAY, "_run", side_effect=[
                  {"returncode": 0, "stdout": "Output: 1 eDP-1 enabled connected\nGeometry: 0,0 1920x1080\n", "stderr": ""},
                  {"returncode": 0, "stdout": "00:02.0 VGA compatible controller: Intel Graphics\n\\tKernel driver in use: i915\n", "stderr": ""}]):
