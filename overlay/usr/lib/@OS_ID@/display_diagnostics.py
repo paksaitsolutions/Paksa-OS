@@ -27,7 +27,6 @@ def _parse_kscreen(text):
             current = {"name": match.group(1), "enabled": match.group(2).lower() == "enabled",
                        "connected": match.group(3).lower() == "connected",
                        "resolution": None, "position": None, "refresh_hz": None}
-            continue
         if current is None:
             continue
         geometry = re.search(r"\bGeometry:\s*(-?\d+),(-?\d+)\s+(\d+)x(\d+)", line)

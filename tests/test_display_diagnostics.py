@@ -12,8 +12,7 @@ SPEC.loader.exec_module(DISPLAY)
 
 class DisplayDiagnosticsTests(unittest.TestCase):
     def test_kscreen_parser_reads_connected_disabled_and_geometry(self):
-        output = ("Output: 1 eDP-1 enabled connected priority 1 Panel Modes: 1920x1080@60*\n"
-                  "Geometry: 0,0 1920x1080 Scale: 1 Rotation: 1\n"
+        output = ("Output: 1 eDP-1 enabled connected priority 1 Panel Modes: 1920x1080@60*! Geometry: 0,0 1920x1080 Scale: 1 Rotation: 1\n"
                   "Output: 2 HDMI-A-1 disabled connected priority 2\n")
         result = DISPLAY._parse_kscreen(output)
         self.assertEqual(len(result), 2)
