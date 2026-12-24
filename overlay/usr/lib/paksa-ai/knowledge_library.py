@@ -90,7 +90,8 @@ def build_selected_context(records,selected_ids,max_chars=50000):
         block=f"PROJECT: {item['project']}\nDOCUMENT: {item['name']}\n{item['text']}\n"
         if total+len(block)>max_chars:
             remaining=max_chars-total
-            if remaining>300: parts.append(block[:remaining]+"\n[Context truncated by Paksa AI.]")
+            marker="\\n[Context truncated by Paksa AI.]"
+            if remaining>len(marker): parts.append(block[:remaining-len(marker)]+marker)
             break
         parts.append(block); total+=len(block)
     return "\n---\n".join(parts)

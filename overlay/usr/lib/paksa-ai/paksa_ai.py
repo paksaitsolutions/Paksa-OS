@@ -595,9 +595,15 @@ class ConversationHistoryDialog(QDialog):
         if QMessageBox.question(self,'Delete saved conversation history','Permanently delete all saved conversations except the currently open conversation? This cannot be undone.',
             QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,QMessageBox.StandardButton.No)!=QMessageBox.StandardButton.Yes: return
         active=self.parent_window.session_id; deleted=failed=0
-        for session in self.sessions():
-            if session['id']==active: continue
-            try: os.unlink(_chat_session_path(session['id'])); deleted+=1
+        try:
+            entries=list(os.scandir(_chat_sessions_directory()))
+        except OSError:
+            entries=[]
+        for entry in entries:
+            if not re.fullmatch(r'[0-9a-f]{32}\\.json',entry.name) or not entry.is_file(follow_symlinks=False): continue
+            session_id=entry.name[:-5]
+            if session_id==active: continue
+            try: os.unlink(_chat_session_path(session_id)); deleted+=1
             except OSError: failed+=1
         self.refresh()
         QMessageBox.information(self,'Conversation history',f'Deleted {deleted} saved conversation(s).'+(f' Could not delete {failed}.' if failed else ''))

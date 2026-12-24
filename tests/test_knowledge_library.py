@@ -19,8 +19,9 @@ class KnowledgeTests(unittest.TestCase):
         context=build_selected_context([self.first,self.second],[self.second["id"]])
         self.assertIn("Employee handbook.pdf",context); self.assertNotIn("Budget.xlsx",context)
     def test_context_is_bounded(self):
-        context=build_selected_context([self.first],[self.first["id"]],max_chars=350)
-        self.assertLessEqual(len(context),370); self.assertIn("truncated",context)
+        long_record=make_record("Finance","Long.txt","x"*1000)
+        context=build_selected_context([long_record],[long_record["id"]],max_chars=350)
+        self.assertLessEqual(len(context),350); self.assertIn("truncated",context)
     def test_content_tampering_is_rejected(self):
         with self.assertRaises(ValueError): save_library([{**self.first,"text":"Changed without digest update"}],self.path)
     def test_symlink_and_unsafe_permissions_are_rejected(self):
