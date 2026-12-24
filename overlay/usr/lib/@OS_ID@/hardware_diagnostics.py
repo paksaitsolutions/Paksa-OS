@@ -25,7 +25,7 @@ def cpu_info(root="/proc/cpuinfo"):
     text = read_text(root, 65536)
     result = {"model": "Not available", "logical_cores": 0}
     for line in text.splitlines():
-        if line.lower().startswith(("model name", "hardware", "processor")) and ":" in line:
+        if line.lower().startswith(("model name", "hardware", "model")) and ":" in line:
             value = line.split(":", 1)[1].strip()
             if value and result["model"] == "Not available": result["model"] = value[:160]
         if line.lower().startswith("processor") and ":" in line: result["logical_cores"] += 1
