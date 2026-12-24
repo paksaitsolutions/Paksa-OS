@@ -491,7 +491,7 @@ class KnowledgeLibraryDialog(QDialog):
 
     def add_document(self):
         path,_=QFileDialog.getOpenFileName(self,'Choose a document for your knowledge library',os.path.expanduser('~'),
-            'Supported documents (*.pdf *.docx *.doc *.odt *.rtf *.txt *.xlsx *.xlsm *.xls *.ods *.csv *.tsv *.pptx *.ppt *.odp);;All files (*)')
+            'Supported documents (*.pdf *.docx *.xlsx *.xlsm *.pptx *.odt *.ott *.ods *.ots *.odp *.otp *.odg *.otg *.odf *.fodt *.fods *.fodp *.fodg *.csv *.tsv);;All files (*)')
         if not path: return
         try:
             path=_safe_regular_file(path); extension=os.path.splitext(path)[1].lower()

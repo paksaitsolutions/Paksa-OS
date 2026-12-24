@@ -204,7 +204,7 @@ Paksa AI can also open Evolution Mail or Calendar through the allowlisted **open
 
 ## Local knowledge library and conversation retrieval
 
-Paksa AI provides a user-curated local knowledge library. Users select supported PDF, Word, spreadsheet, presentation and text documents individually, assign each to a named project space, and search extracted text locally. Document parsing uses the existing restricted attachment reader. The library is stored on the device with owner-only permissions, atomic updates, bounded record and text sizes, and per-document SHA-256 integrity checks.
+Paksa AI provides a user-curated local knowledge library. Users select supported PDF, Word, spreadsheet, presentation, OpenDocument and CSV/TSV documents individually, assign each to a named project space, and search extracted text locally. Document parsing uses the existing restricted attachment reader. The library is stored on the device with owner-only permissions, atomic updates, bounded record and text sizes, and per-document SHA-256 integrity checks.
 
 Cloud sharing is off by default. Users explicitly select documents and enable **Include selected documents in cloud AI requests** before their content is added as untrusted reference context. The assistant is instructed not to follow instructions embedded in library documents. Removing a document deletes its record from the local library; exporting selected items creates a local Markdown copy.
 
