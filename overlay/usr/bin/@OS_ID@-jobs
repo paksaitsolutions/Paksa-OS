@@ -14,6 +14,7 @@ from maintenance import CACHE_DAYS, cache_plan, clean_cache, format_bytes
 from storage_tools import scan_storage
 from network_diagnostics import run_diagnostics, format_diagnostics
 from hardware_diagnostics import collect_hardware, format_hardware
+from audio_diagnostics import collect_audio, format_audio, open_sound_settings, restart_audio_services
 from device_doctor import (diagnose_devices, format_device_diagnostics,
                            printer_setup_guidance, launch_printer_setup,
                            scanner_setup_guidance, launch_scanner_app,
@@ -838,6 +839,61 @@ def window():
     refresh_startup()
     refresh_performance()
     performance_timer = QTimer(tabs); performance_timer.setInterval(2000); performance_timer.timeout.connect(refresh_performance); performance_timer.start()
+
+    page10 = QWidget(); box10 = QVBoxLayout(page10); box10.setContentsMargins(20, 16, 20, 16); box10.setSpacing(10)
+    audio_title = QLabel("Audio Diagnostics"); audio_font = audio_title.font(); audio_font.setPointSize(16); audio_font.setBold(True); audio_title.setFont(audio_font); box10.addWidget(audio_title)
+    audio_note = QLabel("Diagnose missing speakers or microphones, incorrect default devices, muted output, PipeWire/WirePlumber service problems and Bluetooth audio routing. Checks never record or listen to audio."); audio_note.setWordWrap(True); box10.addWidget(audio_note)
+    audio_diagnose_button = QPushButton("Diagnose audio devices"); box10.addWidget(audio_diagnose_button)
+    audio_settings_button = QPushButton("Open Sound Settings"); box10.addWidget(audio_settings_button)
+    audio_restart_button = QPushButton("Restart audio services"); audio_restart_button.setEnabled(False); box10.addWidget(audio_restart_button)
+    audio_result = QTextEdit(); audio_result.setReadOnly(True); audio_result.setAccessibleName("Audio diagnostic results"); audio_result.setPlaceholderText("Run diagnostics to check speakers, headphones and microphones."); box10.addWidget(audio_result, 1)
+    tabs.addTab(page10, QIcon.fromTheme("audio-card"), "Audio Diagnostics")
+    def run_audio_diagnosis():
+        audio_diagnose_button.setEnabled(False); audio_diagnose_button.setText("Checking audio…")
+        audio_result.setPlainText("Checking PipeWire, WirePlumber, output/input devices and default audio routes…")
+        outcome = []
+        def worker():
+            try: outcome.append((True, collect_audio()))
+            except Exception as exc: outcome.append((False, type(exc).__name__))
+        threading.Thread(target=worker, name="paksa-audio-diagnostics", daemon=True).start()
+        poll = QTimer(tabs); poll.setInterval(100)
+        def finish_audio_check():
+            if not outcome: return
+            poll.stop(); ok, result = outcome[0]
+            if ok:
+                audio_result.setPlainText(format_audio(result))
+                audio_restart_button.setEnabled(not result.get("server_available") or
+                    any(state != "active" for state in result.get("services", {}).values()))
+            else:
+                audio_result.setPlainText("Audio diagnostics could not complete: " + result)
+                audio_restart_button.setEnabled(False)
+            audio_diagnose_button.setEnabled(True); audio_diagnose_button.setText("Diagnose audio devices"); poll.deleteLater()
+        poll.timeout.connect(finish_audio_check); poll.start()
+    def open_audio_settings():
+        result = open_sound_settings()
+        if not result["started"]:
+            QMessageBox.information(tabs, "Sound Settings", result["reason"])
+    def restart_audio():
+        if QMessageBox.question(tabs, "Restart Audio Services",
+            "Restart PipeWire, PipeWire Pulse and WirePlumber for your user session? Playback, calls and active recordings may be interrupted. No administrator privileges are used.") != QMessageBox.StandardButton.Yes:
+            return
+        audio_restart_button.setEnabled(False); audio_result.setPlainText("Restarting the current user's audio services…")
+        outcome = []
+        def worker():
+            try: outcome.append(restart_audio_services())
+            except Exception as exc: outcome.append({"success": False, "detail": type(exc).__name__})
+        threading.Thread(target=worker, name="paksa-audio-restart", daemon=True).start()
+        poll = QTimer(tabs); poll.setInterval(150)
+        def finish_audio_restart():
+            if not outcome: return
+            poll.stop()
+            audio_result.setPlainText(outcome[0]["detail"] + "\\n\\nRun diagnostics again to verify the audio session.")
+            audio_diagnose_button.setEnabled(True); poll.deleteLater()
+        poll.timeout.connect(finish_audio_restart); poll.start()
+    audio_diagnose_button.clicked.connect(run_audio_diagnosis)
+    audio_settings_button.clicked.connect(open_audio_settings)
+    audio_restart_button.clicked.connect(restart_audio)
+
     tabs.show(); return app.exec()
 
 

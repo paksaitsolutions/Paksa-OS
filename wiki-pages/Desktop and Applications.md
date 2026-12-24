@@ -159,3 +159,8 @@ Network Diagnostics now reports the active Wi-Fi interface's signal strength (dB
 ### Network fault isolation
 
 Network Diagnostics reports global IP assignment (without displaying assigned addresses) and prioritizes likely link, address-assignment, default-route, DNS or upstream connectivity problems. It provides a targeted recovery recommendation and preserves existing VPN, firewall and DNS policy.
+
+
+### Audio Diagnostics
+
+Paksa checks PipeWire, PipeWire Pulse and WirePlumber user services, output/input device detection, default routes, mute/volume state and Bluetooth audio endpoint selection. It can open KDE Sound Settings and offers an explicit, user-confirmed restart of only the current user's audio services. It never captures microphone or playback content.

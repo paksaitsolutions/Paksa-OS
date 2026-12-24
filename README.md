@@ -412,3 +412,8 @@ The Connectivity Assistant combines adapter state, Wi-Fi radio/link quality, glo
 ### Printer queue troubleshooting
 
 Device Doctor classifies common CUPS queue reasons (paper jam, paper/cover/consumables, unreachable printer and print pipeline errors) and suggests targeted recovery while preserving queued jobs and avoiding untrusted driver execution.
+
+
+### Audio troubleshooting
+
+Audio Diagnostics isolates common PipeWire/WirePlumber, missing output/input, default-device, mute/volume and Bluetooth audio-routing issues. The optional service restart is user-confirmed and scoped to the current user session; no audio content is captured.

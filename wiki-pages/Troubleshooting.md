@@ -177,3 +177,16 @@ Open **Paksa OS Center → Device Doctor** and run diagnostics. Paksa now recogn
 - For an unreachable network printer, check power, cable, same-network connectivity and its configured address.
 - For filter/backend errors, review the trusted distribution driver/backend and CUPS logs; do not run random driver installers.
 - Re-enable a disabled queue only after correcting the underlying condition. Existing queued jobs are preserved.
+
+
+## No sound, missing microphone or Bluetooth audio trouble
+
+Open **Paksa OS Center → Audio Diagnostics** and run the check. It inspects PipeWire, PipeWire Pulse and WirePlumber user-session services, available output/input devices, default routes and mute/volume state. It does not record or listen to audio.
+
+- **No output:** check speaker/headphone power, cable, HDMI/USB connection and selected output profile.
+- **No microphone:** check the microphone connection, physical mute switch, privacy controls and input profile.
+- **Muted/zero volume:** unmute and raise the default output in Sound Settings.
+- **Bluetooth audio:** check headset connection and select the intended playback or call profile.
+- **Audio services unavailable:** save active work, then use Restart Audio Services. This restarts only your user-session PipeWire/WirePlumber services and may interrupt calls, recordings and playback. Run diagnostics again afterwards.
+
+If only one application is affected, check its own output device, volume, browser-tab mute and audio permissions.
