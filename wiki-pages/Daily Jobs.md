@@ -49,6 +49,17 @@ The report is saved in a Reports folder under Documents. It is a convenience sum
 
 Create one-time, daily, weekday or selected-weekday reminders. Notifications are delivered in the user's desktop session. If the computer was off at the scheduled time, the service can deliver a reminder up to 12 hours late.
 
+
+## Storage and cache maintenance
+
+Paksa Maintenance is integrated into the existing Daily Jobs utility. Its optional daily cache job is **off by default** and can also be run manually after a preview. The age threshold is user-selectable (7, 14, 30, 60 or 90 days).
+
+Only old regular files in four explicitly allowlisted user cache directories are eligible: thumbnails, fontconfig, Mesa shader cache and Vulkan cache. The scan skips symlinks, non-regular files, lock/database sidecar files and files newer than the selected threshold. It is bounded to 5,000 files and 2 GiB per scan. Before removal, the app re-scans and checks device, inode and modification time so changed files are skipped. It never scans personal documents, Downloads, browser profiles, arbitrary directories or system temporary folders.
+
+System temporary directories remain under systemd-tmpfiles policy. Package archive cleanup remains under APT maintenance policy. Paksa Maintenance does not run autoremove, uninstall packages, clear browser profiles, delete logs or change startup services. Clearing caches can cause applications to rebuild them and may temporarily increase CPU or disk activity; it is not presented as a guaranteed CPU-speed improvement.
+
+Paksa AI can open this app with the explicit command **open maintenance**. The AI does not directly delete cache files or run the cleanup job; the user reviews and controls it in the Maintenance interface.
+
 ## History and undo
 
 The History tab displays recent job activity. The history is bounded to the latest 300 entries. Sorting records file moves and supports undo. Undo may be incomplete if a file was moved, renamed or a conflicting path was created after the original job.

@@ -10,13 +10,15 @@ import contextlib, datetime, fcntl, json, os, signal, subprocess, sys, tempfile,
 sys.path.insert(0, "/usr/lib/@OS_ID@")
 import documents
 from documents import ending, free_name, move
+from maintenance import CACHE_DAYS, cache_plan, clean_cache, format_bytes
 
 OS_NAME, OS_ID = "@OS_NAME@", "@OS_ID@"
 HOME = os.path.expanduser("~")
 CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME") or f"{HOME}/.config", OS_ID, "jobs.json")
 STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or f"{HOME}/.local/state", OS_ID)
 USUAL = {"sort": {"on": False, "days": 3}, "old": {"on": False, "days": 90}, "pdf": {"on": False},
-         "report": {"on": False, "day": 4, "time": "15:00", "since": 0}, "reminders": []}
+         "report": {"on": False, "day": 4, "time": "15:00", "since": 0},
+         "cache": {"on": False, "days": 30}, "reminders": []}
 DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 KINDS = {
     "Documents": "pdf doc docx odt rtf txt md xls xlsx xlsm ods csv tsv ppt pptx odp epub",
@@ -128,6 +130,15 @@ def trash(paths):
         except GLib.Error as e: print(f"{p}: {e.message}", file=sys.stderr)
     if done: remember("old", f"Moved {count(done, 'old download')} to Trash. You can restore them from there")
     return done
+
+
+def clean_old_caches(days=30, now=None):
+    """Clean only old, regenerable user cache files from the fixed allowlist."""
+    plan = cache_plan(days, now)
+    removed, size = clean_cache(plan, days, now)
+    if removed:
+        remember("cache", f"Removed {count(removed, 'old cache file')} ({format_bytes(size)}).")
+    return len(plan), removed, size
 
 
 # ---------- Documents to PDF ----------
@@ -274,6 +285,8 @@ def tick(now=None):
         put_back = {source for e in history() if e.get("undone") for source, _ in e["moves"]}  # the user wants these to stay
         changed["sort"] = today; job(lambda: sort_downloads([m for m in sort_plan(s["sort"]["days"], now) if m[0] not in put_back]))
     if s["old"]["on"] and done.get("old") != today: changed["old"] = today; job(lambda: trash(old_downloads(s["old"]["days"], now)))
+    if s["cache"]["on"] and done.get("cache") != today:
+        changed["cache"] = today; job(lambda: clean_old_caches(s["cache"]["days"], now))
     if s["report"]["on"]:
         due = last_due(s["report"]["time"], [s["report"]["day"]], now)
         if due and due > max(done.get("report", 0), s["report"]["since"]):
@@ -282,7 +295,7 @@ def tick(now=None):
         with changing("jobs-done.json", {}) as d: d.update(changed)
     if s["pdf"]["on"]: job(make_pdfs)
     waiting = [r for r in s["reminders"] if not r.get("date") or str(r["id"]) not in shown and r["date"] >= today]
-    return any(s[k]["on"] for k in ("sort", "old", "pdf", "report")) or bool(waiting)
+    return any(s[k]["on"] for k in ("sort", "old", "pdf", "report", "cache")) or bool(waiting)
 
 
 def service():
@@ -302,7 +315,7 @@ def window():
     from PyQt6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDateEdit, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
                                  QMessageBox, QPushButton, QScrollArea, QTabWidget, QTimeEdit, QVBoxLayout, QWidget)
     app = QApplication(sys.argv[:1]); app.setApplicationName(f"{OS_ID}-jobs"); app.setDesktopFileName(f"{OS_ID}-jobs"); app.setWindowIcon(QIcon(f"/usr/share/{OS_ID}/logo.svg"))
-    s = settings(); tabs = QTabWidget(); tabs.setWindowTitle("Daily jobs"); tabs.resize(780, 600)
+    s = settings(); tabs = QTabWidget(); tabs.setWindowTitle("Paksa Maintenance & Daily Jobs"); tabs.resize(780, 600)
 
     def store():
         save(CONFIG, s); subprocess.Popen(["systemctl", "--user", "restart", f"{OS_ID}-jobs.service"]).wait()
@@ -321,6 +334,24 @@ def window():
         paths = old_downloads(s["old"]["days"])
         if not paths: return say(f"No download is older than {s['old']['days']} days.")
         if ask(f"Move {count(len(paths), 'old download')} to Trash?\n\n{names(paths)}"): trash(paths); show_history()
+
+    def cache_now():
+        try:
+            plan = cache_plan(s["cache"]["days"])
+        except (OSError, ValueError) as exc:
+            return say("Cache preview could not be completed safely: " + str(exc))
+        if not plan:
+            return say("No eligible old cache files were found. Nothing was changed.")
+        total = sum(item["size"] for item in plan)
+        listing = "\n".join("• " + os.path.relpath(item["path"], os.path.expanduser("~")) for item in plan[:12])
+        if len(plan) > 12: listing += f"\n…and {len(plan) - 12} more"
+        prompt = (f"Remove {count(len(plan), 'old cache file')} ({format_bytes(total)}) from the approved regenerable cache folders? "
+                  "Only unchanged files older than the selected age are removed. Documents, downloads, browser profiles and system files are not touched.\n\n" + listing)
+        if ask(prompt):
+            removed, size = clean_cache(plan, s["cache"]["days"])
+            if removed: remember("cache", f"Removed {count(removed, 'old cache file')} ({format_bytes(size)}).")
+            say(f"Removed {count(removed, 'cache file')} ({format_bytes(size)}).")
+            show_history()
 
     def open_pdf():
         where = pdf_folder()
@@ -360,6 +391,8 @@ def window():
          choice("sort", "days", [(0, "All files"), (1, "Files older than 1 day"), (3, "Files older than 3 days"), (7, "Files older than a week")], "Which files to sort"))
     card("old", "Move old downloads to Trash", "Once a day. You can restore them from Trash.", "Clean now", old_now,
          choice("old", "days", [(30, "Older than 30 days"), (90, "Older than 90 days"), (180, "Older than 180 days"), (365, "Older than a year")], "Which downloads count as old"))
+    card("cache", "Clean old application caches", "Optional daily cleanup of old thumbnails, font caches and graphics shader caches. Browser profiles, downloads and personal files are never scanned.", "Preview & clean", cache_now,
+         choice("cache", "days", [(7, "Older than 7 days"), (14, "Older than 14 days"), (30, "Older than 30 days"), (60, "Older than 60 days"), (90, "Older than 90 days")], "Age of cache files to clean"))
     card("pdf", "Make PDFs", "Put documents, spreadsheets, presentations or pictures in the folder “Make PDF” in your Documents. Within a minute or two a PDF appears next to them. Text in scans and photos can then be searched and copied. The originals are kept.", "Open folder", open_pdf)
     clock = QTimeEdit(QTime.fromString(s["report"]["time"], "HH:mm")); clock.setAccessibleName("Time of the report")
     clock.editingFinished.connect(lambda: (s["report"].__setitem__("time", clock.time().toString("HH:mm")), store()))
@@ -418,6 +451,17 @@ def window():
     past.currentItemChanged.connect(lambda item, _: back.setEnabled(bool(item and (item.data(Qt.ItemDataRole.UserRole) or (0, False))[1])))
     back.clicked.connect(undo_selected); box3.addWidget(past, 1); box3.addWidget(back, 0, Qt.AlignmentFlag.AlignLeft)
     tabs.addTab(page3, QIcon.fromTheme("view-history"), "History"); tabs.currentChanged.connect(lambda i: show_history() if i == 2 else None); show_history()
+
+    page4 = QWidget(); box4 = QVBoxLayout(page4); box4.setContentsMargins(24, 20, 24, 16); box4.setSpacing(12)
+    heading = QLabel("Storage & maintenance"); font = heading.font(); font.setPointSize(16); font.setBold(True); heading.setFont(font); box4.addWidget(heading)
+    disk = shutil.disk_usage(HOME)
+    used = disk.total - disk.free
+    box4.addWidget(QLabel(f"Home filesystem: {format_bytes(used)} used of {format_bytes(disk.total)}; {format_bytes(disk.free)} free."))
+    box4.addWidget(QLabel("Paksa Maintenance only scans these regenerable user cache folders: thumbnails, fontconfig, Mesa shader cache and Vulkan cache. It skips symbolic links, non-regular files, lock files and files newer than your chosen age."))
+    box4.addWidget(QLabel("System temporary directories are managed separately by systemd-tmpfiles. Package archive cleanup is handled by APT maintenance. This app does not delete system files, uninstall packages or clear browser profiles."))
+    box4.addWidget(QLabel("Old cache files are usually recreated when needed. Removing them can cause an application to rebuild its cache and may temporarily increase CPU or disk activity."))
+    box4.addStretch(1)
+    tabs.addTab(page4, QIcon.fromTheme("drive-harddisk"), "Maintenance")
     tabs.show(); return app.exec()
 
 
