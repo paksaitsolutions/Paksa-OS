@@ -166,3 +166,14 @@ Network Diagnostics now checks whether connected interfaces have a global IPv4/I
 - **DNS works but TLS fails:** check captive portal, proxy, firewall policy, VPN restrictions or ISP availability.
 
 A failed ping alone is not treated as proof of router failure. Paksa does not blindly reset networking, change static IP settings, disable VPN/firewall protections or replace DNS configuration.
+
+
+## Printer reports a queue or hardware error
+
+Open **Paksa OS Center → Device Doctor** and run diagnostics. Paksa now recognizes common CUPS queue reasons such as paper jams, empty trays, open covers, low/empty toner or ink, unreachable printers and print-filter/backend failures. It provides a specific next step without echoing arbitrary printer-supplied reason text.
+
+- Clear jams and load paper according to the printer panel/manual.
+- Check cover/door status and consumables.
+- For an unreachable network printer, check power, cable, same-network connectivity and its configured address.
+- For filter/backend errors, review the trusted distribution driver/backend and CUPS logs; do not run random driver installers.
+- Re-enable a disabled queue only after correcting the underlying condition. Existing queued jobs are preserved.

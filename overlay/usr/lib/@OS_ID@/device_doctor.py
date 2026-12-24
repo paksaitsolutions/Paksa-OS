@@ -19,6 +19,45 @@ def _service(name):
     return state or "unknown"
 
 
+
+def _printer_queue_issues(queue_detail):
+    """Map CUPS queue state/reason text to a small safe set of troubleshooting hints."""
+    if not isinstance(queue_detail, dict) or queue_detail.get("returncode") != 0:
+        return []
+    reports = []
+    current = None
+    for raw in queue_detail.get("stdout", "").splitlines():
+        line = raw.strip()
+        fields = line.split()
+        if fields and fields[0] == "printer" and len(fields) >= 3:
+            name = fields[1]
+            if not name or len(name) > 127 or not all(c.isalnum() or c in "_.-" for c in name):
+                current = None
+                continue
+            state = "disabled" if "disabled" in fields[2:5] else "enabled"
+            current = {"queue": name, "state": state, "issue": None, "guidance": None}
+            reports.append(current)
+            continue
+        if current is None or not line.lower().startswith("reason:"):
+            continue
+        reason = line.split(":", 1)[1].strip().lower()
+        rules = (
+            (("paper jam", "jammed"), "paper_jam", "Clear the paper jam using the printer manufacturer's instructions, then retry the queued job."),
+            (("out of paper", "paper empty", "no paper"), "paper_empty", "Load the correct paper size and type, then retry the queued job."),
+            (("cover open", "door open"), "cover_open", "Close the printer cover or access door, then check the printer panel."),
+            (("toner low", "toner empty", "replace toner"), "toner", "Check the toner cartridge and replace it if the printer requires it."),
+            (("ink low", "ink empty", "replace ink"), "ink", "Check the ink cartridges and replace/refill them as required by the printer."),
+            (("offline", "not connected", "unreachable"), "printer_unreachable", "Check printer power, cable or same-network connectivity; verify the selected printer address."),
+            (("filter failed", "filter error", "backend failed"), "print_pipeline", "Check the selected driver/backend and CUPS journal. Use a trusted distribution or manufacturer driver only."),
+            (("paused", "stopped", "disabled"), "queue_paused", "Review the printer panel and queue. Re-enable the queue only after correcting the reported condition."),
+        )
+        for needles, issue, guidance in rules:
+            if any(term in reason for term in needles):
+                current["issue"] = issue
+                current["guidance"] = guidance
+                break
+    return reports[:40]
+
 def _printers():
     service = _service("cups.service")
     scheduler = _run(["lpstat", "-r"], timeout=5)
@@ -30,6 +69,7 @@ def _printers():
     queue_lines = [line.strip()[:240] for line in queues["stdout"].splitlines() if line.strip()][:40]
     job_lines = [line.strip()[:240] for line in jobs["stdout"].splitlines() if line.strip()][:30]
     device_lines = [line.strip()[:240] for line in devices["stdout"].splitlines() if line.strip()][:30]
+    queue_issues = _printer_queue_issues(queue_detail)
     disabled_queues = []
     for line in queue_detail["stdout"].splitlines():
         fields = line.split()
@@ -44,7 +84,7 @@ def _printers():
     scheduler_ready = scheduler["returncode"] == 0 and "running" in scheduler["stdout"].lower()
     return {"service": service, "scheduler_ready": scheduler_ready, "scheduler_detail":
             (scheduler["stdout"] or scheduler["stderr"] or "CUPS scheduler status unavailable.")[:300],
-            "queues": queue_lines, "disabled_queues": sorted(set(disabled_queues))[:20],
+            "queues": queue_lines, "queue_issues": queue_issues, "disabled_queues": sorted(set(disabled_queues))[:20],
             "driverless_supported": driverless_supported,
             "driverless_scan_available": models["returncode"] == 0,
             "pending_jobs": job_lines, "devices": device_lines,
@@ -256,6 +296,12 @@ def format_device_diagnostics(result):
     lines.append("  Driverless IPP support: " + ("available" if printers.get("driverless_supported") else "not confirmed"))
     if not printers.get("driverless_supported"):
         lines.append("    For network printers, check whether the printer supports IPP Everywhere/AirPrint and is on the same network.")
+    queue_issues = printers.get("queue_issues", [])
+    actionable_issues = [item for item in queue_issues if item.get("issue")]
+    if actionable_issues:
+        lines.append("  Printer queue health:")
+        for item in actionable_issues[:12]:
+            lines.append("    {} · {} · {}".format(item.get("queue", "queue"), item.get("issue", "issue"), item.get("guidance", "Review printer status.")))
     if printers.get("disabled_queues"):
         lines.append("  Disabled queues: " + ", ".join(printers["disabled_queues"]))
         lines.append("    Paksa can offer to re-enable a selected queue; this does not clear pending jobs.")

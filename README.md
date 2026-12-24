@@ -407,3 +407,8 @@ Paksa Network Diagnostics reports current Wi-Fi signal strength, frequency and t
 ### Network fault isolation
 
 The Connectivity Assistant combines adapter state, Wi-Fi radio/link quality, global IP assignment, default route, DNS and verified TLS into a prioritized likely-cause diagnosis. It recommends targeted recovery without blindly resetting network settings or changing VPN/firewall/DNS policy.
+
+
+### Printer queue troubleshooting
+
+Device Doctor classifies common CUPS queue reasons (paper jam, paper/cover/consumables, unreachable printer and print pipeline errors) and suggests targeted recovery while preserving queued jobs and avoiding untrusted driver execution.

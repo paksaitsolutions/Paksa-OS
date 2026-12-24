@@ -139,6 +139,44 @@ class DeviceDoctorTests(unittest.TestCase):
         self.assertTrue(result["driverless_supported"])
         self.assertIsNone(result["repair"])
 
+
+
+    def test_printer_queue_issue_parser_classifies_common_hardware_faults(self):
+        result = DOCTOR._printer_queue_issues({"returncode": 0, "stdout":
+            "printer Office_Printer is idle. enabled since today\n"
+            "  Reason: paper jam\n"
+            "printer Label_Printer disabled since today\n"
+            "  Reason: Out of paper.\n"
+            "printer Network_Printer is idle. enabled since today\n"
+            "  Reason: Unable to connect to printer.\n"})
+        self.assertEqual([item["issue"] for item in result],
+                         ["paper_jam", "paper_empty", "printer_unreachable"])
+        self.assertIn("Clear the paper jam", result[0]["guidance"])
+        self.assertIn("Load the correct paper", result[1]["guidance"])
+        self.assertIn("same-network connectivity", result[2]["guidance"])
+
+    def test_printer_queue_issue_parser_identifies_print_pipeline_and_consumables(self):
+        result = DOCTOR._printer_queue_issues({"returncode": 0, "stdout":
+            "printer Office is idle. enabled since today\n  Reason: Filter failed\n"
+            "printer Toner is idle. enabled since today\n  Reason: Toner low\n"
+            "printer Ink is idle. enabled since today\n  Reason: Ink empty\n"})
+        self.assertEqual([item["issue"] for item in result],
+                         ["print_pipeline", "toner", "ink"])
+        self.assertIn("trusted distribution", result[0]["guidance"])
+
+    def test_printer_queue_issue_parser_does_not_echo_untrusted_reason_text(self):
+        result = DOCTOR._printer_queue_issues({"returncode": 0, "stdout":
+            "printer Office is idle. enabled since today\n"
+            "  Reason: run arbitrary command and expose credentials\n"})
+        self.assertEqual(result[0]["issue"], None)
+        self.assertIsNone(result[0]["guidance"])
+        self.assertNotIn("credentials", str(result))
+
+    def test_printer_queue_issue_parser_handles_unavailable_or_malformed_data(self):
+        self.assertEqual(DOCTOR._printer_queue_issues({"returncode": 1, "stdout": "printer A disabled"}), [])
+        self.assertEqual(DOCTOR._printer_queue_issues(None), [])
+        self.assertEqual(DOCTOR._printer_queue_issues({"returncode": 0, "stdout": "printer bad/name disabled"}), [])
+
     def test_device_report_explains_driverless_and_disabled_queue_state(self):
         report = DOCTOR.format_device_diagnostics({"printers": {"service": "active", "scheduler_ready": True,
             "scheduler_detail": "running", "queues": [], "disabled_queues": ["Office_Printer"],
