@@ -10,16 +10,22 @@ LIGHT = O / "etc/xdg/plasma-workspace/env/10-@OS_ID@-light.sh"
 
 class Login(unittest.TestCase):
     """The part of the Center that runs at every login must decide before the big window libraries are loaded."""
-    def opens(self, settings):
+    def opens(self, settings, busy="0.00"):
         early = CENTER[:CENTER.index("from PyQt6")] + "\nprint('opens')\n"
         with tempfile.TemporaryDirectory() as home:
+            (Path(home) / "cpu").write_text(f"some avg10={busy} avg60=0.00 avg300=0.00 total=1\n"); early = early.replace("/proc/pressure/cpu", f"{home}/cpu").replace("time.sleep(3)", "print('waits')")
             if settings is not None:
                 p = Path(home) / ".config/@OS_ID@/center.conf"; p.parent.mkdir(parents=True); p.write_bytes(settings)
             r = subprocess.run([sys.executable, "-I", "-c", early, "--autostart"], env={"HOME": home}, capture_output=True, text=True)
-        self.assertEqual((r.returncode, r.stderr), (0, "")); return "opens" in r.stdout
+        self.assertEqual((r.returncode, r.stderr), (0, "")); self.waits = r.stdout.count("waits"); return "opens" in r.stdout
 
     def test_first_login_opens(self):
         for s in (None, b"", b"[General]\nautostart=true\n", b"\xff\xfe damaged"): self.assertTrue(self.opens(s), s)
+
+    def test_waits_while_the_desktop_is_still_loading(self):
+        self.assertTrue(self.opens(None)); self.assertEqual(self.waits, 0)
+        self.assertTrue(self.opens(None, "85.20")); self.assertEqual(self.waits, 20)
+        self.assertFalse(self.opens(b"[General]\nfirst_steps=true\n", "85.20")); self.assertEqual(self.waits, 0)
 
     def test_later_only_when_wanted(self):
         self.assertFalse(self.opens(b"[General]\nfirst_steps=true\n"))

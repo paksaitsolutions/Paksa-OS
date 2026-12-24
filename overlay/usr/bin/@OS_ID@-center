@@ -7,6 +7,12 @@ if "--autostart" in sys.argv:
     try: saved = open(os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "@OS_ID@/center.conf"), encoding="utf-8").read().split()
     except (OSError, ValueError): saved = []
     if "first_steps=true" in saved and "autostart=true" not in saved: sys.exit(0)
+    # The taskbar comes first: on a slow computer, wait until most of the login work is done, but not longer than a minute
+    for _ in range(20):
+        try: busy = float(re.search(r"some avg10=([0-9.]+)", open("/proc/pressure/cpu").read())[1])
+        except (OSError, TypeError): break
+        if busy < 30: break
+        time.sleep(3)
 
 from PyQt6.QtCore import QEvent, QFile, QFileSystemWatcher, Qt, QProcess, QThread, QSettings, pyqtSignal
 from PyQt6.QtGui import QIcon

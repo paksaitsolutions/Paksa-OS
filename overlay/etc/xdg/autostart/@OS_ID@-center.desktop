@@ -4,4 +4,5 @@ Name=@OS_NAME@ Center
 Exec=@OS_ID@-center --autostart
 Icon=@OS_ID@
 OnlyShowIn=KDE;
+StartupNotify=false
 X-KDE-autostart-phase=2
