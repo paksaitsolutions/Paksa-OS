@@ -248,7 +248,7 @@ def format_camera_inventory(result):
     result = result if isinstance(result, dict) else {}
     lines = ["CAMERA AND WEBCAM DIAGNOSTICS"]
     if not result.get("available"):
-        return "\\n".join(lines + ["  Camera inventory is unavailable; hardware presence could not be determined."])
+        return "\n".join(lines + ["  Camera inventory is unavailable; hardware presence could not be determined."])
     devices = result.get("devices", [])
     if not devices:
         lines.append("  No Video4Linux camera nodes were reported. This does not prove the computer has no camera.")
@@ -263,7 +263,7 @@ def format_camera_inventory(result):
     lines += ["", "If an application cannot use the camera, close other video-call apps, check its camera permission and review the desktop privacy controls.",
               "A missing driver name or denied access is not proof of hardware failure. Use only signed distribution drivers.",
               "Privacy: this check only reads device metadata and permissions. It never opens the camera, activates its indicator, captures images or records video."]
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 
 def collect_hardware():
