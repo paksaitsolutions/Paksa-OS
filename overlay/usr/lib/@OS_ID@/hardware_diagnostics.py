@@ -4,6 +4,7 @@ import os
 import re
 import subprocess
 import shutil
+import stat
 
 
 def read_text(path, limit=4096):
@@ -211,10 +212,63 @@ def format_usb_inventory(result):
               "If a device does not work, check its exact model against Ubuntu's signed driver packages and manufacturer support.",
               "Paksa only reports module candidates. It does not load/unload drivers, change permissions or install firmware."]
     return "\n".join(lines)
+\n
+def camera_inventory(root="/sys/class/video4linux", dev_root="/dev"):
+    """Inventory V4L2 camera nodes and driver/permission visibility without opening a stream."""
+    try:
+        names = sorted(name for name in os.listdir(root) if re.fullmatch(r"video[0-9]+", name))
+    except OSError:
+        return {"available": False, "devices": [],
+                "detail": "Video4Linux sysfs inventory is unavailable."}
+    devices = []
+    for name in names[:16]:
+        sysfs_path = os.path.join(root, name)
+        node = os.path.join(dev_root, name)
+        label = read_text(os.path.join(sysfs_path, "name"), 160) or name
+        device_link = os.path.join(sysfs_path, "device")
+        device_path = os.path.realpath(device_link) if os.path.islink(device_link) else ""
+        driver_link = os.path.join(device_path, "driver") if device_path else ""
+        driver = os.path.basename(os.path.realpath(driver_link)) if os.path.islink(driver_link) else None
+        try:
+            info = os.stat(node, follow_symlinks=False)
+            node_present = stat.S_ISCHR(info.st_mode)
+            readable = os.access(node, os.R_OK)
+            writable = os.access(node, os.W_OK)
+        except OSError:
+            node_present = readable = writable = False
+        devices.append({"node": "/dev/" + name, "name": label[:160],
+                        "node_present": node_present, "readable": readable,
+                        "writable": writable, "driver": driver})
+    return {"available": True, "devices": devices,
+            "detail": "Enumeration only. Paksa does not open the camera, capture images or record video."}
+
+
+def format_camera_inventory(result):
+    """Explain camera visibility and access without activating any camera."""
+    result = result if isinstance(result, dict) else {}
+    lines = ["CAMERA AND WEBCAM DIAGNOSTICS"]
+    if not result.get("available"):
+        return "\\n".join(lines + ["  Camera inventory is unavailable; hardware presence could not be determined."])
+    devices = result.get("devices", [])
+    if not devices:
+        lines.append("  No Video4Linux camera nodes were reported. This does not prove the computer has no camera.")
+        lines.append("  Check the physical privacy shutter, keyboard camera switch, BIOS/UEFI setting and device connection.")
+    for item in devices[:16]:
+        lines.append("  {} · {}".format(item.get("node", "video device"), item.get("name", "Unknown camera")))
+        lines.append("    Device node: {}".format("present" if item.get("node_present") else "missing or not a character device"))
+        lines.append("    Driver: {}".format(item.get("driver") or "not identified"))
+        lines.append("    Current-user access: {}".format(
+            "read/write" if item.get("readable") and item.get("writable") else
+            "read-only" if item.get("readable") else "not readable (permissions or policy may restrict access)"))
+    lines += ["", "If an application cannot use the camera, close other video-call apps, check its camera permission and review the desktop privacy controls.",
+              "A missing driver name or denied access is not proof of hardware failure. Use only signed distribution drivers.",
+              "Privacy: this check only reads device metadata and permissions. It never opens the camera, activates its indicator, captures images or records video."]
+    return "\\n".join(lines)
+
 
 def collect_hardware():
     return {"cpu": cpu_info(), "memory": memory_info(), "batteries": battery_info(),
-            "temperatures": temperatures(), "disks": disk_health(), "usb": usb_inventory()}
+            "temperatures": temperatures(), "disks": disk_health(), "usb": usb_inventory(), "cameras": camera_inventory()}
 
 
 def format_hardware(result):
@@ -239,7 +293,7 @@ def format_hardware(result):
     disks = result.get("disks", [])
     if not disks: lines.append("  SMART data unavailable. Install smartmontools or check device permissions and support.")
     for item in disks: lines.append("  {} · {} · {}".format(item["device"], item["status"].upper(), item["detail"]))
-    lines += ["", format_usb_inventory(result.get("usb", {})), "", "INTERPRETATION", "  SMART status is an overall device self-assessment, not a guarantee against failure.",
+    lines += ["", format_usb_inventory(result.get("usb", {})), "", format_camera_inventory(result.get("cameras", {})), "", "INTERPRETATION", "  SMART status is an overall device self-assessment, not a guarantee against failure.",
               "  Temperature thresholds are generic warnings; consult the hardware manufacturer for model-specific limits.",
               "  Missing sensor or battery data is reported as unavailable, not as a hardware fault.",
               "  No tests write to disks, change firmware settings or stress-test hardware."]
