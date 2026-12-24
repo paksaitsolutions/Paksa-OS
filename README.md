@@ -422,3 +422,8 @@ Audio Diagnostics isolates common PipeWire/WirePlumber, missing output/input, de
 ### Display and graphics troubleshooting
 
 Display Diagnostics identifies connected/disabled monitor outputs, current resolution and refresh rate, and graphics-controller driver binding through KDE/X11 and PCI metadata. It provides targeted cable, dock, monitor and signed-driver guidance without changing display or driver settings.
+
+
+### Boot and startup troubleshooting
+
+Startup Diagnostics checks failed system/user services, systemd boot timing, slow startup units, filesystem mount-table validation, common GRUB/systemd-boot assets and desktop autostart entries. It provides targeted next steps without restarting services or modifying boot, mount or EFI configuration.

@@ -16,6 +16,7 @@ from network_diagnostics import run_diagnostics, format_diagnostics
 from hardware_diagnostics import collect_hardware, format_hardware
 from audio_diagnostics import collect_audio, format_audio, open_sound_settings, restart_audio_services
 from display_diagnostics import collect_display, format_display, open_display_settings
+from startup_diagnostics import collect_startup, format_startup
 from device_doctor import (diagnose_devices, format_device_diagnostics,
                            printer_setup_guidance, launch_printer_setup,
                            scanner_setup_guidance, launch_scanner_app,
@@ -925,6 +926,28 @@ def window():
     display_diagnose_button.clicked.connect(run_display_diagnosis)
     display_settings_button.clicked.connect(open_display_configuration)
 
+    page12 = QWidget(); box12 = QVBoxLayout(page12); box12.setContentsMargins(20, 16, 20, 16); box12.setSpacing(10)
+    startup_title = QLabel("Boot and Startup Diagnostics"); startup_font = startup_title.font(); startup_font.setPointSize(16); startup_font.setBold(True); startup_title.setFont(startup_font); box12.addWidget(startup_title)
+    startup_note = QLabel("Review boot duration, failed system and user services, slow startup units, filesystem mount-table validation, common bootloader assets and desktop autostart entries. Checks are read-only; Paksa will not restart services or modify boot configuration."); startup_note.setWordWrap(True); box12.addWidget(startup_note)
+    startup_button = QPushButton("Diagnose boot and startup"); box12.addWidget(startup_button)
+    startup_result = QTextEdit(); startup_result.setReadOnly(True); startup_result.setAccessibleName("Boot and startup diagnostic results"); startup_result.setPlaceholderText("Run diagnostics to review startup health."); box12.addWidget(startup_result, 1)
+    tabs.addTab(page12, QIcon.fromTheme("system-reboot"), "Startup Diagnostics")
+    def run_startup_diagnosis():
+        startup_button.setEnabled(False); startup_button.setText("Checking startup…")
+        startup_result.setPlainText("Checking systemd units, boot timing, mount configuration and desktop autostart inventory…")
+        outcome = []
+        def worker():
+            try: outcome.append((True, collect_startup(startup_entries())))
+            except Exception as exc: outcome.append((False, type(exc).__name__))
+        threading.Thread(target=worker, name="paksa-startup-diagnostics", daemon=True).start()
+        poll = QTimer(tabs); poll.setInterval(100)
+        def finish_startup_check():
+            if not outcome: return
+            poll.stop(); ok, result = outcome[0]
+            startup_result.setPlainText(format_startup(result) if ok else "Startup diagnostics could not complete: " + result)
+            startup_button.setEnabled(True); startup_button.setText("Diagnose boot and startup"); poll.deleteLater()
+        poll.timeout.connect(finish_startup_check); poll.start()
+    startup_button.clicked.connect(run_startup_diagnosis)
     tabs.show(); return app.exec()
 
 

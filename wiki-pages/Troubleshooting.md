@@ -203,3 +203,16 @@ Open **Paksa OS Center → Display Diagnostics**. Paksa checks the KDE monitor l
 - **Only one application is affected:** check that application's graphics and rendering settings.
 
 A missing display-query utility is reported as unavailable, not as proof of hardware failure. Paksa does not change resolution, refresh rate, drivers, Secure Boot or boot parameters automatically.
+
+
+## Slow boot, failed services or startup applications
+
+Open **Paksa OS Center → Startup Diagnostics**. Paksa checks system and user-session failed units, measured systemd boot time, slow startup units, `/etc/fstab` validation, common bootloader assets and enabled desktop autostart entries.
+
+- **Failed system service or mount:** review the named unit and its dependencies before changing anything. Do not blindly restart or disable core services.
+- **Failed user service:** check the related application and whether it is expected to start at login.
+- **Mount-table validation issue:** compare `/etc/fstab` UUIDs and mount points with actual disks. Preserve a recovery path before editing.
+- **Slow boot:** use timing as a clue, then inspect the boot critical chain. A slow unit is not automatically the cause.
+- **Bootloader concern:** Paksa inventories common GRUB/systemd-boot assets only. It does not verify bootloader integrity or repair EFI/GRUB entries.
+
+The checks are read-only. Paksa does not restart or disable services, edit mount configuration, change boot order or modify bootloader files. Raw journal messages and filesystem configuration contents are not displayed or sent to cloud AI.
