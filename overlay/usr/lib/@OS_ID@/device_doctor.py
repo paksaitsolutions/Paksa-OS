@@ -187,6 +187,38 @@ def _bluetooth_device_states(paired_output, connected_output):
             "disconnected": [item["address"] for item in devices if item["state"] == "paired_not_connected"]}
 
 
+def _bluetooth_adapter_inventory(root="/sys/class/bluetooth"):
+    """Read Bluetooth controller driver identity; firmware state remains unconfirmed."""
+    try:
+        names = sorted(name for name in os.listdir(root) if re.fullmatch(r"hci[0-9]+", name))
+    except OSError:
+        return {"available": False, "adapters": []}
+    adapters = []
+    for name in names[:16]:
+        device_path = os.path.realpath(os.path.join(root, name, "device"))
+        driver_path = os.path.join(device_path, "driver")
+        driver = os.path.basename(os.path.realpath(driver_path)) if os.path.islink(driver_path) else None
+        module_path = os.path.join(driver_path, "module")
+        module = os.path.basename(os.path.realpath(module_path)) if os.path.islink(module_path) else None
+        identity = {"vendor_id": None, "device_id": None, "manufacturer": None, "product": None}
+        parent = device_path
+        for _ in range(6):
+            for key, filename in (("vendor_id", "vendor"), ("device_id", "device"),
+                                  ("manufacturer", "manufacturer"), ("product", "product")):
+                if identity[key] is None:
+                    value = _read_sysfs(os.path.join(parent, filename))
+                    if value:
+                        identity[key] = value[:120]
+            next_parent = os.path.dirname(parent)
+            if next_parent == parent:
+                break
+            parent = next_parent
+        adapters.append({"controller": name, "driver": driver, "module": module,
+                         "module_loaded": bool(module and os.path.isdir("/sys/module/" + module)),
+                         **identity, "firmware_status": "unknown"})
+    return {"available": True, "adapters": adapters}
+
+
 def _bluetooth():
     service = _service("bluetooth.service")
     show = _run(["bluetoothctl", "show"], timeout=5)
@@ -466,6 +498,20 @@ def format_device_diagnostics(result):
               "  Radio powered: " + str(bluetooth.get("powered", "unknown")),
               "  Software blocked: " + ("yes" if bluetooth.get("soft_blocked") else "no / unknown"),
               "  " + str(bluetooth.get("adapter_detail", ""))]
+    lines.append("  Kernel adapter and driver inventory:")
+    if not bluetooth.get("adapter_inventory_available"):
+        lines.append("    Bluetooth sysfs inventory unavailable.")
+    elif not bluetooth.get("adapters"):
+        lines.append("    No HCI controller entries found in sysfs.")
+    for adapter in bluetooth.get("adapters", [])[:8]:
+        identity = " ".join(str(adapter[key]) for key in ("manufacturer", "product") if adapter.get(key))
+        lines.append("    {} · {} · {}".format(adapter.get("controller", "hci"), identity or "identity unavailable",
+                     "driver: " + (adapter.get("driver") or "not bound")))
+        if adapter.get("module"):
+            lines.append("      Kernel module {} loaded: {}".format(adapter["module"], "yes" if adapter.get("module_loaded") else "no / unknown"))
+        if adapter.get("vendor_id") or adapter.get("device_id"):
+            lines.append("      Hardware IDs: {}:{}".format(adapter.get("vendor_id") or "?", adapter.get("device_id") or "?"))
+        lines.append("      Firmware status: unknown; missing sysfs clues do not prove firmware is absent.")
     lines.append("  Paired devices: " + str(len(bluetooth.get("paired_devices", []))))
     lines.extend("    " + item for item in bluetooth.get("paired_devices", []))
     if bluetooth.get("connection_scan_available"):
