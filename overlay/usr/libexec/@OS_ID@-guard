@@ -562,7 +562,7 @@ class Guard:
     # Changes since last time, also from before the computer was restarted
     def changes(self):
         now, old = {}, self.before
-        installing = self.installing()
+        installing = None
         for title, (level, paths) in WATCHED.items(): now[title] = (level, None, snapshot(paths))
         for p in people():
             for title, (level, paths) in PERSONAL.items(): now[f"{p.pw_uid}:{title}"] = (level, p.pw_uid, snapshot([f"{p.pw_dir}/{x}" for x in paths]))
@@ -573,6 +573,7 @@ class Guard:
             if key not in old: continue  # the first look only learns
             new = [f for f in files if old[key].get(f) != files[f]]
             if not new: continue
+            if installing is None: installing = self.installing()
             if key == "admins":
                 self.log.add("critical", "There is a new administrator", f"“{clean(', '.join(new))}” can now change everything on this computer. If you didn’t do this, disconnect from the network and get help.")
                 continue
@@ -620,8 +621,9 @@ class Guard:
             exe = link(f"/proc/{pid}/exe")
             if not exe: continue
             name = os.path.basename(exe.removesuffix(" (deleted)"))
-            start = started(pid)
-            if start and name in SHELLS and remote and link(f"/proc/{pid}/fd/0") in remote and link(f"/proc/{pid}/fd/1") in remote and self.once(("remote", pid, start), 10**9):
+            # This runs every few seconds for every program, so ask the cheap questions first
+            start = started(pid) if remote and name in SHELLS else ""
+            if start and link(f"/proc/{pid}/fd/0") in remote and link(f"/proc/{pid}/fd/1") in remote and self.once(("remote", pid, start), 10**9):
                 try: who, uid = family(pid), os.stat(f"/proc/{pid}").st_uid
                 except OSError: continue
                 frozen = freeze(who, (pid, start))

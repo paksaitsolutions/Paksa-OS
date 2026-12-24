@@ -9,6 +9,12 @@ The repository README publishes the following baseline. These are project guidan
 | Storage | 20 GB | 40 GB or more |
 | Firmware | BIOS or UEFI | UEFI |
 
+## Old and small computers
+
+Older and smaller computers get a lighter desktop by themselves: with up to 4 GB of memory or two processor cores, see-through blur is off and animations are shorter. You can change both in System Settings. On every computer, unused memory is compressed instead of written to a slow disk, the desktop keeps its own share of memory and goes first when the processor is busy, updates work quietly in the background, and if memory really runs out, one app is closed instead of the whole computer hanging. With 2 GB, open only a few apps and browser tabs at a time.
+
+## More demanding work
+
 For video editing, use at least 8 GB RAM. More memory is recommended for multitasking, virtual machines, large documents and AI-assisted workflows.
 
 ## Virtual machine profile

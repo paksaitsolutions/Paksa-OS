@@ -1,0 +1,3 @@
+# See-through blur costs the most on weak graphics
+[Plugins]
+blurEnabled=false

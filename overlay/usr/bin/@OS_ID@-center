@@ -1,6 +1,13 @@
 #!/usr/bin/python3 -I
 """@OS_NAME@ Center: a welcome page and a plain-language security check."""
 import datetime, glob, json, os, pwd, re, shutil, subprocess, sys, time
+
+if "--autostart" in sys.argv:
+    # At login: opens by itself the first time, and later only for people who asked for that. Decided before anything big is loaded, so that logging in stays fast.
+    try: saved = open(os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "@OS_ID@/center.conf"), encoding="utf-8").read().split()
+    except (OSError, ValueError): saved = []
+    if "first_steps=true" in saved and "autostart=true" not in saved: sys.exit(0)
+
 from PyQt6.QtCore import QEvent, QFile, QFileSystemWatcher, Qt, QProcess, QThread, QSettings, pyqtSignal
 from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QDialog, QDialogButtonBox, QLabel, QListWidget, QMessageBox,
@@ -513,7 +520,7 @@ class Center(QWidget):
             tile.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
             tile.clicked.connect(lambda _, c=command: self.launch(c)); grid.addWidget(tile, i // 4, i % 4)
         box.addLayout(grid, 1)
-        again = QCheckBox("Show this window when I log in"); again.setChecked(self.settings.value("autostart", True, bool))
+        again = QCheckBox("Show this window when I log in"); again.setChecked(self.settings.value("autostart", False, bool))
         again.toggled.connect(lambda on: self.settings.setValue("autostart", on)); box.addWidget(again)
         return page
 
@@ -721,8 +728,6 @@ def main():
         return notify("A USB device was blocked while you were away", f"{', '.join(n for n in names if n)}. If it is yours, unplug it and connect it again. If not, remove it.")
     app = QApplication(sys.argv[:1])
     app.setApplicationName(f"{OS_ID}-center"); app.setDesktopFileName(f"{OS_ID}-center"); app.setWindowIcon(QIcon(f"/usr/share/{OS_ID}/logo.svg"))
-    if "--autostart" in sys.argv and not QSettings(OS_ID, "center").value("autostart", True, bool):
-        return 0
     window = Center(); window.welcome_new = "--autostart" in sys.argv
     if "--security" in sys.argv: window.tabs.setCurrentIndex(SECURITY_TAB)
     if "--attacks" in sys.argv: window.tabs.setCurrentIndex(ATTACKS_TAB)

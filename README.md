@@ -246,6 +246,8 @@ A policy file with a validation error is not applied; the previously applied set
 | Storage | 20 GB | 40 GB or more |
 | Firmware | BIOS or UEFI | UEFI |
 
+Older and smaller computers get a lighter desktop by themselves: with up to 4 GB of memory or two processor cores, see-through blur is off and animations are shorter. You can change both in System Settings. On every computer, unused memory is compressed instead of written to a slow disk, the desktop keeps its own share of memory and goes first when the processor is busy, updates work quietly in the background, and if memory really runs out, one app is closed instead of the whole computer hanging. With 2 GB, open only a few apps and browser tabs at a time.
+
 For video editing, use at least 8 GB RAM. Real hardware compatibility depends on the device and its firmware/drivers. Start with a VM profile of 4 GB RAM, 4 vCPUs and a 40 GB virtual disk.
 
 ## Get and verify an ISO

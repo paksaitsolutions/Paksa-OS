@@ -4,6 +4,7 @@
     "DisableFirefoxStudies": true,
     "DontCheckDefaultBrowser": true,
     "HttpsOnlyMode": "enabled",
+    "Preferences": { "browser.tabs.unloadOnLowMemory": { "Value": true, "Status": "default" } },
     "EnableTrackingProtection": { "Value": true, "Cryptomining": true, "Fingerprinting": true, "EmailTracking": true },
     "ExtensionSettings": {
       "uBlock0@raymondhill.net": {
