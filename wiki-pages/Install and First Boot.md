@@ -38,7 +38,7 @@ The project README describes full-disk encryption as an installer option. The ac
 
 ## First login checklist
 
-- Open Paksa OS Center and review Security, Speed and Attacks.
+- Open Paksa OS Center. Choose **Protect me** (or **Show me**) on the first page to turn on what is off, then review Security, Speed and Attacks.
 - Confirm firewall, AppArmor and automatic update status.
 - Connect to Wi-Fi or Ethernet and test audio, Bluetooth and display.
 - Open Daily Jobs and enable only the chores you want.

@@ -18,10 +18,12 @@ The repository provides:
 
 Paksa OS Center is the main status and guided-control interface. Its tabs are:
 
-- **Welcome:** shortcuts to common desktop tasks.
+- **Welcome:** whether anything needs attention, and shortcuts to common desktop tasks.
 - **Security:** firewall, updates, AppArmor, Secure Boot, Guard, malware signatures, safe DNS, phone access, USB, camera, encryption and backup checks.
 - **Speed:** power profile, memory, disk space, startup time and startup applications.
 - **Attacks:** recent Guard events and decisions for processes that Guard has frozen.
+
+**Protect me** turns on the protections that are off, with one password. It first shows what each one does, so you can leave some out. “Block dangerous sites” starts unticked, because the Quad9 service then sees the names of the sites you visit. If a scan of Downloads finds harmful files, one button moves them to the Trash.
 
 The Center explains findings in plain language. It is a diagnostic and guided-control interface, not a certification that the computer is secure.
 

@@ -71,10 +71,12 @@ The package manifest includes Firefox, Evolution, LibreOffice, Okular, PDF tools
 
 Paksa OS Center is the desktop's human-readable control and status hub. Its tabs cover:
 
-- **Welcome:** shortcuts to common tasks and applications.
+- **Welcome:** whether anything needs attention, and shortcuts to common tasks and applications.
 - **Security:** firewall, updates, AppArmor, Secure Boot, malware signatures, Guard status, safe DNS, phone access, USB controls, camera state, encryption and backup/restore status.
 - **Speed:** power mode, memory pressure, disk space, startup time and startup applications.
 - **Attacks:** recent Guard events, frozen programs awaiting a decision, and the ability to stop or allow a frozen process after reviewing the warning.
+
+**Protect me** turns on the protections that are off, with one password. It first shows what each one does, so you can leave some out. “Block dangerous sites” starts unticked, because the Quad9 service then sees the names of the sites you visit. If a scan of Downloads finds harmful files, one button moves them to the Trash.
 
 The Center is a diagnostic and guided-control interface. A green status is not proof that a computer is free from compromise.
 

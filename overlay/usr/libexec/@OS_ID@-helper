@@ -12,7 +12,16 @@ phone_rules() {
   done
 }
 case "${1:-}" in
+  protect)  # several at once, so that the password is asked once
+    shift; failed=
+    for what; do case "$what" in firewall-on|updates-on|app-protection-on|guard-on|safe-dns-on|usb-lock-on) ;; *) echo "Unknown action" >&2; exit 2 ;; esac; done
+    for what; do "$0" "$what" || failed="$failed $what"; done
+    [ -z "$failed" ] || { echo "$failed" >&2; exit 1; } ;;
   firewall-on) exec ufw --force enable ;;
+  updates-on)
+    printf 'APT::Periodic::%s "1";\n' Update-Package-Lists Unattended-Upgrade > /etc/apt/apt.conf.d/20auto-upgrades
+    chmod 644 /etc/apt/apt.conf.d/20auto-upgrades; exec systemctl enable --now apt-daily.timer apt-daily-upgrade.timer ;;
+  app-protection-on) exec systemctl enable --now apparmor.service ;;
   safe-dns-on)
     mkdir -p "${dns%/*}"
     printf '%s\n' '[Resolve]' 'DNS=9.9.9.9#dns.quad9.net 149.112.112.112#dns.quad9.net 2620:fe::fe#dns.quad9.net' \
