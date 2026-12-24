@@ -144,3 +144,8 @@ Device Doctor checks SANE device discovery, USB scanner visibility and the avail
 ### USB device and driver checks
 
 Hardware Diagnostics now inventories connected USB devices and reports their vendor/product IDs, interface classes, bound kernel drivers and (where available) candidate kernel modules. An unbound interface is a diagnostic clue, not proof of a missing driver. No kernel module is loaded automatically.
+
+
+### Bluetooth Connection Assistant
+
+Device Doctor guides users through Bluetooth pairing and connection recovery. It distinguishes an inactive service, missing controller, software block, hardware/firmware block and powered-off adapter, and reports adapter discoverability/pairability. The **Pair or connect a Bluetooth device** action opens KDE Bluetooth Settings. Pairing, PIN confirmation, trust and connection remain explicit user actions; Paksa never accepts requests or connects devices automatically.

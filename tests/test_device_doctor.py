@@ -63,6 +63,39 @@ class DeviceDoctorTests(unittest.TestCase):
         self.assertIsNone(result["radio_repair"])
         self.assertIsNone(result["soft_blocked"])
 
+
+    def test_bluetooth_pairing_guidance_keeps_pairing_user_controlled(self):
+        guidance = DOCTOR.bluetooth_pairing_guidance({
+            "service": "active", "controller_detected": True, "powered": "yes",
+            "pairable": "no", "discoverable": "no", "paired_devices": []})
+        self.assertIn("KDE Bluetooth Settings", guidance)
+        self.assertIn("Pairable: no", guidance)
+        self.assertIn("accept only a pairing request you initiated", guidance)
+        self.assertIn("does not", guidance)
+        self.assertIn("does not scan continuously", guidance)
+
+    def test_bluetooth_pairing_guidance_distinguishes_hardware_block(self):
+        guidance = DOCTOR.bluetooth_pairing_guidance({
+            "service": "active", "controller_detected": True, "hard_blocked": True})
+        self.assertIn("physical switch or firmware", guidance)
+        self.assertIn("cannot override a hardware block", guidance)
+
+    def test_bluetooth_settings_launcher_uses_fixed_kde_module(self):
+        with patch.object(DOCTOR.shutil, "which", side_effect=lambda name: "/usr/bin/kcmshell6" if name == "kcmshell6" else None), \
+             patch.object(DOCTOR.os, "access", return_value=True), \
+             patch.object(DOCTOR.subprocess, "Popen") as launch:
+            result = DOCTOR.launch_bluetooth_settings()
+        self.assertTrue(result["started"])
+        self.assertEqual(launch.call_args.args[0], ["/usr/bin/kcmshell6", "kcm_bluetooth"])
+        self.assertNotIn("shell", launch.call_args.kwargs)
+
+    def test_bluetooth_settings_launcher_fails_closed_when_missing(self):
+        with patch.object(DOCTOR.shutil, "which", return_value=None), \
+             patch.object(DOCTOR.subprocess, "Popen") as launch:
+            result = DOCTOR.launch_bluetooth_settings()
+        self.assertFalse(result["started"])
+        launch.assert_not_called()
+
     def test_report_never_suggests_deleting_pending_jobs(self):
         report = DOCTOR.format_device_diagnostics({"printers": {"service": "active", "scheduler_ready": True,
             "scheduler_detail": "scheduler is running", "queues": ["printer is idle"], "pending_jobs": ["printer-42 user 1024 bytes"],

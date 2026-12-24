@@ -392,3 +392,8 @@ Independent Guard anchoring now has a protocol specification, a preview standalo
 ### USB hardware diagnostics
 
 Hardware Diagnostics reports connected USB device identities, interface classes and bound-driver status. Candidate kernel modules are informational only. Paksa does not load drivers, change device permissions or install firmware automatically.
+
+
+### Bluetooth pairing and connection
+
+Device Doctor includes a Bluetooth Connection Assistant for adapter/service/radio diagnostics and guided pairing through KDE Bluetooth Settings. Users verify the device identity and any PIN/passkey themselves. Paksa does not pair, trust or connect Bluetooth devices unattended.

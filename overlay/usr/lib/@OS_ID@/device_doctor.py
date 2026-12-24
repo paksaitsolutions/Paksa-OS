@@ -64,6 +64,12 @@ def _bluetooth():
                     if line.strip().startswith("Powered:") and ":" in line), "unknown")
     soft_state = next((line.split(":", 1)[1].strip().lower() for line in rfkill["stdout"].splitlines()
                        if line.strip().lower().startswith("soft blocked:") and ":" in line), "unknown")
+    hard_state = next((line.split(":", 1)[1].strip().lower() for line in rfkill["stdout"].splitlines()
+                       if line.strip().lower().startswith("hard blocked:") and ":" in line), "unknown")
+    discoverable = next((line.split(":", 1)[1].strip().lower() for line in details.splitlines()
+                         if line.strip().startswith("Discoverable:") and ":" in line), "unknown")
+    pairable = next((line.split(":", 1)[1].strip().lower() for line in details.splitlines()
+                     if line.strip().startswith("Pairable:") and ":" in line), "unknown")
     soft_blocked = soft_state == "yes"
     paired = _run(["bluetoothctl", "devices", "Paired"], timeout=5)
     connected = _run(["bluetoothctl", "devices", "Connected"], timeout=5)
@@ -71,7 +77,9 @@ def _bluetooth():
     connected_ids = {line.split()[1].upper() for line in connected["stdout"].splitlines()
                      if len(line.split()) >= 2 and len(line.split()[1]) == 17}
     paired_ids = {line.split()[1].upper() for line in paired_lines if len(line.split()) >= 2 and len(line.split()[1]) == 17}
-    return {"service": service, "controller_detected": controller, "powered": powered,
+    return {"service": service, "controller_detected": controller, "powered": powered, "discoverable": discoverable, "pairable": pairable,
+            "hard_blocked": hard_state == "yes" if hard_state in ("yes", "no") and rfkill["returncode"] == 0 else None,
+            "settings_available": bool(shutil.which("kcmshell6") or shutil.which("systemsettings")),
             "soft_blocked": soft_state == "yes" if soft_state in ("yes", "no") and rfkill["returncode"] == 0 else None,
             "rfkill_available": rfkill["returncode"] == 0,
             "adapter_detail": (details or listed["stdout"] or show["stderr"] or "No Bluetooth controller information returned.")[:500],
@@ -82,6 +90,51 @@ def _bluetooth():
                              "device-doctor-bluetooth-power" if controller and powered == "no" and soft_state == "no" else None)}
 
 
+
+
+def bluetooth_pairing_guidance(bluetooth_status):
+    """Explain pairing and connection recovery; pairing itself stays in KDE settings."""
+    status = bluetooth_status if isinstance(bluetooth_status, dict) else {}
+    lines = ["BLUETOOTH CONNECTION ASSISTANT", ""]
+    if status.get("service") != "active":
+        lines.append("1. The Bluetooth service is not active. Use Start Bluetooth service with administrator approval, then run diagnostics again.")
+    elif not status.get("controller_detected"):
+        lines.append("1. No Bluetooth controller was detected. Check the adapter connection, USB port, airplane-mode switch and firmware support.")
+    elif status.get("hard_blocked"):
+        lines.append("1. The adapter is blocked by a physical switch or firmware setting. Paksa cannot override a hardware block; check the laptop switch, function key or firmware settings.")
+    elif status.get("soft_blocked"):
+        lines.append("1. Bluetooth is software-blocked. Use Restore Bluetooth radio with administrator approval, then run diagnostics again.")
+    elif status.get("powered") == "no":
+        lines.append("1. The adapter is powered off. Use Restore Bluetooth radio with administrator approval, then run diagnostics again.")
+    else:
+        lines.append("1. The Bluetooth service and adapter appear available.")
+    lines += ["", "2. Put the accessory into its manufacturer-defined pairing mode. Keep it close to the computer and disconnect it from other hosts if it refuses a new pairing.",
+              "3. Open Bluetooth Settings, select the exact device name, and review any displayed PIN/passkey on both devices. Accept only a pairing request you initiated for a device you recognize.",
+              "4. After pairing, select Connect in Bluetooth Settings. If it was already paired, remove the stale pairing only after confirming the device identity, then retry pairing.",
+              "5. If it appears but will not connect, charge it, move it closer, turn Bluetooth off and on on the accessory, and retry. Re-run Device Doctor to compare service, radio and connection status.",
+              "", "Privacy and safety: Paksa does not scan continuously, pair devices, accept PINs, trust devices, connect/disconnect devices or remove existing pairings. Pairing and trust decisions remain in KDE Bluetooth Settings."]
+    if status.get("pairable") == "no":
+        lines.append("   The adapter currently reports Pairable: no. Check its Bluetooth settings before starting a new pairing.")
+    if status.get("discoverable") == "no":
+        lines.append("   The computer is not currently discoverable. This is normal for many setups; enable discoverability temporarily in Bluetooth Settings only if the accessory requires it.")
+    return "\n".join(lines)
+
+
+def launch_bluetooth_settings():
+    """Open the fixed KDE Bluetooth settings module; never run user-provided commands."""
+    candidates = (("kcmshell6", ["kcm_bluetooth"]), ("systemsettings", ["kcm_bluetooth"]))
+    for program, arguments in candidates:
+        executable = shutil.which(program)
+        if not executable or not os.path.isabs(executable) or not os.access(executable, os.X_OK):
+            continue
+        try:
+            subprocess.Popen([executable, *arguments], stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             close_fds=True, start_new_session=True)
+        except OSError:
+            continue
+        return {"started": True, "reason": "KDE Bluetooth Settings opened."}
+    return {"started": False, "reason": "KDE Bluetooth Settings is not installed or available."}
 
 def printer_setup_guidance(printer_status):
     """Return user-facing, non-destructive setup guidance from the current printer report."""
@@ -230,6 +283,14 @@ def format_device_diagnostics(result):
     lines.append("  Paired devices: " + str(len(bluetooth.get("paired_devices", []))))
     lines.extend("    " + item for item in bluetooth.get("paired_devices", []))
     if bluetooth.get("service_repair"): lines.append("  Suggested safe repair: start the Bluetooth service.")
+    lines.append("  Discoverable: " + str(bluetooth.get("discoverable", "unknown")))
+    lines.append("  Pairable: " + str(bluetooth.get("pairable", "unknown")))
+    if bluetooth.get("hard_blocked"):
+        lines.append("  Hardware/firmware radio block detected; use the physical switch or firmware controls.")
+    if bluetooth.get("connected_devices"):
+        lines.append("  Connected paired devices: " + str(len(bluetooth.get("connected_devices", []))))
+    if bluetooth.get("powered") == "yes" and bluetooth.get("controller_detected"):
+        lines.append("  Pairing and connection actions are available in KDE Bluetooth Settings; Paksa never pairs devices automatically.")
     if bluetooth.get("radio_repair") == "device-doctor-bluetooth-unblock":
         lines.append("  Bluetooth is software-blocked. An approved repair can remove the software block; hardware switches remain untouched.")
     elif bluetooth.get("radio_repair") == "device-doctor-bluetooth-power":

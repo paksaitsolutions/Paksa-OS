@@ -133,3 +133,12 @@ Diagnostics only enumerate scanner discovery information. Paksa does not read, s
 Open **Hardware Diagnostics** and choose **Run hardware and USB diagnostics**. Paksa lists USB vendor/product IDs, readable device names, interface types and currently bound kernel drivers. Where the system can resolve a module alias, possible module names are shown as suggestions.
 
 An unbound interface is not automatically a missing driver: many scanners, printers and other USB devices communicate through user-space drivers. Check the exact device model and use Ubuntu's signed packages or the manufacturer's official support instructions. Paksa does not automatically load kernel modules, change device permissions or install firmware.
+
+
+## Bluetooth pairing and connection help
+
+Open **Paksa OS Center → Device Doctor**, run diagnostics, then choose **Pair or connect a Bluetooth device**. The assistant checks whether the Bluetooth service and controller are available, whether the radio is powered or blocked, and whether the adapter reports itself discoverable or pairable.
+
+Put your accessory into its own pairing mode, open KDE Bluetooth Settings, select the exact device, and verify any PIN/passkey on both devices. Accept only a request you initiated for a device you recognize. For an already paired device, choose Connect in settings. If it will not connect, check its charge, distance and whether it is still connected to another host.
+
+Paksa does not automatically pair, trust, connect, disconnect or remove devices. Hardware radio blocks must be cleared with the physical switch or firmware controls; Paksa cannot override them.

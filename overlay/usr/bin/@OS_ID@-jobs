@@ -16,7 +16,8 @@ from network_diagnostics import run_diagnostics, format_diagnostics
 from hardware_diagnostics import collect_hardware, format_hardware
 from device_doctor import (diagnose_devices, format_device_diagnostics,
                            printer_setup_guidance, launch_printer_setup,
-                           scanner_setup_guidance, launch_scanner_app)
+                           scanner_setup_guidance, launch_scanner_app,
+                           bluetooth_pairing_guidance, launch_bluetooth_settings)
 from performance import snapshot as performance_snapshot, cpu_percent, process_usage, io_rates, startup_entries, running_services, performance_advice
 
 OS_NAME, OS_ID = "@OS_NAME@", "@OS_ID@"
@@ -627,6 +628,7 @@ def window():
     scanner_setup_button = QPushButton("Set up a scanner"); scanner_setup_button.setEnabled(False); box9.addWidget(scanner_setup_button)
     bluetooth_fix_button = QPushButton("Start Bluetooth service"); bluetooth_fix_button.setEnabled(False); box9.addWidget(bluetooth_fix_button)
     bluetooth_radio_button = QPushButton("Restore Bluetooth radio"); bluetooth_radio_button.setEnabled(False); box9.addWidget(bluetooth_radio_button)
+    bluetooth_setup_button = QPushButton("Pair or connect a Bluetooth device"); bluetooth_setup_button.setEnabled(False); box9.addWidget(bluetooth_setup_button)
     enable_queue_button = QPushButton("Enable a disabled printer queue"); enable_queue_button.setEnabled(False); box9.addWidget(enable_queue_button)
     doctor_result = QTextEdit(); doctor_result.setReadOnly(True); doctor_result.setAccessibleName("Device Doctor results"); doctor_result.setPlaceholderText("Run diagnostics to check printers and Bluetooth."); box9.addWidget(doctor_result, 1)
     tabs.addTab(page9, QIcon.fromTheme("preferences-devices"), "Device Doctor")
@@ -645,16 +647,17 @@ def window():
             poll.stop(); ok, result = outcome[0]
             if ok:
                 doctor_result.setPlainText(format_device_diagnostics(result))
-                doctor_actions.update({"cups": result["printers"].get("repair"), "bluetooth": result["bluetooth"].get("service_repair"), "bluetooth_radio": result["bluetooth"].get("radio_repair"), "disabled_queues": result["printers"].get("disabled_queues", []), "printer_status": result["printers"], "scanner_status": result.get("scanners", {})})
+                doctor_actions.update({"cups": result["printers"].get("repair"), "bluetooth": result["bluetooth"].get("service_repair"), "bluetooth_radio": result["bluetooth"].get("radio_repair"), "disabled_queues": result["printers"].get("disabled_queues", []), "printer_status": result["printers"], "scanner_status": result.get("scanners", {}), "bluetooth_status": result.get("bluetooth", {})})
                 cups_fix_button.setEnabled(bool(doctor_actions["cups"]))
                 printer_setup_button.setEnabled(bool(result["printers"].get("setup_available") and result["printers"].get("scheduler_ready")))
                 scanner_setup_button.setEnabled(bool(result.get("scanners", {}).get("scan_app_available")))
                 enable_queue_button.setEnabled(bool(doctor_actions["disabled_queues"]))
                 bluetooth_fix_button.setEnabled(bool(doctor_actions["bluetooth"]))
                 bluetooth_radio_button.setEnabled(bool(doctor_actions["bluetooth_radio"]))
+                bluetooth_setup_button.setEnabled(bool(result["bluetooth"].get("settings_available")) and bool(result["bluetooth"].get("controller_detected")) and result["bluetooth"].get("service") == "active")
             else:
                 doctor_result.setPlainText("Device diagnostics could not complete: " + result)
-                cups_fix_button.setEnabled(False); printer_setup_button.setEnabled(False); scanner_setup_button.setEnabled(False); bluetooth_fix_button.setEnabled(False); bluetooth_radio_button.setEnabled(False); enable_queue_button.setEnabled(False)
+                cups_fix_button.setEnabled(False); printer_setup_button.setEnabled(False); scanner_setup_button.setEnabled(False); bluetooth_fix_button.setEnabled(False); bluetooth_radio_button.setEnabled(False); bluetooth_setup_button.setEnabled(False); enable_queue_button.setEnabled(False)
             doctor_button.setEnabled(True); doctor_button.setText("Diagnose printers and Bluetooth"); poll.deleteLater()
         poll.timeout.connect(finish); poll.start()
     def repair_device_service(kind, queue_name=None):
@@ -698,7 +701,7 @@ def window():
             doctor_result.setPlainText(prefix + "\n\n" + (format_device_diagnostics(result) if checked else "Verification could not complete: " + str(result)))
             if checked:
                 doctor_actions.update({"cups": result["printers"].get("repair"), "bluetooth": result["bluetooth"].get("service_repair"), "bluetooth_radio": result["bluetooth"].get("radio_repair"), "disabled_queues": result["printers"].get("disabled_queues", []), "printer_status": result["printers"]})
-                cups_fix_button.setEnabled(bool(doctor_actions["cups"])); printer_setup_button.setEnabled(bool(result["printers"].get("setup_available") and result["printers"].get("scheduler_ready"))); scanner_setup_button.setEnabled(bool(result.get("scanners", {}).get("scan_app_available"))); bluetooth_fix_button.setEnabled(bool(doctor_actions["bluetooth"])); bluetooth_radio_button.setEnabled(bool(doctor_actions["bluetooth_radio"])); enable_queue_button.setEnabled(bool(doctor_actions["disabled_queues"]))
+                cups_fix_button.setEnabled(bool(doctor_actions["cups"])); printer_setup_button.setEnabled(bool(result["printers"].get("setup_available") and result["printers"].get("scheduler_ready"))); scanner_setup_button.setEnabled(bool(result.get("scanners", {}).get("scan_app_available"))); bluetooth_fix_button.setEnabled(bool(doctor_actions["bluetooth"])); bluetooth_radio_button.setEnabled(bool(doctor_actions["bluetooth_radio"])); bluetooth_setup_button.setEnabled(bool(result["bluetooth"].get("settings_available")) and bool(result["bluetooth"].get("controller_detected")) and result["bluetooth"].get("service") == "active"); enable_queue_button.setEnabled(bool(doctor_actions["disabled_queues"]))
             doctor_button.setEnabled(True); poll.deleteLater()
         poll.timeout.connect(finish_repair); poll.start()
     doctor_button.clicked.connect(run_device_diagnosis)
@@ -714,6 +717,17 @@ def window():
             say("Printer Setup has opened. Complete the steps in that window, then return here and run Device Doctor again.")
         else:
             say(result["reason"] + " You can still open System Settings → Printers manually.")
+
+    def setup_bluetooth():
+        bluetooth_state = doctor_actions.get("bluetooth_status", {})
+        guidance = bluetooth_pairing_guidance(bluetooth_state)
+        QMessageBox.information(tabs, "Bluetooth Connection Assistant", guidance)
+        result = launch_bluetooth_settings()
+        if result["started"]:
+            say("Bluetooth Settings has opened. Pair only with a device you recognize and approve its displayed PIN or passkey.")
+        else:
+            say(result["reason"] + " You can open System Settings → Bluetooth manually.")
+    bluetooth_setup_button.clicked.connect(setup_bluetooth)
     cups_fix_button.clicked.connect(lambda: repair_device_service("cups"))
     def setup_scanner():
         scanner_state = doctor_actions.get("scanner_status", {})
