@@ -126,7 +126,7 @@ class NetworkDiagnosticsTests(unittest.TestCase):
         self.assertIsNone(result["repair"])
 
     def test_wifi_power_and_networking_switches_offer_narrow_repairs(self):
-        disabled = type("Result", (), {"returncode": 0, "stdout": "disabled\\n", "stderr": ""})()
+        disabled = type("Result", (), {"returncode": 0, "stdout": "disabled", "stderr": ""})()
         with patch.object(NETWORK.subprocess, "run", return_value=disabled) as run:
             self.assertEqual(NETWORK.wifi_power_status()["repair"], "connectivity-wifi-on")
             self.assertEqual(run.call_args.args[0], ["nmcli", "radio", "wifi"])
