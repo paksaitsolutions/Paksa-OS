@@ -19,7 +19,7 @@ case "${1:-}" in
     [ -z "$failed" ] || { echo "$failed" >&2; exit 1; } ;;
   firewall-on) exec ufw --force enable ;;
   updates-on)
-    printf 'APT::Periodic::%s "1";\n' Update-Package-Lists Unattended-Upgrade > /etc/apt/apt.conf.d/20auto-upgrades
+    printf 'APT::Periodic::%s "1";\nAPT::Periodic::AutocleanInterval "7";\n' Update-Package-Lists Unattended-Upgrade > /etc/apt/apt.conf.d/20auto-upgrades
     chmod 644 /etc/apt/apt.conf.d/20auto-upgrades; exec systemctl enable --now apt-daily.timer apt-daily-upgrade.timer ;;
   app-protection-on) exec systemctl enable --now apparmor.service ;;
   safe-dns-on)
