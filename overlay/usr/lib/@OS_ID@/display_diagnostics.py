@@ -58,10 +58,11 @@ def _parse_xrandr(text):
                        "position": [int(mode.group(2)), int(mode.group(3))] if mode else None,
                        "refresh_hz": None}
             continue
-        if current and current["connected"] and current["resolution"] is None:
+        if current and current["connected"]:
             mode = re.match(r"^(\d{3,5}x\d{3,5})\s+(.+)$", line)
             if mode and "*" in mode.group(2):
-                current["resolution"] = mode.group(1)
+                if current["resolution"] is None:
+                    current["resolution"] = mode.group(1)
                 current["enabled"] = True
                 refresh = re.search(r"(\d+(?:\.\d+)?)\*", mode.group(2))
                 if refresh:

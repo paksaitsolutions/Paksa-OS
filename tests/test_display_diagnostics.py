@@ -35,7 +35,7 @@ class DisplayDiagnosticsTests(unittest.TestCase):
         with patch.object(DISPLAY.shutil, "which", side_effect=lambda name: "/usr/bin/" + name if name in ("kscreen-doctor", "lspci") else None), \
              patch.object(DISPLAY, "_run", side_effect=[
                  {"returncode": 0, "stdout": "Output: 1 eDP-1 enabled connected\nGeometry: 0,0 1920x1080\n", "stderr": ""},
-                 {"returncode": 0, "stdout": "00:02.0 VGA compatible controller: Intel Graphics\n\\tKernel driver in use: i915\n", "stderr": ""}]):
+                 {"returncode": 0, "stdout": "00:02.0 VGA compatible controller: Intel Graphics\n\tKernel driver in use: i915\n", "stderr": ""}]):
             result = DISPLAY.collect_display()
         self.assertEqual(result["probe"], "kscreen-doctor")
         self.assertEqual(result["monitors"][0]["name"], "eDP-1")
