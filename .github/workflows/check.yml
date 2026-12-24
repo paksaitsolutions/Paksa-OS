@@ -15,6 +15,7 @@ jobs:
       - run: sudo apt-get update -q && sudo apt-get install -y -q shellcheck python3-yaml python3-cryptography librsvg2-bin imagemagick fonts-inter python3-markdown python3-pypdf python3-openpyxl python3-docx
       - run: python3 tests/test_guard_log_integrity.py
       - run: python3 tests/test_local_assistance.py
+      - run: python3 tests/test_knowledge_library.py
       - run: python3 services/paksa-log-collector/tests/test_collector.py
       - run: python3 services/paksa-log-collector/tests/test_endpoint_sender.py
       - run: python3 services/paksa-log-collector/tests/test_anchor_checkpoint.py
