@@ -169,8 +169,9 @@ class DeviceDoctorTests(unittest.TestCase):
             "printer Office is idle.  enabled since Thu 24 Dec 2026\n"
             "\tForm mounted:\n\tDescription: Paper jam corner\n\tAlerts: media-empty-error\n"
             "printer Label disabled since Thu 24 Dec 2026 -\n\tThe printer is not responding.\n"
-            "printer Fine is idle.  enabled since Thu 24 Dec 2026\n\tDescription: Paused room\n\tAlerts: none\n"})
-        self.assertEqual([item["issue"] for item in result], ["paper_empty", "printer_unreachable", None])
+            "printer Fine is idle.  enabled since Thu 24 Dec 2026\n\tDescription: Paused room\n\tAlerts: none\n"
+            "printer Far now printing Far-1.  enabled since Thu 24 Dec 2026\n\tThe printer may not exist or is unavailable at this time.\n"})
+        self.assertEqual([item["issue"] for item in result], ["paper_empty", "printer_unreachable", None, "printer_unreachable"])
 
     def test_printer_queue_issue_parser_does_not_echo_untrusted_reason_text(self):
         result = DOCTOR._printer_queue_issues({"returncode": 0, "stdout":

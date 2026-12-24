@@ -1,4 +1,5 @@
 """Read-only display, monitor and graphics-driver diagnostics for Paksa OS."""
+import json
 import os
 import re
 import shutil
@@ -9,37 +10,30 @@ def _run(args, timeout=5):
     try:
         result = subprocess.run(args, capture_output=True, text=True, timeout=timeout, check=False,
                                 env={**os.environ, "LC_ALL": "C"})
-        return {"returncode": result.returncode, "stdout": result.stdout[:24000],
+        return {"returncode": result.returncode, "stdout": result.stdout[:1000000],
                 "stderr": result.stderr[:1600]}
     except (OSError, subprocess.TimeoutExpired) as exc:
         return {"returncode": None, "stdout": "", "stderr": type(exc).__name__}
 
 
 def _parse_kscreen(text):
-    monitors = []
-    current = None
-    for raw in text.splitlines():
-        line = raw.strip()
-        match = re.match(r"Output:\s+\d+\s+([A-Za-z0-9_.:-]{1,80})\s+(enabled|disabled)\s+(connected|disconnected)\b", line, re.I)
-        if match:
-            if current:
-                monitors.append(current)
-            current = {"name": match.group(1), "enabled": match.group(2).lower() == "enabled",
-                       "connected": match.group(3).lower() == "connected",
+    """Read "kscreen-doctor -j". The text of "-o" has colours and a layout that changes between versions."""
+    try:
+        outputs = json.loads(text)["outputs"]
+        monitors = []
+        for item in outputs[:24]:
+            monitor = {"name": re.sub(r"[^A-Za-z0-9_.:-]", "", str(item["name"]))[:80] or "output",
+                       "connected": item.get("connected") is True, "enabled": item.get("enabled") is True,
                        "resolution": None, "position": None, "refresh_hz": None}
-        if current is None:
-            continue
-        geometry = re.search(r"\bGeometry:\s*(-?\d+),(-?\d+)\s+(\d+)x(\d+)", line)
-        if geometry:
-            current["position"] = [int(geometry.group(1)), int(geometry.group(2))]
-            current["resolution"] = "{}x{}".format(geometry.group(3), geometry.group(4))
-        mode = re.search(r"\b(\d{3,5}x\d{3,5})@(\d+(?:\.\d+)?)\*", line)
-        if mode:
-            current["resolution"] = mode.group(1)
-            current["refresh_hz"] = float(mode.group(2))
-    if current:
-        monitors.append(current)
-    return monitors[:24]
+            mode = next((m for m in item.get("modes", []) if m["id"] == item.get("currentModeId")), None)
+            if monitor["enabled"] and mode:
+                monitor["resolution"] = "{}x{}".format(int(mode["size"]["width"]), int(mode["size"]["height"]))
+                monitor["refresh_hz"] = round(float(mode["refreshRate"]), 2)
+                monitor["position"] = [int(item["pos"]["x"]), int(item["pos"]["y"])]
+            monitors.append(monitor)
+        return monitors
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return []
 
 
 def _parse_xrandr(text):
@@ -58,7 +52,7 @@ def _parse_xrandr(text):
                        "position": [int(mode.group(2)), int(mode.group(3))] if mode else None,
                        "refresh_hz": None}
             continue
-        if current and current["connected"]:
+        if current and current["connected"] and current["refresh_hz"] is None:
             mode = re.match(r"^(\d{3,5}x\d{3,5})\s+(.+)$", line)
             if mode and "*" in mode.group(2):
                 if current["resolution"] is None:
@@ -98,7 +92,7 @@ def _gpu_controllers():
 def collect_display():
     """Collect monitor layout and GPU binding metadata; never changes display settings."""
     session = os.environ.get("XDG_SESSION_TYPE", "unknown").lower()
-    kscreen = _run(["kscreen-doctor", "-o"], timeout=6) if shutil.which("kscreen-doctor") else {
+    kscreen = _run(["kscreen-doctor", "-j"], timeout=6) if shutil.which("kscreen-doctor") else {
         "returncode": None, "stdout": "", "stderr": "kscreen-doctor unavailable"}
     monitors = _parse_kscreen(kscreen["stdout"]) if kscreen["returncode"] == 0 else []
     source = "kscreen-doctor" if monitors else None
@@ -109,7 +103,7 @@ def collect_display():
             monitors = _parse_xrandr(xrandr["stdout"])
             if monitors:
                 source = "xrandr"
-    probe_available = kscreen["returncode"] == 0 or xrandr["returncode"] == 0
+    probe_available = bool(monitors) or xrandr["returncode"] == 0
     return {"session_type": session, "probe_available": probe_available,
             "probe": source or ("kscreen-doctor" if shutil.which("kscreen-doctor") else "xrandr"),
             "monitors": monitors, "gpu": _gpu_controllers(),

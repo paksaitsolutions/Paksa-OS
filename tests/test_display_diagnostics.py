@@ -1,5 +1,6 @@
 """Tests for Paksa display and graphics diagnostics."""
 import importlib.util
+import json
 import unittest
 from unittest.mock import patch
 from pathlib import Path
@@ -12,14 +13,25 @@ SPEC.loader.exec_module(DISPLAY)
 
 class DisplayDiagnosticsTests(unittest.TestCase):
     def test_kscreen_parser_reads_connected_disabled_and_geometry(self):
-        output = ("Output: 1 eDP-1 enabled connected priority 1 Panel Modes: 1920x1080@60*! Geometry: 0,0 1920x1080 Scale: 1 Rotation: 1\n"
-                  "Output: 2 HDMI-A-1 disabled connected priority 2\n")
+        size = {"width": 1920, "height": 1080}   # as kscreen-doctor 6 answers, shortened
+        modes = [{"id": "1", "name": "800x600@60", "refreshRate": 60.3, "size": {"width": 800, "height": 600}},
+                 {"id": "2", "name": "1920x1080@60", "refreshRate": 59.999, "size": size}]
+        output = json.dumps({"outputs": [
+            {"id": 1, "name": "eDP-1", "connected": True, "enabled": True, "currentModeId": "2", "modes": modes, "pos": {"x": 0, "y": 0}, "size": size},
+            {"id": 2, "name": "HDMI-A-1", "connected": True, "enabled": False, "currentModeId": "", "modes": modes, "pos": {"x": 0, "y": 0}}]})
         result = DISPLAY._parse_kscreen(output)
         self.assertEqual(len(result), 2)
         self.assertEqual(result[0]["resolution"], "1920x1080")
         self.assertEqual(result[0]["position"], [0, 0])
         self.assertTrue(result[0]["enabled"])
         self.assertFalse(result[1]["enabled"])
+
+    def test_unreadable_kscreen_answer_is_not_a_missing_monitor(self):
+        for text in ("", "[]", '{"outputs": [{}]}', "Output: 1 eDP-1"):
+            self.assertEqual(DISPLAY._parse_kscreen(text), [])
+        with patch.object(DISPLAY.shutil, "which", side_effect=lambda name: name if name == "kscreen-doctor" else None), \
+             patch.object(DISPLAY, "_run", return_value={"returncode": 0, "stdout": "nonsense", "stderr": ""}):
+            self.assertEqual(DISPLAY.diagnose_display(DISPLAY.collect_display())["cause"], "display_probe_unavailable")
 
     def test_xrandr_parser_reads_active_mode_and_refresh(self):
         output = ("Screen 0: minimum 8 x 8, current 1920 x 1080, maximum 32767 x 32767\n"
@@ -34,7 +46,7 @@ class DisplayDiagnosticsTests(unittest.TestCase):
     def test_collect_prefers_kscreen_and_reads_gpu(self):
         with patch.object(DISPLAY.shutil, "which", side_effect=lambda name: "/usr/bin/" + name if name in ("kscreen-doctor", "lspci") else None), \
              patch.object(DISPLAY, "_run", side_effect=[
-                 {"returncode": 0, "stdout": "Output: 1 eDP-1 enabled connected\nGeometry: 0,0 1920x1080\n", "stderr": ""},
+                 {"returncode": 0, "stdout": '{"outputs": [{"name": "eDP-1", "connected": true, "enabled": true}]}', "stderr": ""},
                  {"returncode": 0, "stdout": "00:02.0 VGA compatible controller: Intel Graphics\n\tKernel driver in use: i915\n", "stderr": ""}]):
             result = DISPLAY.collect_display()
         self.assertEqual(result["probe"], "kscreen-doctor")

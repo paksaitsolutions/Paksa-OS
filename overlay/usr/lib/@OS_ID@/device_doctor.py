@@ -49,7 +49,7 @@ def _printer_queue_issues(queue_detail):
             (("cover open", "cover is open", "door open", "door is open"), "cover_open", "Close the printer cover or access door, then check the printer panel."),
             (("toner low", "toner empty", "replace toner"), "toner", "Check the toner cartridge and replace it if the printer requires it."),
             (("ink low", "ink empty", "replace ink"), "ink", "Check the ink cartridges and replace/refill them as required by the printer."),
-            (("offline", "not connected", "unreachable", "unable to connect", "not responding", "connection refused"), "printer_unreachable", "Check printer power, cable or same-network connectivity; verify the selected printer address."),
+            (("offline", "not connected", "unreachable", "may not exist", "unable to connect", "not responding", "connection refused"), "printer_unreachable", "Check printer power, cable or same-network connectivity; verify the selected printer address."),
             (("filter failed", "cups missing filter", "filter error", "backend failed"), "print_pipeline", "Check the selected driver/backend and CUPS journal. Use a trusted distribution or manufacturer driver only."),
             (("paused", "stopped", "disabled"), "queue_paused", "Review the printer panel and queue. Re-enable the queue only after correcting the reported condition."),
         )
