@@ -23,7 +23,7 @@ import time
 import urllib.error
 import urllib.request
 
-from local_assistance import explain_local_error, interpret_local_request, local_help_text, search_home
+from local_assistance import explain_local_error, interpret_local_request, local_help_text, productivity_openers, search_home
 
 import keyring
 from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, QProcess, QSettings, QThread, QTimer, Qt, QUrl, pyqtSignal, pyqtSlot
