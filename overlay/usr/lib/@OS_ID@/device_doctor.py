@@ -89,7 +89,6 @@ def _printers():
     jobs = _run(["lpstat", "-o"], timeout=6)
     devices = _run(["lpinfo", "-v"], timeout=8)
     models = _run(["lpinfo", "-m"], timeout=8)
-    acceptance = _printer_acceptance(_run(["lpstat", "-a"], timeout=6))
     queue_lines = [line.strip()[:240] for line in queues["stdout"].splitlines() if line.strip()][:40]
     job_lines = [line.strip()[:240] for line in jobs["stdout"].splitlines() if line.strip()][:30]
     device_lines = [line.strip()[:240] for line in devices["stdout"].splitlines() if line.strip()][:30]
@@ -106,6 +105,7 @@ def _printers():
     driverless_supported = any("everywhere" in line.lower() or "driverless" in line.lower()
                                for line in models["stdout"].splitlines())
     scheduler_ready = scheduler["returncode"] == 0 and "running" in scheduler["stdout"].lower()
+    acceptance = _printer_acceptance(_run(["lpstat", "-a"], timeout=6) if scheduler_ready else {"returncode": None, "stdout": ""})
     return {"service": service, "scheduler_ready": scheduler_ready, "scheduler_detail":
             (scheduler["stdout"] or scheduler["stderr"] or "CUPS scheduler status unavailable.")[:300],
             "queues": queue_lines, "queue_issues": queue_issues, "disabled_queues": sorted(set(disabled_queues))[:20],
