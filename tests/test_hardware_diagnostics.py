@@ -96,6 +96,38 @@ class HardwareDiagnosticsTests(unittest.TestCase):
         self.assertIn("not automatically faulty", formatted)
         self.assertIn("does not load/unload drivers", formatted)
 
+    def test_usb_inventory_flags_device_initialization_states_with_safe_guidance(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            device = root / "3-1"; device.mkdir()
+            (device / "idVendor").write_text("1234")
+            (device / "idProduct").write_text("5678")
+            (device / "authorized").write_text("0")
+            (device / "bConfigurationValue").write_text("0")
+            (device / "speed").write_text("480")
+            result = HARDWARE.usb_inventory(directory)
+        item = result["devices"][0]
+        codes = {issue["code"] for issue in item["issues"]}
+        self.assertEqual(codes, {"usb_not_authorized", "usb_not_configured", "usb_no_interfaces"})
+        report = HARDWARE.format_usb_inventory(result)
+        self.assertIn("USB_NOT_AUTHORIZED", report)
+        self.assertIn("USB_NOT_CONFIGURED", report)
+        self.assertIn("480 Mbit/s", report)
+        self.assertIn("Review the system USB authorization policy", report)
+
+    def test_usb_inventory_does_not_flag_normal_configured_device(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            device = root / "4-2"; device.mkdir()
+            (device / "idVendor").write_text("abcd")
+            (device / "idProduct").write_text("1234")
+            (device / "authorized").write_text("1")
+            (device / "bConfigurationValue").write_text("1")
+            interface = root / "4-2:1.0"; interface.mkdir()
+            (interface / "bInterfaceClass").write_text("03")
+            result = HARDWARE.usb_inventory(directory)
+        self.assertEqual(result["devices"][0]["issues"], [])
+
     def test_usb_inventory_handles_unavailable_sysfs(self):
         result = HARDWARE.usb_inventory("/path/that/does/not/exist")
         self.assertFalse(result["available"])
