@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=Daily jobs
-Comment=Sort downloads, make PDFs, get reminders and a weekly report by itself
+Name=Paksa Maintenance & Daily Jobs
+Comment=Manage storage, clean old caches, sort downloads, make PDFs and schedule reminders
 Exec=@OS_ID@-jobs
 Icon=office-calendar
 Categories=Office;Utility;
-Keywords=automatic;automation;reminder;pdf;sort;report;schedule;task;
+Keywords=maintenance;storage;cache;cleanup;automatic;automation;reminder;pdf;sort;report;schedule;task;
