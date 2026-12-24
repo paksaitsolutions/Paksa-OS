@@ -103,7 +103,7 @@ class NetworkDiagnosticsTests(unittest.TestCase):
 
 
     def test_wifi_radio_only_offers_software_unblock_when_hardware_clear(self):
-        output = "0: phy0: Wireless LAN\\n\\tSoft blocked: yes\\n\\tHard blocked: no\\n"
+        output = "0: phy0: Wireless LAN" + chr(10) + chr(9) + "Soft blocked: yes" + chr(10) + chr(9) + "Hard blocked: no" + chr(10)
         completed = type("Result", (), {"returncode": 0, "stdout": output, "stderr": ""})()
         with patch.object(NETWORK.subprocess, "run", return_value=completed) as run:
             result = NETWORK.wifi_radio_status()
@@ -111,7 +111,7 @@ class NetworkDiagnosticsTests(unittest.TestCase):
         self.assertEqual(run.call_args.args[0], ["rfkill", "list", "wifi"])
 
     def test_wifi_radio_never_offers_repair_for_hardware_block(self):
-        output = "0: phy0: Wireless LAN\\n\\tSoft blocked: yes\\n\\tHard blocked: yes\\n"
+        output = "0: phy0: Wireless LAN" + chr(10) + chr(9) + "Soft blocked: yes" + chr(10) + chr(9) + "Hard blocked: yes" + chr(10)
         completed = type("Result", (), {"returncode": 0, "stdout": output, "stderr": ""})()
         with patch.object(NETWORK.subprocess, "run", return_value=completed):
             result = NETWORK.wifi_radio_status()
