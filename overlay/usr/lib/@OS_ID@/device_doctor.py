@@ -127,9 +127,64 @@ def launch_printer_setup():
         return {"started": False, "reason": type(exc).__name__}
     return {"started": True, "reason": "Printer Setup opened."}
 
+
+def _scanners():
+    """Bounded SANE discovery; never opens, modifies or transmits scanner documents."""
+    scanimage = shutil.which("scanimage")
+    finder = shutil.which("sane-find-scanner")
+    listed = _run([scanimage, "-L"], timeout=12) if scanimage else {
+        "returncode": None, "stdout": "", "stderr": "scanimage is not installed"}
+    usb = _run([finder, "-q"], timeout=8) if finder else {
+        "returncode": None, "stdout": "", "stderr": "sane-find-scanner is not installed"}
+    devices = [line.strip()[:300] for line in listed["stdout"].splitlines()
+               if line.strip().lower().startswith("device ")][:20]
+    usb_devices = [line.strip()[:300] for line in usb["stdout"].splitlines()
+                   if line.strip().lower().startswith("found ")][:20]
+    return {"scanimage_available": bool(scanimage), "usb_probe_available": bool(finder),
+            "scanimage_checked": listed["returncode"] == 0,
+            "usb_probe_checked": usb["returncode"] == 0,
+            "devices": devices, "usb_devices": usb_devices,
+            "scan_app_available": bool(shutil.which("skanlite")),
+            "network_backend_available": bool(shutil.which("scanimage")) and
+                os.path.exists("/usr/lib/sane/libsane-airscan.so.1")}
+
+
+def scanner_setup_guidance(scanner_status):
+    """Explain safe USB/network scanner setup and verification."""
+    if not isinstance(scanner_status, dict):
+        scanner_status = {}
+    lines = ["SCANNER SETUP ASSISTANT", "",
+             "1. Power on the scanner or multifunction printer."]
+    if scanner_status.get("devices"):
+        lines.append("   SANE has discovered scanner device entries on this computer.")
+    elif scanner_status.get("usb_devices"):
+        lines.append("   A USB scanner was seen by the hardware probe, but SANE has not listed a usable scanner backend yet.")
+    else:
+        lines.append("   No usable scanner was discovered. Check the USB cable, power, Wi-Fi/Ethernet and that the scanner is on the same trusted local network.")
+    lines += ["", "2. For USB, connect the scanner directly and retry detection. For network scanners, use the same local network and enable the scanner's network scanning feature.",
+              "3. Prefer a driverless eSCL/AirScan or supported SANE backend when available. Otherwise install only a backend from Ubuntu's signed repositories or the scanner manufacturer's official support site.",
+              "4. Open the scanning application, select the detected device, preview one page, then save a test scan.",
+              "", "Safety: diagnostics only list scanner discovery information. Paksa does not access documents, start scans, upload images, install vendor drivers or change firewall rules."]
+    if not scanner_status.get("scan_app_available"):
+        lines.append("   Skanlite is not available in this installation. Use the desktop application catalogue or System Settings to install it.")
+    return "\\n".join(lines)
+
+
+def launch_scanner_app():
+    """Open the packaged Skanlite UI without shell execution or document arguments."""
+    executable = shutil.which("skanlite")
+    if not executable or not os.path.isabs(executable) or not os.access(executable, os.X_OK):
+        return {"started": False, "reason": "Skanlite is not installed or is not executable."}
+    try:
+        subprocess.Popen([executable], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, close_fds=True, start_new_session=True)
+    except OSError as exc:
+        return {"started": False, "reason": type(exc).__name__}
+    return {"started": True, "reason": "Skanlite opened."}
+
 def diagnose_devices():
     """Collect bounded, local device status. Does not pair, scan, restart or alter devices."""
-    return {"printers": _printers(), "bluetooth": _bluetooth()}
+    return {"printers": _printers(), "bluetooth": _bluetooth(), "scanners": _scanners()}
 
 
 def format_device_diagnostics(result):
@@ -155,6 +210,18 @@ def format_device_diagnostics(result):
     lines.extend("    " + item for item in printers.get("pending_jobs", [])[:8])
     if printers.get("repair"): lines.append("  Suggested safe repair: start the CUPS service (does not clear print jobs).")
     elif printers.get("pending_jobs"): lines.append("  Some jobs are queued. Review them in Print Manager; Paksa will not delete jobs automatically.")
+    scanners = result.get("scanners", {})
+    lines += ["", "SCANNERS",
+              "  SANE discovery: " + ("available" if scanners.get("scanimage_available") else "scanimage utility unavailable"),
+              "  Scanner application: " + ("Skanlite available" if scanners.get("scan_app_available") else "Skanlite unavailable"),
+              "  Detected SANE devices: " + str(len(scanners.get("devices", [])))]
+    lines.extend("    " + item for item in scanners.get("devices", []))
+    lines.append("  USB scanner hardware matches: " + str(len(scanners.get("usb_devices", []))))
+    lines.extend("    " + item for item in scanners.get("usb_devices", []))
+    if not scanners.get("devices") and scanners.get("usb_devices"):
+        lines.append("  USB hardware is visible but no usable SANE device is listed. Check backend/permissions.")
+    elif not scanners.get("devices"):
+        lines.append("  No scanner found. Check power, USB cable, network connection and scanner compatibility.")
     lines += ["", "BLUETOOTH", "  Service: " + str(bluetooth.get("service", "unknown")).upper(),
               "  Adapter detected: " + ("yes" if bluetooth.get("controller_detected") else "no / unavailable"),
               "  Radio powered: " + str(bluetooth.get("powered", "unknown")),

@@ -114,3 +114,15 @@ Open Paksa OS Center → Device Doctor, run **Diagnose printers and Bluetooth**,
 - **Verification:** print a test page, then return to Device Doctor and rerun diagnostics.
 
 If CUPS is inactive, start the print service with the explicit administrator-approved action first. Paksa never deletes queued print jobs during setup.
+
+
+## Scanner Setup Assistant
+
+Open Paksa OS Center → Device Doctor and select **Diagnose printers and Bluetooth**. The report now includes SANE scanner discovery and a **Set up a scanner** action.
+
+- **USB scanner:** connect the powered-on device directly. Device Doctor distinguishes a USB device visible to the hardware probe from a scanner that SANE can actually use.
+- **Network scanner:** connect the scanner and computer to the same trusted local network. Driverless eSCL/AirScan discovery is preferred when supported.
+- **Driver support:** use a SANE backend from Ubuntu's signed repositories or the manufacturer's official support site. Avoid third-party driver scripts.
+- **Scan test:** open Skanlite, select the device, preview one page and save a test scan.
+
+Diagnostics only enumerate scanner discovery information. Paksa does not read, scan or upload documents.

@@ -153,6 +153,38 @@ class DeviceDoctorTests(unittest.TestCase):
         self.assertFalse(result["started"])
         launch.assert_not_called()
 
+
+
+    def test_scanner_guidance_distinguishes_usb_seen_from_sane_device(self):
+        guidance = DOCTOR.scanner_setup_guidance({"devices": [], "usb_devices": ["found USB scanner at libusb:001:002"],
+                                                  "scan_app_available": True})
+        self.assertIn("USB scanner was seen", guidance)
+        self.assertIn("no usable scanner backend", guidance)
+        self.assertIn("does not access documents", guidance)
+
+    def test_scanner_guidance_recommends_network_and_driverless_options(self):
+        guidance = DOCTOR.scanner_setup_guidance({"devices": ["device airscan:e0:Office"], "usb_devices": [],
+                                                  "scan_app_available": False})
+        self.assertIn("driverless eSCL/AirScan", guidance)
+        self.assertIn("same trusted local network", guidance)
+        self.assertIn("Skanlite is not available", guidance)
+
+    def test_scanner_app_launch_uses_fixed_command_without_shell(self):
+        with patch.object(DOCTOR.shutil, "which", return_value="/usr/bin/skanlite"), \
+             patch.object(DOCTOR.os, "access", return_value=True), \
+             patch.object(DOCTOR.subprocess, "Popen") as launch:
+            result = DOCTOR.launch_scanner_app()
+        self.assertTrue(result["started"])
+        self.assertEqual(launch.call_args.args[0], ["/usr/bin/skanlite"])
+        self.assertNotIn("shell", launch.call_args.kwargs)
+
+    def test_scanner_app_launch_fails_closed_when_missing(self):
+        with patch.object(DOCTOR.shutil, "which", return_value=None), \
+             patch.object(DOCTOR.subprocess, "Popen") as launch:
+            result = DOCTOR.launch_scanner_app()
+        self.assertFalse(result["started"])
+        launch.assert_not_called()
+
     def test_subprocess_calls_are_bounded_and_fixed_argument_lists(self):
         with patch.object(DOCTOR.subprocess, "run", side_effect=FileNotFoundError()) as run:
             result = DOCTOR._run(["lpstat", "-r"], timeout=2)

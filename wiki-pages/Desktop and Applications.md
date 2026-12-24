@@ -134,3 +134,8 @@ Device Doctor can also identify disabled printer queues and offer a user-approve
 ### Printer setup
 
 Paksa includes CUPS, USB IPP support, network discovery, driverless scanning support and KDE's print manager, alongside the system printer setup utility. Device Doctor now provides a guided route into the packaged printer setup application. It recommends IPP Everywhere/AirPrint for compatible printers, explains USB and network discovery, and asks users to verify installation with a test page. Printer creation and any driver selection remain interactive in the desktop's trusted printer utility; Paksa does not silently install third-party drivers or change firewall rules.
+
+
+### Scanner setup
+
+Device Doctor checks SANE device discovery, USB scanner visibility and the availability of Skanlite. Its Scanner Setup Assistant explains USB and network setup, distinguishes hardware detection from a usable SANE backend, recommends driverless eSCL/AirScan when supported, and opens Skanlite. Scanning and saving documents remain user-initiated in the scanning application.

@@ -76,6 +76,7 @@ libnss-mdns
 cups
 printer-driver-all
 sane-airscan
+sane-utils
 fprintd
 libpam-fprintd
 ipp-usb
