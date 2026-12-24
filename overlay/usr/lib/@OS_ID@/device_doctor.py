@@ -157,6 +157,34 @@ def _printers():
             "repair": "device-doctor-cups-start" if service in ("inactive", "failed") else None}
 
 
+def _bluetooth_device_states(paired_output, connected_output):
+    """Classify known paired devices using BlueZ's read-only connected-device listing."""
+    connected_ids = set()
+    if isinstance(connected_output, dict) and connected_output.get("returncode") == 0:
+        for line in connected_output.get("stdout", "").splitlines():
+            fields = line.strip().split()
+            if len(fields) >= 2 and re.fullmatch(r"(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}", fields[1]):
+                connected_ids.add(fields[1].upper())
+    if not isinstance(paired_output, dict) or paired_output.get("returncode") != 0:
+        return {"available": False, "devices": [], "connected": [], "disconnected": []}
+    devices, seen = [], set()
+    for line in paired_output.get("stdout", "").splitlines():
+        fields = line.strip().split()
+        if len(fields) < 3 or fields[0].lower() != "device":
+            continue
+        address = fields[1].upper()
+        if not re.fullmatch(r"(?:[0-9A-F]{2}:){5}[0-9A-F]{2}", address) or address in seen:
+            continue
+        seen.add(address)
+        name = " ".join(fields[2:])[:100]
+        devices.append({"address": address, "name": name,
+                        "state": "connected" if address in connected_ids else "paired_not_connected"})
+    devices.sort(key=lambda item: (item["state"], item["name"].casefold(), item["address"]))
+    return {"available": True, "devices": devices[:30],
+            "connected": [item["address"] for item in devices if item["state"] == "connected"],
+            "disconnected": [item["address"] for item in devices if item["state"] == "paired_not_connected"]}
+
+
 def _bluetooth():
     service = _service("bluetooth.service")
     show = _run(["bluetoothctl", "show"], timeout=5)
@@ -177,16 +205,17 @@ def _bluetooth():
     paired = _run(["bluetoothctl", "devices", "Paired"], timeout=5)
     connected = _run(["bluetoothctl", "devices", "Connected"], timeout=5)
     paired_lines = [line.strip()[:200] for line in paired["stdout"].splitlines() if line.strip()][:30]
-    connected_ids = {line.split()[1].upper() for line in connected["stdout"].splitlines()
-                     if len(line.split()) >= 2 and len(line.split()[1]) == 17}
-    paired_ids = {line.split()[1].upper() for line in paired_lines if len(line.split()) >= 2 and len(line.split()[1]) == 17}
+    connection_health = _bluetooth_device_states(paired, connected)
     return {"service": service, "controller_detected": controller, "powered": powered, "discoverable": discoverable, "pairable": pairable,
             "hard_blocked": hard_state == "yes" if hard_state in ("yes", "no") and rfkill["returncode"] == 0 else None,
             "settings_available": bool(shutil.which("kcmshell6") or shutil.which("systemsettings")),
             "soft_blocked": soft_state == "yes" if soft_state in ("yes", "no") and rfkill["returncode"] == 0 else None,
             "rfkill_available": rfkill["returncode"] == 0,
             "adapter_detail": (details or listed["stdout"] or show["stderr"] or "No Bluetooth controller information returned.")[:500],
-            "paired_devices": paired_lines, "connected_devices": sorted(paired_ids & connected_ids),
+            "paired_devices": paired_lines, "connected_devices": connection_health["connected"],
+            "paired_device_states": connection_health["devices"],
+            "connection_scan_available": connection_health["available"],
+            "paired_not_connected": connection_health["disconnected"],
             "service_repair": "device-doctor-bluetooth-start" if service in ("inactive", "failed") else None,
             "repair": "device-doctor-bluetooth-start" if service in ("inactive", "failed") else None,
             "radio_repair": ("device-doctor-bluetooth-unblock" if soft_state == "yes" else
@@ -437,6 +466,19 @@ def format_device_diagnostics(result):
               "  " + str(bluetooth.get("adapter_detail", ""))]
     lines.append("  Paired devices: " + str(len(bluetooth.get("paired_devices", []))))
     lines.extend("    " + item for item in bluetooth.get("paired_devices", []))
+    if bluetooth.get("connection_scan_available"):
+        states = bluetooth.get("paired_device_states", [])
+        lines.append("  Paired-device connection health:")
+        if states:
+            for item in states[:12]:
+                state = "CONNECTED" if item.get("state") == "connected" else "PAIRED · NOT CONNECTED"
+                lines.append("    {} · {} · {}".format(item.get("name", "Unknown device"), item.get("address", ""), state))
+            if bluetooth.get("paired_not_connected"):
+                lines.append("    A paired device that is not connected is not necessarily faulty; it may be powered off or out of range.")
+        else:
+            lines.append("    No paired devices were reported.")
+    else:
+        lines.append("  Paired-device connection health: unavailable (BlueZ did not return a complete paired-device list).")
     if bluetooth.get("service_repair"): lines.append("  Suggested safe repair: start the Bluetooth service.")
     lines.append("  Discoverable: " + str(bluetooth.get("discoverable", "unknown")))
     lines.append("  Pairable: " + str(bluetooth.get("pairable", "unknown")))
