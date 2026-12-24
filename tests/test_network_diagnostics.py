@@ -82,6 +82,25 @@ class NetworkDiagnosticsTests(unittest.TestCase):
         self.assertIn("DNS lookup failed", report)
         self.assertIn("Internet TLS works but DNS lookup failed", report)
 
+
+    def test_active_connections_parses_only_type_and_device(self):
+        completed = type("Result", (), {"returncode": 0, "stdout": "802-11-wireless:wlan0\\nvpn:tun0\\n", "stderr": ""})()
+        with patch.object(NETWORK.subprocess, "run", return_value=completed) as run:
+            result = NETWORK.active_connections()
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["connections"], [{"type": "802-11-wireless", "device": "wlan0"},
+                                                  {"type": "vpn", "device": "tun0"}])
+        self.assertNotIn("password", run.call_args.args[0])
+
+    def test_vpn_status_distinguishes_active_inactive_and_unknown(self):
+        self.assertEqual(NETWORK.vpn_status({"status": "ok", "connections": [{"type": "vpn", "device": "tun0"}]})["status"], "active")
+        self.assertEqual(NETWORK.vpn_status({"status": "ok", "connections": [{"type": "802-11-wireless", "device": "wlan0"}]})["status"], "inactive")
+        self.assertEqual(NETWORK.vpn_status({"status": "unavailable", "connections": []})["status"], "unknown")
+
+    def test_active_connections_unavailable_is_safe(self):
+        with patch.object(NETWORK.subprocess, "run", side_effect=FileNotFoundError()):
+            self.assertEqual(NETWORK.active_connections(), {"status": "unavailable", "connections": []})
+
     def test_nmcli_unavailable_is_handled(self):
         with patch.object(NETWORK.subprocess, "run", side_effect=FileNotFoundError()):
             result = NETWORK.active_devices()

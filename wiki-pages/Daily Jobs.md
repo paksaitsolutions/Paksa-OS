@@ -148,3 +148,10 @@ Device Doctor identifies CUPS queues explicitly reported as disabled and lets th
 ### Bluetooth radio recovery
 
 Device Doctor distinguishes an inactive Bluetooth service, a software rfkill block and an adapter that is powered off. It can offer a separate, administrator-approved action to start the service, remove only the software radio block, or power on a detected adapter. It never overrides a physical hardware switch, removes pairings, initiates pairing or changes device trust. If rfkill state cannot be read, it does not offer a radio-state repair.
+
+
+## Connectivity Assistant
+
+Connectivity Assistant extends Network Diagnostics with a focused view of Wi-Fi and Ethernet interface states and active VPN/WireGuard tunnel presence. It reads only NetworkManager's active connection type and device fields; it does not read saved connection profiles, passwords, private keys or VPN credentials. The report combines link state with the existing gateway, DNS and verified TLS probes, then gives cautious next-step guidance for disconnected wireless/wired links and active VPN tunnels.
+
+All checks are manually started, bounded and read-only. No network service is restarted, no connection is disconnected, no VPN is disabled, and no DNS, route, firewall or adapter settings are changed. An inactive VPN is informational and is not treated as a fault.

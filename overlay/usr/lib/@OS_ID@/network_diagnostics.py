@@ -26,6 +26,35 @@ def active_devices():
     return {"status": "ok", "devices": devices}
 
 
+def active_connections():
+    """Return active NetworkManager connection types without reading credentials or profiles."""
+    try:
+        result = subprocess.run(
+            ["nmcli", "--terse", "--escape", "yes", "--fields", "TYPE,DEVICE", "connection", "show", "--active"],
+            capture_output=True, text=True, timeout=4, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return {"status": "unavailable", "connections": []}
+    if result.returncode != 0:
+        return {"status": "unavailable", "connections": []}
+    connections = []
+    for line in result.stdout.splitlines():
+        fields = line.split(":", 1)
+        if len(fields) == 2:
+            kind, device = fields
+            connections.append({"type": kind[:32].replace("\\:", ":"), "device": device[:32].replace("\\:", ":")})
+    return {"status": "ok", "connections": connections}
+
+
+def vpn_status(connections):
+    """Summarize active VPN/WireGuard connection presence without exposing profile details."""
+    if connections.get("status") != "ok":
+        return {"status": "unknown", "active": []}
+    active = sorted({item["type"] for item in connections.get("connections", [])
+                     if item.get("type", "").lower() in ("vpn", "wireguard")})
+    return {"status": "active" if active else "inactive", "active": active}
+
+
 def default_gateway(route_path="/proc/net/route"):
     """Read the IPv4 default route without invoking a shell."""
     try:
@@ -98,8 +127,10 @@ def check_tls(timeout=4.0):
 def run_diagnostics():
     """Run bounded checks only when explicitly requested by the user."""
     network = active_devices()
+    connections = active_connections()
     gateway = default_gateway()
-    return {"network_manager": network, "gateway": {"address": gateway, **check_gateway(gateway)},
+    return {"network_manager": network, "active_connections": connections, "vpn": vpn_status(connections),
+            "gateway": {"address": gateway, **check_gateway(gateway)},
             "dns": check_dns(), "internet_tls": check_tls()}
 
 
@@ -114,6 +145,20 @@ def format_diagnostics(result):
     else:
         for item in nm["devices"]:
             lines.append("  {device} · {type} · {state} · {connection}".format(**item))
+    links = result.get("active_connections", {})
+    lines.append("")
+    lines.append("ACTIVE CONNECTIONS")
+    if links.get("status") != "ok":
+        lines.append("  Active connection details unavailable.")
+    elif not links.get("connections"):
+        lines.append("  No active NetworkManager connections were reported.")
+    else:
+        for item in links["connections"][:20]:
+            lines.append("  {type} · {device}".format(**item))
+    vpn = result.get("vpn", {})
+    lines += ["", "VPN STATUS", "  " + vpn.get("status", "unknown").upper()]
+    if vpn.get("active"):
+        lines.append("  Active tunnel types: " + ", ".join(vpn["active"]))
     gateway = result.get("gateway", {})
     lines += ["", "DEFAULT GATEWAY", "  " + str(gateway.get("address") or "Not found"),
               "  " + gateway.get("status", "unknown").upper() + ": " + gateway.get("detail", "No result.")]
@@ -127,6 +172,17 @@ def format_diagnostics(result):
     if tls.get("tls_version"):
         lines.append("  Protocol: " + tls["tls_version"])
     lines += ["", "INTERPRETATION"]
+    devices = nm.get("devices", []) if nm.get("status") == "ok" else []
+    wifi = [item for item in devices if item.get("type", "").lower() == "wifi"]
+    ethernet = [item for item in devices if item.get("type", "").lower() in ("ethernet", "802-3-ethernet")]
+    if wifi and not any("connected" in item.get("state", "").lower() for item in wifi):
+        lines.append("  Wi-Fi is not reported as connected. Check airplane mode, the adapter switch and the selected network in KDE Network settings.")
+    if ethernet and not any("connected" in item.get("state", "").lower() for item in ethernet):
+        lines.append("  Ethernet is not reported as connected. Check the cable, port and router/switch link.")
+    if vpn.get("status") == "active":
+        lines.append("  A VPN/WireGuard connection is active. If only selected sites fail, compare behavior with your VPN provider's documented settings; do not disable it automatically.")
+    elif vpn.get("status") == "inactive":
+        lines.append("  No VPN/WireGuard tunnel is reported as active. This is informational; a VPN may not be required.")
     if gateway.get("status") == "fail":
         lines.append("  Check Wi-Fi/Ethernet association, router power and the local network connection.")
     elif dns.get("status") == "fail" and tls.get("status") == "ok":

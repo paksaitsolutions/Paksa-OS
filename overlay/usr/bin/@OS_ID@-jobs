@@ -498,14 +498,14 @@ def window():
     duplicates_list = QListWidget(); duplicates_list.setAccessibleName("Exact duplicate files"); box6.addWidget(duplicates_list, 1)
     tabs.addTab(page6, QIcon.fromTheme("folder-search"), "Storage Analyzer")
     page7 = QWidget(); box7 = QVBoxLayout(page7); box7.setContentsMargins(20, 16, 20, 16); box7.setSpacing(10)
-    network_title = QLabel("Network Diagnostics"); network_font = network_title.font(); network_font.setPointSize(16); network_font.setBold(True); network_title.setFont(network_font); box7.addWidget(network_title)
-    network_note = QLabel("Run a one-time check of the active connection, default gateway, DNS and verified TLS connectivity. No network settings are changed and no credentials are collected."); network_note.setWordWrap(True); box7.addWidget(network_note)
+    network_title = QLabel("Connectivity Assistant"); network_font = network_title.font(); network_font.setPointSize(16); network_font.setBold(True); network_title.setFont(network_font); box7.addWidget(network_title)
+    network_note = QLabel("Run a one-time check of Wi-Fi/Ethernet link state, active VPN/WireGuard tunnel presence, default gateway, DNS and verified TLS connectivity. No network settings are changed and no credentials or saved connection profiles are read."); network_note.setWordWrap(True); box7.addWidget(network_note)
     network_button = QPushButton("Run network diagnostics"); box7.addWidget(network_button)
     network_result = QTextEdit(); network_result.setReadOnly(True); network_result.setAccessibleName("Network diagnostic results"); network_result.setPlaceholderText("Select Run network diagnostics to begin."); box7.addWidget(network_result, 1)
     tabs.addTab(page7, QIcon.fromTheme("network-wired"), "Network Diagnostics")
     def diagnose_network():
         network_button.setEnabled(False); network_button.setText("Checking network…")
-        network_result.setPlainText("Checking network interface, gateway, DNS and TLS connectivity…")
+        network_result.setPlainText("Checking Wi-Fi/Ethernet, VPN, gateway, DNS and TLS connectivity…")
         outcome = []
         def worker():
             try:
