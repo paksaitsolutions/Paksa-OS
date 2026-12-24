@@ -10,7 +10,7 @@ FOLDER_ALIASES = {
 }
 COMMAND_ALIASES = {
     "turn on the wifi": "wifi on", "turn on the wi-fi": "wifi on", "enable wi-fi": "wifi on",
-    "turn on the wifi": "wifi on", "enable wifi": "wifi on", "enable wi fi": "wifi on",
+    "enable wifi": "wifi on", "enable wi fi": "wifi on",
     "switch wifi on": "wifi on", "turn off the wifi": "wifi off", "disable wifi": "wifi off",
     "switch wifi off": "wifi off", "enable bluetooth": "bluetooth on", "switch bluetooth on": "bluetooth on",
     "disable bluetooth": "bluetooth off", "switch bluetooth off": "bluetooth off",

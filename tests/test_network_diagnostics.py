@@ -252,6 +252,20 @@ class NetworkDiagnosticsTests(unittest.TestCase):
             result = NETWORK.active_devices()
         self.assertEqual(result, {"status": "unavailable", "devices": []})
 
+    def test_disconnected_is_not_connected(self):
+        def report(state):
+            return NETWORK.format_diagnostics({"network_manager": {"status": "ok", "devices": [
+                {"device": "wlan0", "type": "wifi", "state": state, "connection": ""}]}})
+        self.assertIn("Wi-Fi is not reported as connected", report("disconnected"))
+        for state in ("connected", "connected (externally)"):
+            self.assertNotIn("Wi-Fi is not reported as connected", report(state))
+
+    def test_programs_are_asked_in_english(self):
+        completed = NETWORK.subprocess.CompletedProcess([], 0, "disabled\n", "")
+        with patch.object(NETWORK.subprocess, "run", return_value=completed) as run:
+            self.assertEqual(NETWORK.networking_status()["repair"], "network-on")
+        self.assertEqual(run.call_args.kwargs["env"]["LC_ALL"], "C")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -12,7 +12,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - run: sudo apt-get update -q && sudo apt-get install -y -q shellcheck python3-yaml python3-cryptography librsvg2-bin imagemagick fonts-inter python3-markdown python3-pypdf python3-openpyxl python3-docx restic
+      - run: sudo apt-get update -q && sudo apt-get install -y -q shellcheck python3-yaml python3-pyflakes python3-cryptography librsvg2-bin imagemagick fonts-inter python3-markdown python3-pypdf python3-openpyxl python3-docx restic
       - run: python3 tests/test_guard_log_integrity.py
       - run: python3 tests/test_local_assistance.py
       - run: python3 tests/test_knowledge_library.py

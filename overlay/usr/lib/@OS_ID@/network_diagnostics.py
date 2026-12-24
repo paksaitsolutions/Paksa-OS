@@ -1,16 +1,22 @@
 """User-triggered, read-only network diagnostics for Paksa OS."""
 import ipaddress
 import json
+import os
 import socket
 import ssl
 import subprocess
 import time
 
 
+def _run(args, **options):
+    """Programs answer in the user's language, and the checks below look for English words."""
+    return subprocess.run(args, env={**os.environ, "LC_ALL": "C"}, **options)
+
+
 def active_devices():
     """Return NetworkManager device state using fixed, read-only arguments."""
     try:
-        result = subprocess.run(
+        result = _run(
             ["nmcli", "--terse", "--escape", "yes", "--fields", "DEVICE,TYPE,STATE,CONNECTION", "device", "status"],
             capture_output=True, text=True, timeout=4, check=False,
         )
@@ -30,7 +36,7 @@ def active_devices():
 def active_connections():
     """Return active NetworkManager connection types without reading credentials or profiles."""
     try:
-        result = subprocess.run(
+        result = _run(
             ["nmcli", "--terse", "--escape", "yes", "--fields", "TYPE,DEVICE", "connection", "show", "--active"],
             capture_output=True, text=True, timeout=4, check=False,
         )
@@ -61,7 +67,7 @@ def wifi_link_status(devices=None):
     results = []
     for interface in wifi_names[:8]:
         try:
-            result = subprocess.run(["iw", "dev", interface, "link"], capture_output=True,
+            result = _run(["iw", "dev", interface, "link"], capture_output=True,
                                     text=True, timeout=3, check=False)
         except (OSError, subprocess.TimeoutExpired):
             results.append({"interface": interface, "status": "unavailable"})
@@ -202,7 +208,7 @@ def vpn_status(connections):
 def wifi_radio_status():
     """Read Wi-Fi rfkill state; never offer to override a physical hardware block."""
     try:
-        result = subprocess.run(["rfkill", "list", "wifi"], capture_output=True,
+        result = _run(["rfkill", "list", "wifi"], capture_output=True,
                                 text=True, timeout=3, check=False)
     except (OSError, subprocess.TimeoutExpired):
         return {"status": "unknown", "soft_blocked": None, "hard_blocked": None, "repair": None}
@@ -225,7 +231,7 @@ def wifi_radio_status():
 def wifi_power_status():
     """Read NetworkManager's Wi-Fi radio switch without changing it."""
     try:
-        result = subprocess.run(["nmcli", "radio", "wifi"], capture_output=True,
+        result = _run(["nmcli", "radio", "wifi"], capture_output=True,
                                 text=True, timeout=3, check=False)
     except (OSError, subprocess.TimeoutExpired):
         return {"status": "unknown", "enabled": None, "repair": None}
@@ -240,7 +246,7 @@ def wifi_power_status():
 def networking_status():
     """Read NetworkManager's global networking switch."""
     try:
-        result = subprocess.run(["nmcli", "networking"], capture_output=True,
+        result = _run(["nmcli", "networking"], capture_output=True,
                                 text=True, timeout=3, check=False)
     except (OSError, subprocess.TimeoutExpired):
         return {"status": "unknown", "enabled": None, "repair": None}
@@ -281,7 +287,7 @@ def check_gateway(gateway, timeout=3.0):
         return {"status": "unknown", "detail": "The default gateway address is invalid."}
     started = time.monotonic()
     try:
-        result = subprocess.run(["ping", "-n", "-c", "1", "-W", "2", "--", target],
+        result = _run(["ping", "-n", "-c", "1", "-W", "2", "--", target],
                                 capture_output=True, text=True, timeout=timeout, check=False)
         if result.returncode == 0:
             return {"status": "ok", "detail": "Default gateway replied to ICMP echo.",
@@ -294,7 +300,7 @@ def check_gateway(gateway, timeout=3.0):
 def check_dns(hostname="example.com", timeout=4.0):
     started = time.monotonic()
     try:
-        result = subprocess.run(["getent", "ahosts", hostname], capture_output=True,
+        result = _run(["getent", "ahosts", hostname], capture_output=True,
                                 text=True, timeout=timeout, check=False)
         addresses = sorted({line.split()[0] for line in result.stdout.splitlines()
                             if line.split() and line.split()[0]})
@@ -333,6 +339,11 @@ def run_diagnostics():
             "wifi_radio": radio, "wifi_power": wifi_power, "networking": networking,
             "gateway": {"address": gateway, **check_gateway(gateway)},
             "dns": check_dns(), "internet_tls": check_tls()}
+
+
+def is_connected(device):
+    """NetworkManager also says "disconnected" and "connected (externally)"."""
+    return device.get("state", "").lower().startswith("connected")
 
 
 def format_diagnostics(result):
@@ -416,9 +427,9 @@ def format_diagnostics(result):
     devices = nm.get("devices", []) if nm.get("status") == "ok" else []
     wifi = [item for item in devices if item.get("type", "").lower() == "wifi"]
     ethernet = [item for item in devices if item.get("type", "").lower() in ("ethernet", "802-3-ethernet")]
-    if wifi and not any("connected" in item.get("state", "").lower() for item in wifi):
+    if wifi and not any(is_connected(item) for item in wifi):
         lines.append("  Wi-Fi is not reported as connected. Check airplane mode, the adapter switch and the selected network in KDE Network settings.")
-    if ethernet and not any("connected" in item.get("state", "").lower() for item in ethernet):
+    if ethernet and not any(is_connected(item) for item in ethernet):
         lines.append("  Ethernet is not reported as connected. Check the cable, port and router/switch link.")
     if vpn.get("status") == "active":
         lines.append("  A VPN/WireGuard connection is active. If only selected sites fail, compare behavior with your VPN provider's documented settings; do not disable it automatically.")

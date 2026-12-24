@@ -66,11 +66,14 @@ cryptsetup-initramfs
 
 # --- Network, Bluetooth, printing, security ---
 network-manager
+iputils-ping
+iw
 wpasupplicant
 wireless-regdb
 modemmanager
 network-manager-openvpn
 bluez
+rfkill
 avahi-daemon
 libnss-mdns
 cups

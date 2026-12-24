@@ -29,6 +29,21 @@ P
 while IFS= read -r f; do sh -n "$f" || fail "$f"; done < <(grep -rlE '^#! ?/bin/sh' overlay packaging)
 ! grep -rl --exclude-dir={.git,build,output} -e "BEGIN PGP PRIVATE KEY" . | grep -v "^./scripts/check.sh$" || fail "a private key is in the source. Remove it and make a new one"
 if python3 -c "import markdown" 2>/dev/null; then t=$(mktemp -d); scripts/build-site.py "$t" >"$t/log" || { cat "$t/log"; fail website; }; rm -r "${t:?}"; else echo "python3-markdown is not installed: website skipped"; fi
+if python3 -c "import pyflakes" 2>/dev/null; then
+  # Names that don't exist: Python only notices them when that line runs, so an app may not even open
+  python3 - <<'P' || fail "undefined names"
+import ast, pathlib, re, sys
+from pyflakes import checker, messages
+bad = 0
+for p in sorted(q for top in ("overlay", "services", "tests") for q in pathlib.Path(top).rglob("*")):
+    if p.is_symlink() or not p.is_file(): continue
+    raw = p.read_bytes(); first = raw.split(b"\n", 1)[0]
+    if p.suffix != ".py" and not (first.startswith(b"#!") and b"python" in first): continue
+    for m in checker.Checker(ast.parse(re.sub(r"@[A-Z_]+@", "placeholder", raw.decode())), str(p)).messages:
+        if isinstance(m, (messages.UndefinedName, messages.UndefinedLocal, messages.MultiValueRepeatedKeyLiteral)): print(f"FAILED: {m}"); bad = 1
+sys.exit(bad)
+P
+else echo "python3-pyflakes is not installed: undefined names skipped"; fi
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v || fail "regression tests"
 if [ "${1:-}" = --packages ]; then
   source config/os.conf

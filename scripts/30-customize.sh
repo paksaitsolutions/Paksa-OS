@@ -12,8 +12,8 @@ rm -r "${FS:?}${debs:?}"
 # Only for the live session. This file is part of the casper package, so it can't be in ours.
 printf 'export USERNAME="live"\nexport USERFULLNAME="Live session"\nexport HOST="%s"\nexport BUILD_SYSTEM="Ubuntu"\nexport FLAVOUR="%s"\n' "$OS_ID" "$OS_ID" > "$FS/etc/casper.conf"
 
-say "Validating Paksa AI runtime"
-in_fs python3 -c "import ast, PyQt6, keyring, pypdf, websocket, jwt; ast.parse(open('/usr/lib/paksa-ai/paksa_ai.py').read()); ast.parse(open('/usr/lib/paksa-ai/attachment_reader.py').read()); print('Paksa AI dependencies OK')"
+say "Opening every app of ours once"
+install -m755 "$ROOT/scripts/try-apps.sh" "$FS/root/try-apps.sh"; in_fs /root/try-apps.sh "$OS_ID"; rm "$FS/root/try-apps.sh"
 
 say "System identity"
 # Drop Ubuntu's help links and news from the console login message.

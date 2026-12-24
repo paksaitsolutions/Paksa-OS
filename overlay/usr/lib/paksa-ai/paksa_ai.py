@@ -29,19 +29,20 @@ from script_review import format_script_report, review_script_file
 from local_provider import build_ollama_payload, list_local_models, recommend_local_model
 
 import keyring
-from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, QProcess, QSettings, QThread, QTimer, Qt, QUrl, pyqtSignal, pyqtSlot
+from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, QPoint, QProcess, QRect, QSettings, QSize, QThread, QTimer, Qt, QUrl, pyqtSignal, pyqtSlot
 from PyQt6.QtDBus import QDBusConnection, QDBusInterface, QDBusMessage
 from PyQt6.QtGui import QDesktopServices, QImageReader, QPixmap
 from PyQt6.QtWidgets import (
     QApplication, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout,
     QFileDialog, QLabel, QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit,
     QPushButton, QVBoxLayout, QWidget, QComboBox, QTextEdit, QCheckBox, QInputDialog, QProgressDialog,
-    QListWidget, QListWidgetItem
+    QLayout, QListWidget, QListWidgetItem
 )
 import websocket
 import jwt
 
 APP_NAME = 'Paksa AI'
+OS_ID = '@OS_ID@'
 KEYRING_SERVICE = 'paksa-os-ai'
 KEYRING_USERNAME = 'openai-api-key'
 CHATGPT_TOKEN_PREFIX = 'chatgpt-oauth:'
@@ -1741,7 +1742,7 @@ class ResponseWorker(QThread):
         chunks = []
         completed = False
         try:
-            response_context = oauth_urlopen(request, 180) if self.auth_type == 'chatgpt' else urllib.request.urlopen(request, timeout=180)
+            response_context = oauth_urlopen(request, 180)
             with response_context as response:
                 for raw_line in response:
                     line = raw_line.decode('utf-8', errors='replace').strip()
@@ -1825,7 +1826,7 @@ class TranscriptionWorker(QThread):
                 },
                 method='POST',
             )
-            with urllib.request.urlopen(request, timeout=180) as response:
+            with oauth_urlopen(request, 180) as response:
                 result = json.loads(response.read().decode('utf-8'))
             transcript = result.get('text', '').strip()
             if not transcript:
@@ -2330,7 +2331,7 @@ def _load_paksa_guard_alerts(limit=20):
 
 def _load_paksa_guard_integrity_status():
     """Read the root-published, read-only Guard check result without invoking privileged commands."""
-    path = '/var/lib/paksa-guard/log-integrity.json'
+    path = '/var/lib/@OS_ID@-guard/log-integrity.json'
     descriptor = -1
     try:
         flags = os.O_RDONLY | getattr(os, 'O_CLOEXEC', 0) | getattr(os, 'O_NOFOLLOW', 0)
@@ -2368,7 +2369,7 @@ def _load_paksa_guard_integrity_status():
 
 def _load_paksa_guard_remote_anchor_status():
     """Read the root-published remote checkpoint result without invoking privileged services."""
-    path = '/var/lib/paksa-guard/remote-anchor-integrity.json'
+    path = '/var/lib/@OS_ID@-guard/remote-anchor-integrity.json'
     descriptor = -1
     try:
         flags = os.O_RDONLY | getattr(os, 'O_CLOEXEC', 0) | getattr(os, 'O_NOFOLLOW', 0)
@@ -3121,6 +3122,61 @@ class SecurityCheckDialog(QDialog):
             self.report.setPlainText('Security check could not complete: ' + str(exc))
 
 
+class WrappingRow(QLayout):
+    """A row of buttons that continues on the next line, so the window also fits small laptop screens."""
+    def __init__(self):
+        super().__init__()
+        self.items = []
+        self.setContentsMargins(0, 0, 0, 0)
+
+    def addItem(self, item):
+        self.items.append(item)
+
+    def count(self):
+        return len(self.items)
+
+    def itemAt(self, index):
+        return self.items[index] if 0 <= index < len(self.items) else None
+
+    def takeAt(self, index):
+        return self.items.pop(index) if 0 <= index < len(self.items) else None
+
+    def expandingDirections(self):
+        return Qt.Orientation(0)
+
+    def hasHeightForWidth(self):
+        return True
+
+    def heightForWidth(self, width):
+        return self.arrange(QRect(0, 0, width, 0), False)
+
+    def setGeometry(self, rect):
+        super().setGeometry(rect)
+        self.arrange(rect, True)
+
+    def sizeHint(self):
+        return self.minimumSize()
+
+    def minimumSize(self):
+        size = QSize()
+        for item in self.items:
+            size = size.expandedTo(item.minimumSize())
+        return size
+
+    def arrange(self, rect, move):
+        gap, x, y, line = 6, rect.x(), rect.y(), 0
+        for item in self.items:
+            if item.isEmpty():  # a hidden button takes no room
+                continue
+            size = item.sizeHint()
+            if x > rect.x() and x + size.width() > rect.x() + rect.width():
+                x, y, line = rect.x(), y + line + gap, 0
+            if move:
+                item.setGeometry(QRect(QPoint(x, y), size))
+            x, line = x + size.width() + gap, max(line, size.height())
+        return y + line - rect.y()
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -3261,9 +3317,9 @@ class MainWindow(QMainWindow):
         self.workspace_timeout.setSingleShot(True)
         self.workspace_timeout.timeout.connect(self._workspace_window_timed_out)
         self.status = QLabel('Ready')
-        top = QHBoxLayout()
+        self.status.setWordWrap(True)
+        top = WrappingRow()
         top.addWidget(QLabel('<b>Paksa AI</b>'))
-        top.addStretch(1)
         top.addWidget(self.new_chat_button)
         top.addWidget(self.export_button)
         top.addWidget(self.resume_button)
@@ -3276,7 +3332,7 @@ class MainWindow(QMainWindow):
         top.addWidget(self.conversation_history_button)
         top.addWidget(self.script_review_button)
         top.addWidget(self.settings_button)
-        bottom = QHBoxLayout()
+        bottom = WrappingRow()
         bottom.addWidget(QLabel('Work mode'))
         bottom.addWidget(self.work_mode_selector)
         bottom.addWidget(self.image_button)
@@ -3292,15 +3348,17 @@ class MainWindow(QMainWindow):
         bottom.addWidget(self.read_aloud_button)
         bottom.addWidget(self.voice_selector)
         bottom.addWidget(self.stop_audio_button)
-        bottom.addWidget(self.status, 1)
         bottom.addWidget(self.plan_button)
         bottom.addWidget(self.save_plan_button)
         bottom.addWidget(self.checklist_button)
-        bottom.addWidget(self.send_button)
+        send_row = QHBoxLayout()
+        send_row.addWidget(self.status, 1)
+        send_row.addWidget(self.send_button)
         layout = QVBoxLayout()
         layout.addLayout(top)
         layout.addWidget(self.transcript, 1)
         layout.addWidget(self.prompt)
+        layout.addLayout(send_row)
         layout.addLayout(bottom)
         root = QWidget()
         root.setLayout(layout)
@@ -3328,9 +3386,9 @@ class MainWindow(QMainWindow):
         account_row = QHBoxLayout()
         account_row.addWidget(self.chatgpt_signin_button)
         account_row.addWidget(self.open_chatgpt_button)
-        account_row.addWidget(self.chatgpt_account_label)
+        self.chatgpt_account_label.setWordWrap(True)
+        account_row.addWidget(self.chatgpt_account_label, 1)
         account_row.addWidget(self.manage_usage_button)
-        account_row.addStretch(1)
         layout.insertLayout(1, account_row)
         self.append('Paksa AI', 'Welcome to Paksa AI Free. Basic OS assistance works locally without an API key. Type “help” to see what I can do. Connect ChatGPT or add your own API key for general cloud AI chat.')
         self.restore_auto_saved_session()

@@ -576,7 +576,7 @@ def window():
             repaired, detail = outcome[0]
             checked, result = outcome[1]
             prefix = "Repair request completed." if repaired else "Repair was not completed: {}.".format(detail)
-            network_result.setPlainText(prefix + "\\n\\n" +
+            network_result.setPlainText(prefix + "\n\n" +
                                         (format_diagnostics(result) if checked else
                                          "Verification could not complete: " + str(result)))
             if checked:

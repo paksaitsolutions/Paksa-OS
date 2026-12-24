@@ -1,4 +1,5 @@
 """Read-only printer and Bluetooth diagnostics with explicit, narrow repairs."""
+import glob
 import os
 import shutil
 import subprocess
@@ -110,7 +111,6 @@ def _bluetooth():
                          if line.strip().startswith("Discoverable:") and ":" in line), "unknown")
     pairable = next((line.split(":", 1)[1].strip().lower() for line in details.splitlines()
                      if line.strip().startswith("Pairable:") and ":" in line), "unknown")
-    soft_blocked = soft_state == "yes"
     paired = _run(["bluetoothctl", "devices", "Paired"], timeout=5)
     connected = _run(["bluetoothctl", "devices", "Connected"], timeout=5)
     paired_lines = [line.strip()[:200] for line in paired["stdout"].splitlines() if line.strip()][:30]
@@ -239,7 +239,7 @@ def _scanners():
             "devices": devices, "usb_devices": usb_devices,
             "scan_app_available": bool(shutil.which("skanlite")),
             "network_backend_available": bool(shutil.which("scanimage")) and
-                os.path.exists("/usr/lib/sane/libsane-airscan.so.1")}
+                bool(glob.glob("/usr/lib/*/sane/libsane-airscan.so*"))}
 
 
 def scanner_setup_guidance(scanner_status):
