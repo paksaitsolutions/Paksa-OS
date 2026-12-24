@@ -5,7 +5,7 @@
   --service     do the jobs that are turned on, until none is left
   --report      write the weekly report now
 Every job is off until the user turns it on. Nothing is overwritten or deleted for good."""
-import contextlib, datetime, fcntl, json, os, shutil, signal, subprocess, sys, tempfile, time
+import contextlib, threading, datetime, fcntl, json, os, shutil, signal, subprocess, sys, tempfile, time
 
 sys.path.insert(0, "/usr/lib/@OS_ID@")
 import documents
@@ -504,13 +504,25 @@ def window():
     def diagnose_network():
         network_button.setEnabled(False); network_button.setText("Checking network…")
         network_result.setPlainText("Checking network interface, gateway, DNS and TLS connectivity…")
-        try:
-            result = run_diagnostics()
-            network_result.setPlainText(format_diagnostics(result))
-        except (OSError, ValueError, RuntimeError) as exc:
-            network_result.setPlainText("Diagnostics could not complete: {}".format(type(exc).__name__))
-        finally:
+        outcome = []
+        def worker():
+            try:
+                outcome.append((True, run_diagnostics()))
+            except Exception as exc:
+                outcome.append((False, type(exc).__name__))
+        threading.Thread(target=worker, name="paksa-network-diagnostics", daemon=True).start()
+        poll = QTimer(tabs); poll.setInterval(100); poll.setSingleShot(False)
+        def finish_network_check():
+            if not outcome:
+                return
+            poll.stop()
+            if outcome[0][0]:
+                network_result.setPlainText(format_diagnostics(outcome[0][1]))
+            else:
+                network_result.setPlainText("Diagnostics could not complete: {}".format(outcome[0][1]))
             network_button.setEnabled(True); network_button.setText("Run network diagnostics")
+            poll.deleteLater()
+        poll.timeout.connect(finish_network_check); poll.start()
     network_button.clicked.connect(diagnose_network)
 
     def scan_storage_folder():

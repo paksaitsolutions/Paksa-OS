@@ -1,4 +1,5 @@
 """User-triggered, read-only network diagnostics for Paksa OS."""
+import ipaddress
 import socket
 import ssl
 import subprocess
@@ -45,34 +46,38 @@ def default_gateway(route_path="/proc/net/route"):
     return None
 
 
-def check_gateway(gateway, timeout=2.0):
+def check_gateway(gateway, timeout=3.0):
     if not gateway:
         return {"status": "fail", "detail": "No IPv4 default gateway was found."}
+    try:
+        target = str(ipaddress.IPv4Address(gateway))
+    except ipaddress.AddressValueError:
+        return {"status": "unknown", "detail": "The default gateway address is invalid."}
     started = time.monotonic()
     try:
-        with socket.create_connection((gateway, 53), timeout=timeout):
-            pass
-        return {"status": "ok", "detail": "Gateway accepted a TCP connection on port 53.",
-                "latency_ms": round((time.monotonic() - started) * 1000, 1)}
-    except OSError as exc:
-        return {"status": "unknown", "detail": "Gateway TCP probe unavailable: " + type(exc).__name__}
+        result = subprocess.run(["ping", "-n", "-c", "1", "-W", "2", "--", target],
+                                capture_output=True, text=True, timeout=timeout, check=False)
+        if result.returncode == 0:
+            return {"status": "ok", "detail": "Default gateway replied to ICMP echo.",
+                    "latency_ms": round((time.monotonic() - started) * 1000, 1)}
+        return {"status": "unknown", "detail": "Gateway did not answer ICMP; the router or firewall may block ping."}
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return {"status": "unknown", "detail": "Gateway ICMP probe unavailable: " + type(exc).__name__}
 
 
-def check_dns(hostname="example.com", timeout=3.0):
+def check_dns(hostname="example.com", timeout=4.0):
     started = time.monotonic()
-    previous = socket.getdefaulttimeout()
     try:
-        socket.setdefaulttimeout(timeout)
-        answers = socket.getaddrinfo(hostname, 443, type=socket.SOCK_STREAM)
-        addresses = sorted({item[4][0] for item in answers})
-        if not addresses:
-            return {"status": "fail", "detail": "DNS returned no addresses."}
+        result = subprocess.run(["getent", "ahosts", hostname], capture_output=True,
+                                text=True, timeout=timeout, check=False)
+        addresses = sorted({line.split()[0] for line in result.stdout.splitlines()
+                            if line.split() and line.split()[0]})
+        if result.returncode != 0 or not addresses:
+            return {"status": "fail", "detail": "DNS lookup failed or returned no addresses."}
         return {"status": "ok", "detail": "DNS resolved " + hostname + ".",
                 "addresses": addresses[:4], "latency_ms": round((time.monotonic() - started) * 1000, 1)}
-    except OSError as exc:
+    except (OSError, subprocess.TimeoutExpired) as exc:
         return {"status": "fail", "detail": "DNS lookup failed: " + type(exc).__name__}
-    finally:
-        socket.setdefaulttimeout(previous)
 
 
 def check_tls(timeout=4.0):

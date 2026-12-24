@@ -1,6 +1,5 @@
 """Tests for Paksa read-only network diagnostics."""
 import importlib.util
-import socket
 import tempfile
 import unittest
 from pathlib import Path
@@ -31,21 +30,23 @@ class NetworkDiagnosticsTests(unittest.TestCase):
         class Connection:
             def __enter__(self): return self
             def __exit__(self, *args): return False
-        with patch.object(NETWORK.socket, "create_connection", return_value=Connection()) as connect:
+        completed = type("Result", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+        with patch.object(NETWORK.subprocess, "run", return_value=completed) as run:
             result = NETWORK.check_gateway("192.168.1.1", timeout=0.5)
         self.assertEqual(result["status"], "ok")
-        self.assertEqual(connect.call_args.args[0], ("192.168.1.1", 53))
-        self.assertEqual(connect.call_args.kwargs["timeout"], 0.5)
+        self.assertEqual(run.call_args.args[0], ["ping", "-n", "-c", "1", "-W", "2", "--", "192.168.1.1"])
+        self.assertEqual(run.call_args.kwargs["timeout"], 0.5)
 
     def test_dns_failure_is_reported_without_exception(self):
-        with patch.object(NETWORK.socket, "getaddrinfo", side_effect=socket.gaierror()):
+        failed = type("Result", (), {"returncode": 2, "stdout": "", "stderr": ""})()
+        with patch.object(NETWORK.subprocess, "run", return_value=failed):
             result = NETWORK.check_dns()
         self.assertEqual(result["status"], "fail")
         self.assertIn("DNS lookup failed", result["detail"])
 
     def test_dns_success_limits_displayed_addresses(self):
-        answer = [(None, None, None, None, ("192.0.2." + str(i), 443)) for i in range(1, 8)]
-        with patch.object(NETWORK.socket, "getaddrinfo", return_value=answer):
+        completed = type("Result", (), {"returncode": 0, "stdout": "".join("192.0.2.{} STREAM example.com\n".format(i) for i in range(1, 8)), "stderr": ""})()
+        with patch.object(NETWORK.subprocess, "run", return_value=completed):
             result = NETWORK.check_dns()
         self.assertEqual(result["status"], "ok")
         self.assertEqual(len(result["addresses"]), 4)
