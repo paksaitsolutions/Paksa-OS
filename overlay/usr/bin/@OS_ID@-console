@@ -4,7 +4,7 @@ import collections, csv, json, os, socket, sys, time
 from PyQt6.QtCore import QProcess, Qt, QTimer
 from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QMenu,
-    QMessageBox, QPlainTextEdit, QPushButton, QSpinBox, QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+    QFrame, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSpinBox, QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 OS_NAME, OS_ID = "@OS_NAME@", "@OS_ID@"
 HELPER, SHOWN = f"/usr/libexec/{OS_ID}-console", f"/var/lib/{OS_ID}/console.json"
@@ -72,7 +72,7 @@ def sure(parent, text):
 class Window(QWidget):
     def __init__(self):
         super().__init__(); self.setWindowTitle("Company console"); self.resize(1020, 640); self.process = None; self.waiting = collections.deque(); self.data = {}; self.form = None
-        self.pages = QStackedWidget(); box = QVBoxLayout(self); box.setContentsMargins(24, 20, 24, 16); box.addWidget(self.pages)
+        self.pages = QStackedWidget(); box = QVBoxLayout(self); box.setContentsMargins(12, 12, 12, 10); box.addWidget(self.pages)
         self.pages.addWidget(self.start_page()); self.pages.addWidget(self.console_page()); self.timer = QTimer(self); self.timer.timeout.connect(self.refresh)
 
     # ---------- Start ----------
@@ -155,7 +155,7 @@ class Window(QWidget):
         box.addLayout(head); self.summary = plain(""); box.addWidget(self.summary); self.search = QLineEdit(); self.search.setPlaceholderText("Search by name, group or problem"); self.search.setClearButtonEnabled(True); self.search.textChanged.connect(self.filter); box.addWidget(self.search)
         t = self.table = QTableWidget(0, 5); t.setHorizontalHeaderLabels(["Computer", "Group", "State", "Last report", "Address"]); t.verticalHeader().hide(); t.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers); t.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         t.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch); t.setColumnWidth(0, 170); t.setColumnWidth(1, 130); t.setColumnWidth(3, 130); t.setColumnWidth(4, 130); t.itemSelectionChanged.connect(self.chosen); t.itemDoubleClicked.connect(lambda _: self.details()); box.addWidget(t, 1)
-        row = QHBoxLayout(); self.buttons = []
+        row = QHBoxLayout(); row.setSpacing(6); self.buttons = []
         for text, icon, do in (("Details…", "documentinfo", self.details), ("Accept or move to group…", "group", self.move_to), ("Cut off from the network…", "network-disconnect", lambda: self.cut_off(True)), ("Connect again…", "network-connect", lambda: self.cut_off(False))):
             b = QPushButton(QIcon.fromTheme(icon), text); b.clicked.connect(lambda _=False, do=do: do()); row.addWidget(b); self.buttons.append(b)
         more = QPushButton("More"); menu = QMenu(more); more.setMenu(menu); self.buttons.append(more); row.addWidget(more); row.addStretch(1); box.addLayout(row)
@@ -230,13 +230,13 @@ class Window(QWidget):
         d.exec(); self.refresh()
 
     def groups(self):
-        d = self.form = QDialog(self); d.setWindowTitle("Groups and settings"); d.setMinimumWidth(720); box = QVBoxLayout(d); top = QHBoxLayout(); names = QComboBox(); names.addItems(sorted(self.data["groups"])); top.addWidget(QLabel("Group")); top.addWidget(names, 1); new, gone = QPushButton("New group…"), QPushButton("Delete"); new.setAutoDefault(False); gone.setAutoDefault(False); top.addWidget(new); top.addWidget(gone); box.addLayout(top)
-        form = QFormLayout(); fields = {}
+        d = self.form = QDialog(self); d.setWindowTitle("Groups and settings"); d.setMinimumWidth(640); box = QVBoxLayout(d); top = QHBoxLayout(); names = QComboBox(); names.addItems(sorted(self.data["groups"])); top.addWidget(QLabel("Group")); top.addWidget(names, 1); new, gone = QPushButton("New group…"), QPushButton("Delete"); new.setAutoDefault(False); gone.setAutoDefault(False); top.addWidget(new); top.addWidget(gone); box.addLayout(top)
+        inner = QWidget(); form = QFormLayout(inner); fields = {}; area = QScrollArea(); area.setWidgetResizable(True); area.setFrameShape(QFrame.Shape.NoFrame); area.setWidget(inner)
         for key, label, kind in SETTINGS:
             if isinstance(kind, list): w = QComboBox(); [w.addItem(text, value) for value, text in kind]
             else: w = QLineEdit(); w.setPlaceholderText(kind)
             fields[key] = w; form.addRow(label, w)
-        box.addLayout(form); box.addWidget(plain("People see in Center what is set. They can’t change it if their account is of the type “Standard”.")); b = QDialogButtonBox(QDialogButtonBox.StandardButton.Close); save = b.addButton("Save", QDialogButtonBox.ButtonRole.ApplyRole); b.rejected.connect(d.reject); box.addWidget(b)
+        box.addWidget(area, 1); box.addWidget(plain("People see in Center what is set. They can’t change it if their account is of the type “Standard”.")); b = QDialogButtonBox(QDialogButtonBox.StandardButton.Close); save = b.addButton("Save", QDialogButtonBox.ButtonRole.ApplyRole); b.rejected.connect(d.reject); box.addWidget(b)
 
         def show(*_):
             values = self.data["groups"].get(names.currentText(), {})
@@ -256,7 +256,7 @@ class Window(QWidget):
             name = names.currentText()
             if name not in self.data["groups"]: return names.removeItem(names.currentIndex())
             self.order(do="remove-group", group=name); d.reject()
-        names.currentTextChanged.connect(show); save.clicked.connect(store); new.clicked.connect(create); gone.clicked.connect(delete); show(); d.exec()
+        d.resize(660, min(form.sizeHint().height() + 190, self.screen().availableSize().height() - 40)); names.currentTextChanged.connect(show); save.clicked.connect(store); new.clicked.connect(create); gone.clicked.connect(delete); show(); d.exec()
 
     def save(self):
         path, _ = QFileDialog.getSaveFileName(self, "Save a report", os.path.expanduser(f"~/Computers {time.strftime('%Y-%m-%d')}.csv"), "Spreadsheet (*.csv)")

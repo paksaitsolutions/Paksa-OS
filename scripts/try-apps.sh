@@ -15,5 +15,18 @@ for f in $(grep -lE "^Exec=(/usr/bin/python3 /usr/lib/)?(paksa|$1)-" /usr/share/
 done
 wait
 [ ! -e "$logs/failed" ] || bad=1
+# Cut-off text and windows larger than the screen are only reported: a few pixels must not stop a build.
+layout() { # name program
+  timeout -k 5 110 runuser -u nobody -- env HOME="$home" XDG_RUNTIME_DIR="$home" XDG_CURRENT_DESKTOP=KDE LC_ALL=C.UTF-8 dbus-run-session -- python3 "$home/check-layouts.py" "$1" "$2" 2>&1 </dev/null |
+    sed -n 's/^LAYOUT:/::warning::Layout:/p; /layouts looked at/p; /^[A-Za-z]*Error/p'
+}
+if [ -e /root/check-layouts.py ]; then
+  install -m644 /root/check-layouts.py "$home/"; n2=0
+  for p in /usr/lib/paksa-ai/paksa_ai.py /usr/bin/"$1"-{center,jobs,family,safe-banking,console,company-login,pdf,backup} /usr/libexec/"$1"-{boot-menu,new-password}; do
+    name=$(basename "$p" .py); name=${name#"$1"-}; [ "$name" != paksa_ai ] || name=ai
+    layout "$name" "$p" & n2=$((n2 + 1)); [ $((n2 % 4)) != 0 ] || wait
+  done
+  wait
+fi
 [ $n -ge 8 ] || { echo "Only $n apps were found"; bad=1; }
 rm -r "${home:?}" "${logs:?}"; exit $bad

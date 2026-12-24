@@ -322,12 +322,34 @@ def service():
 
 # ---------- Window ----------
 def window():
-    from PyQt6.QtCore import QDate, QTimer, Qt, QTime
+    from PyQt6.QtCore import QDate, QSize, QTimer, Qt, QTime
     from PyQt6.QtGui import QIcon
     from PyQt6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDateEdit, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QFileDialog, QTextEdit,
-                                 QMessageBox, QInputDialog, QPushButton, QScrollArea, QTabWidget, QTimeEdit, QVBoxLayout, QWidget)
+                                 QMessageBox, QInputDialog, QPushButton, QScrollArea, QStackedWidget, QTimeEdit, QVBoxLayout, QWidget)
     app = QApplication(sys.argv[:1]); app.setApplicationName(f"{OS_ID}-jobs"); app.setDesktopFileName(f"{OS_ID}-jobs"); app.setWindowIcon(QIcon(f"/usr/share/{OS_ID}/logo.svg"))
-    s = settings(); tabs = QTabWidget(); tabs.setWindowTitle("Paksa Maintenance & Daily Jobs"); tabs.resize(780, 600)
+
+    class Pages(QWidget):
+        """The pages in a list at the side: twelve tabs don't fit next to each other. Each page scrolls on a small screen."""
+        def __init__(self):
+            super().__init__(); self.list, self.stack = QListWidget(), QStackedWidget(); self.list.setAccessibleName("Pages"); self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            row = QHBoxLayout(self); row.setContentsMargins(0, 0, 0, 0); row.setSpacing(0); row.addWidget(self.list); row.addWidget(self.stack, 1)
+            self.currentChanged, self.setCurrentIndex = self.stack.currentChanged, self.list.setCurrentRow; self.list.currentRowChanged.connect(self.stack.setCurrentIndex)
+
+        def addTab(self, page, icon, name):
+            for w in page.findChildren(QTextEdit): w.setMinimumHeight(150)
+            for w in page.findChildren(QListWidget): w.setMinimumHeight(90)
+            area = page if isinstance(page, QScrollArea) else QScrollArea()
+            if area is not page: area.setWidgetResizable(True); area.setFrameShape(QFrame.Shape.NoFrame); area.setWidget(page)
+            self.stack.addWidget(area); self.list.addItem(QListWidgetItem(icon, name)); self.fit()
+            if self.stack.count() == 1: self.list.setCurrentRow(0)
+
+        def fit(self): self.list.setFixedWidth(self.list.sizeHintForColumn(0) + 24)
+
+        def changeEvent(self, event):  # another text size
+            super().changeEvent(event)
+            if event.type() == event.Type.FontChange: self.fit()
+
+    s = settings(); tabs = Pages(); tabs.setWindowTitle("Paksa Maintenance & Daily Jobs"); tabs.resize(QSize(900, 640).boundedTo(app.primaryScreen().availableSize() - QSize(0, 40)))
 
     def store():
         save(CONFIG, s); subprocess.Popen(["systemctl", "--user", "restart", f"{OS_ID}-jobs.service"]).wait()
@@ -403,7 +425,7 @@ def window():
          choice("sort", "days", [(0, "All files"), (1, "Files older than 1 day"), (3, "Files older than 3 days"), (7, "Files older than a week")], "Which files to sort"))
     card("old", "Move old downloads to Trash", "Once a day. You can restore them from Trash.", "Clean now", old_now,
          choice("old", "days", [(30, "Older than 30 days"), (90, "Older than 90 days"), (180, "Older than 180 days"), (365, "Older than a year")], "Which downloads count as old"))
-    card("cache", "Clean old application caches", "Optional daily cleanup of old thumbnails, font caches and graphics shader caches. Browser profiles, downloads and personal files are never scanned.", "Preview & clean", cache_now,
+    card("cache", "Clean old application caches", "Optional daily cleanup of old thumbnails, font caches and graphics shader caches. Browser profiles, downloads and personal files are never scanned.", "Preview && clean", cache_now,
          choice("cache", "days", [(7, "Older than 7 days"), (14, "Older than 14 days"), (30, "Older than 30 days"), (60, "Older than 60 days"), (90, "Older than 90 days")], "Age of cache files to clean"))
     card("pdf", "Make PDFs", "Put documents, spreadsheets, presentations or pictures in the folder “Make PDF” in your Documents. Within a minute or two a PDF appears next to them. Text in scans and photos can then be searched and copied. The originals are kept.", "Open folder", open_pdf)
     clock = QTimeEdit(QTime.fromString(s["report"]["time"], "HH:mm")); clock.setAccessibleName("Time of the report")
@@ -468,10 +490,12 @@ def window():
     heading = QLabel("Storage & maintenance"); font = heading.font(); font.setPointSize(16); font.setBold(True); heading.setFont(font); box4.addWidget(heading)
     disk = shutil.disk_usage(HOME)
     used = disk.total - disk.free
-    box4.addWidget(QLabel(f"Home filesystem: {format_bytes(used)} used of {format_bytes(disk.total)}; {format_bytes(disk.free)} free."))
-    box4.addWidget(QLabel("Paksa Maintenance only scans these regenerable user cache folders: thumbnails, fontconfig, Mesa shader cache and Vulkan cache. It skips symbolic links, non-regular files, lock files and files newer than your chosen age."))
-    box4.addWidget(QLabel("System temporary directories are managed separately by systemd-tmpfiles. Package archive cleanup is handled by APT maintenance. This app does not delete system files, uninstall packages or clear browser profiles."))
-    box4.addWidget(QLabel("Old cache files are usually recreated when needed. Removing them can cause an application to rebuild its cache and may temporarily increase CPU or disk activity."))
+    for words in (
+        f"Home filesystem: {format_bytes(used)} used of {format_bytes(disk.total)}; {format_bytes(disk.free)} free.",
+        "Paksa Maintenance only scans these regenerable user cache folders: thumbnails, fontconfig, Mesa shader cache and Vulkan cache. It skips symbolic links, non-regular files, lock files and files newer than your chosen age.",
+        "System temporary directories are managed separately by systemd-tmpfiles. Package archive cleanup is handled by APT maintenance. This app does not delete system files, uninstall packages or clear browser profiles.",
+        "Old cache files are usually recreated when needed. Removing them can cause an application to rebuild its cache and may temporarily increase CPU or disk activity."):
+        note = QLabel(words); note.setWordWrap(True); box4.addWidget(note)
     box4.addStretch(1)
     tabs.addTab(page4, QIcon.fromTheme("drive-harddisk"), "Maintenance")
 
@@ -482,7 +506,7 @@ def window():
     process_title = QLabel("Top resource-consuming processes"); process_title.setStyleSheet("font-weight: bold"); box5.addWidget(process_title)
     process_list = QListWidget(); process_list.setAccessibleName("Top resource-consuming processes"); process_list.setMaximumHeight(190); box5.addWidget(process_list)
     advice_title = QLabel("Performance Advisor"); advice_title.setStyleSheet("font-weight: bold"); box5.addWidget(advice_title)
-    advice_list = QListWidget(); advice_list.setAccessibleName("Read-only performance recommendations"); advice_list.setMaximumHeight(145); box5.addWidget(advice_list)
+    advice_list = QListWidget(); advice_list.setWordWrap(True); advice_list.setAccessibleName("Read-only performance recommendations"); advice_list.setMaximumHeight(145); box5.addWidget(advice_list)
     startup_title = QLabel("Enabled desktop startup applications"); startup_title.setStyleSheet("font-weight: bold"); box5.addWidget(startup_title)
     startup_list = QListWidget(); startup_list.setAccessibleName("Enabled desktop startup applications"); startup_list.setMaximumHeight(120); box5.addWidget(startup_list)
     service_title = QLabel("Running system services"); service_title.setStyleSheet("font-weight: bold"); box5.addWidget(service_title)
@@ -635,7 +659,7 @@ def window():
     bluetooth_setup_button = QPushButton("Pair or connect a Bluetooth device"); bluetooth_setup_button.setEnabled(False); box9.addWidget(bluetooth_setup_button)
     enable_queue_button = QPushButton("Enable a disabled printer queue"); enable_queue_button.setEnabled(False); box9.addWidget(enable_queue_button)
     doctor_result = QTextEdit(); doctor_result.setReadOnly(True); doctor_result.setAccessibleName("Device Doctor results"); doctor_result.setPlaceholderText("Run diagnostics to check printers and Bluetooth."); box9.addWidget(doctor_result, 1)
-    tabs.addTab(page9, QIcon.fromTheme("preferences-devices"), "Device Doctor")
+    tabs.addTab(page9, QIcon.fromTheme("printer"), "Device Doctor")
     doctor_actions = {}
     def run_device_diagnosis():
         doctor_button.setEnabled(False); doctor_button.setText("Diagnosing devices…")

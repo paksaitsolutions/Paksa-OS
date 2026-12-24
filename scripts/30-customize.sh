@@ -14,7 +14,7 @@ printf 'export USERNAME="live"\nexport USERFULLNAME="Live session"\nexport HOST=
 
 say "Opening every app of ours once"
 in_fs python3 -c "import pypdf, openpyxl, docx"   # only loaded when Paksa AI reads a document
-install -m755 "$ROOT/scripts/try-apps.sh" "$FS/root/try-apps.sh"; in_fs /root/try-apps.sh "$OS_ID"; rm "$FS/root/try-apps.sh"
+install -m755 "$ROOT"/scripts/{try-apps.sh,check-layouts.py} "$FS/root/"; in_fs /root/try-apps.sh "$OS_ID"; rm "$FS"/root/{try-apps.sh,check-layouts.py}
 
 say "System identity"
 # Drop Ubuntu's help links and news from the console login message.

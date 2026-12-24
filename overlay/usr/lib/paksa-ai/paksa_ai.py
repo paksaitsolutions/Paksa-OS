@@ -316,6 +316,13 @@ def _load_chat_session(session_id):
     return restored
 
 
+def _note(text):
+    """A text that continues on the next line instead of running out of the window."""
+    label = QLabel(text)
+    label.setWordWrap(True)
+    return label
+
+
 class AssistantMemoryDialog(QDialog):
     """Explicitly user-managed local notes used as optional assistant context."""
     def __init__(self, parent=None):
@@ -444,7 +451,7 @@ class KnowledgeLibraryDialog(QDialog):
     """Explicitly curated local documents grouped into user-named project spaces."""
     def __init__(self,parent=None):
         super().__init__(parent)
-        self.setWindowTitle('Paksa AI — Knowledge library'); self.setMinimumSize(760,540)
+        self.setWindowTitle('Paksa AI — Knowledge library'); self.setMinimumSize(620, 420); self.resize(760, 520)
         try: self.records=load_library(); self.load_error=''
         except (OSError,ValueError) as exc: self.records=[]; self.load_error=str(exc)
         self.search=QLineEdit(); self.search.setPlaceholderText('Search document names and extracted text locally…')
@@ -461,7 +468,7 @@ class KnowledgeLibraryDialog(QDialog):
         self.search.textChanged.connect(self.refresh); self.project_filter.currentIndexChanged.connect(self.refresh)
         self.share_context.toggled.connect(self.save_selection)
         layout=QVBoxLayout(self)
-        layout.addWidget(QLabel('Documents are added only when you select them. Text is extracted locally and stored on this device. Search is local. Nothing is sent to cloud AI unless you enable sharing and select documents.'))
+        layout.addWidget(_note('Documents are added only when you select them. Text is extracted locally and stored on this device. Search is local. Nothing is sent to cloud AI unless you enable sharing and select documents.'))
         filters=QHBoxLayout(); filters.addWidget(self.search,1); filters.addWidget(self.project_filter); layout.addLayout(filters)
         layout.addWidget(self.list,1); layout.addWidget(self.share_context)
         buttons=QHBoxLayout()
@@ -536,7 +543,7 @@ class ConversationHistoryDialog(QDialog):
     """Search, restore and delete locally auto-saved conversations."""
     def __init__(self,parent):
         super().__init__(parent); self.parent_window=parent
-        self.setWindowTitle('Paksa AI — Saved conversations'); self.setMinimumSize(720,480)
+        self.setWindowTitle('Paksa AI — Saved conversations'); self.setMinimumSize(600, 400); self.resize(720, 480)
         self.search=QLineEdit(); self.search.setPlaceholderText('Search saved conversation text…')
         self.list=QListWidget(); self.open_button=QPushButton('Open selected')
         self.delete_button=QPushButton('Delete selected'); self.delete_all_button=QPushButton('Delete saved history…')
@@ -619,7 +626,7 @@ class ScriptReviewDialog(QDialog):
     def __init__(self,parent=None):
         super().__init__(parent)
         self.setWindowTitle('Paksa AI — Script security review')
-        self.setMinimumSize(760,560)
+        self.setMinimumSize(600, 400); self.resize(760, 520)
         self.report=QPlainTextEdit(); self.report.setReadOnly(True)
         self.report.setPlaceholderText('Choose a script to inspect its contents safely. Paksa AI will not execute it.')
         self.review_button=QPushButton('Choose script and review…')
@@ -629,7 +636,7 @@ class ScriptReviewDialog(QDialog):
         self.save_button.clicked.connect(self.save_report)
         self.close_button.clicked.connect(self.accept)
         layout=QVBoxLayout(self)
-        layout.addWidget(QLabel(
+        layout.addWidget(_note(
             'Static analysis and optional ClamAV scanning only. The selected file is never executed, changed, uploaded or quarantined. '
             'Findings are indicators for review, not proof of compromise.'
         ))
@@ -1233,7 +1240,7 @@ class DesktopWorkflowDialog(QDialog):
         delete_button.clicked.connect(self.delete_workflow)
         close_button.clicked.connect(self.accept)
         layout = QVBoxLayout(self)
-        layout.addWidget(QLabel('Build repeatable desktop routines from installed, allowlisted apps. No shell commands or scripts are accepted.'))
+        layout.addWidget(_note('Build repeatable desktop routines from installed, allowlisted apps. No shell commands or scripts are accepted.'))
         layout.addWidget(self.summary)
         for button in (create_button, run_button, delete_button, close_button):
             layout.addWidget(button)
@@ -1427,7 +1434,7 @@ class TaskChecklistDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle('Paksa AI — Task workspace')
-        self.setMinimumSize(600, 520)
+        self.setMinimumSize(560, 420); self.resize(600, 520)
         self.settings = QSettings('PaksaIT', 'PaksaAI')
         self.tasks = []
         stored = self.settings.value(self.SETTINGS_KEY, [])
@@ -1473,7 +1480,7 @@ class TaskChecklistDialog(QDialog):
         form.addRow('Next action', self.next_action)
         form.addRow('Status', self.status_choice)
         layout = QVBoxLayout(self)
-        layout.addWidget(QLabel(
+        layout.addWidget(_note(
             'Keep one active task objective, its next action and a reviewable checklist. '
             'These are user-authored notes only; they never launch apps, run commands or change files.'
         ))
@@ -3181,7 +3188,7 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle('Paksa AI')
-        self.resize(900, 680)
+        self.resize(QSize(900, 680).boundedTo(self.screen().availableSize() - QSize(0, 40)))
         self.messages = []
         self.session_id = QSettings('PaksaIT', 'PaksaAI').value('active_session_id', '')
         if not isinstance(self.session_id, str) or not re.fullmatch(r'[0-9a-f]{32}', self.session_id):

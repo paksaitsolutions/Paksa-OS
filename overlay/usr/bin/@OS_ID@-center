@@ -14,7 +14,7 @@ if "--autostart" in sys.argv:
         if busy < 30: break
         time.sleep(3)
 
-from PyQt6.QtCore import QEvent, QFile, QFileSystemWatcher, Qt, QProcess, QThread, QSettings, pyqtSignal
+from PyQt6.QtCore import QEvent, QFile, QFileSystemWatcher, Qt, QProcess, QThread, QSettings, QSize, pyqtSignal
 from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QDialog, QDialogButtonBox, QLabel, QListWidget, QMessageBox,
     QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QTabWidget, QToolButton, QVBoxLayout, QWidget)
@@ -391,10 +391,10 @@ class Center(QWidget):
         super().__init__()
         self.settings = QSettings(OS_ID, "center"); self.welcome_new = False
         self.checker = self.scan = self.steps_window = None; self.step_cards, self.looked = [], 0
-        self.setWindowTitle(f"{OS_NAME} Center"); self.resize(860, 660)
+        self.setWindowTitle(f"{OS_NAME} Center"); self.resize(QSize(860, 660).boundedTo(QApplication.primaryScreen().availableSize() - QSize(0, 40)))
         self.tabs = QTabWidget()
-        self.tabs.addTab(self.welcome_page(), QIcon.fromTheme("go-home"), "Welcome")
-        self.tabs.addTab(self.applications_page(), QIcon.fromTheme("applications-other"), "Applications")
+        self.tabs.addTab(self.scrolling(self.welcome_page()), QIcon.fromTheme("go-home"), "Welcome")
+        self.tabs.addTab(self.scrolling(self.applications_page()), QIcon.fromTheme("applications-other"), "Applications")
         self.cards, self.summaries, self.results = [], [], {}
         self.tabs.addTab(self.check_page(SECURITY), QIcon.fromTheme("security-high"), "Security")
         self.tabs.addTab(self.check_page(SPEED), QIcon.fromTheme("speedometer"), "Speed")
@@ -444,7 +444,7 @@ class Center(QWidget):
         self.application_entries = []
         self.application_details = QLabel("Choose an application to see its details.")
         self.application_details.setWordWrap(True)
-        self.application_list = QListWidget()
+        self.application_list = QListWidget(); self.application_list.setMinimumHeight(120)
         self.application_list.currentRowChanged.connect(self.show_application_details)
         self.application_filter.currentIndexChanged.connect(self.filter_applications)
         box.addWidget(self.application_filter); box.addWidget(self.application_list, 1)
@@ -495,6 +495,10 @@ class Center(QWidget):
             'This catalogue is descriptive and is not a security certification.'
         )
 
+    def scrolling(self, page):
+        area = QScrollArea(); area.setWidgetResizable(True); area.setFrameShape(QFrame.Shape.NoFrame); area.setWidget(page)
+        return area
+
     def welcome_page(self):
         page = QWidget(); box = QVBoxLayout(page); box.setContentsMargins(24, 20, 24, 16); box.setSpacing(14)
         head = QHBoxLayout(); logo = QLabel(); logo.setPixmap(QIcon(f"/usr/share/{OS_ID}/logo.svg").pixmap(56, 56))
@@ -522,7 +526,7 @@ class Center(QWidget):
         for i, (icon, text, command) in enumerate(tiles):
             tile = QToolButton(); tile.setText(text); tile.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
             tile.setIcon(QIcon(icon) if icon.startswith("/") else QIcon.fromTheme(icon, QIcon.fromTheme("applications-other")))
-            tile.setIconSize(tile.iconSize() * 2); tile.setMinimumSize(180, 88)
+            tile.setIconSize(tile.iconSize() * 2); tile.setMinimumSize(150, 80)
             tile.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
             tile.clicked.connect(lambda _, c=command: self.launch(c)); grid.addWidget(tile, i // 4, i % 4)
         box.addLayout(grid, 1)
@@ -645,14 +649,14 @@ class Center(QWidget):
         """One window and one password for everything that is off."""
         able = can_protect(self.results.values())
         if not able: return self.tabs.setCurrentIndex(SECURITY_TAB)
-        ask = QDialog(self.steps_window or self); ask.setWindowTitle("Protect me"); ask.setMinimumWidth(560); box = QVBoxLayout(ask); box.setContentsMargins(24, 20, 24, 16); box.setSpacing(6)
+        ask = QDialog(self.steps_window or self); ask.setWindowTitle("Protect me"); ask.setMinimumWidth(560); outer = QVBoxLayout(ask); inner = QWidget(); box = QVBoxLayout(inner); box.setContentsMargins(14, 12, 14, 6); box.setSpacing(6); outer.addWidget(self.scrolling(inner), 1)
         title = QLabel("Turn on these protections?"); font = title.font(); font.setPointSize(16); font.setBold(True); title.setFont(font); box.addWidget(title); box.addSpacing(6); choices = {}
         for what, _ in able:  # all ticked, except what lets someone else see something: that is for the person to choose
             choice = choices[what] = QCheckBox(PROTECT[what][0]); choice.setChecked(what != "safe-dns-on"); font = choice.font(); font.setBold(True); choice.setFont(font); box.addWidget(choice)
             text = QLabel(PROTECT[what][1]); text.setWordWrap(True); text.setContentsMargins(26, 0, 0, 8); box.addWidget(text)
         box.addWidget(QLabel("You can turn each of them off again on the Security page." if not any(bad for _, bad in able) else "Your files and programs stay as they are."))
         buttons = QDialogButtonBox(); yes = buttons.addButton("Turn on", QDialogButtonBox.ButtonRole.AcceptRole); yes.setDefault(True); buttons.addButton("Not now", QDialogButtonBox.ButtonRole.RejectRole)
-        buttons.accepted.connect(ask.accept); buttons.rejected.connect(ask.reject); box.addWidget(buttons)
+        buttons.accepted.connect(ask.accept); buttons.rejected.connect(ask.reject); outer.addWidget(buttons); ask.resize(600, min(box.totalHeightForWidth(560) + buttons.sizeHint().height() + 40, self.screen().availableSize().height() - 40))
         for choice in choices.values(): choice.toggled.connect(lambda _: yes.setEnabled(any(c.isChecked() for c in choices.values())))
         if ask.exec() != QDialog.DialogCode.Accepted: return
         self.status.button.setEnabled(False); self.shield.setEnabled(False); process = QProcess(self)

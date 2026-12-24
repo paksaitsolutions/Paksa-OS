@@ -34,6 +34,7 @@ main{padding-top:28px;min-width:0}
 main>*{max-width:74ch}
 h1,h2,h3{line-height:1.25;text-wrap:balance}
 h1{font-size:36px;margin:0 0 16px;letter-spacing:-.015em}h2{font-size:24px;margin:44px 0 12px}h3{font-size:19px;margin:30px 0 8px}
+main img{max-width:100%;height:auto}
 img.shot{display:block;width:100%;height:auto;max-width:820px;border:1px solid var(--line);border-radius:10px;margin:28px 0}
 code{font:.9em ui-monospace,"Cascadia Code",Consolas,monospace;background:var(--soft);padding:2px 5px;border-radius:4px;overflow-wrap:anywhere}
 pre{background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:14px 16px;overflow-x:auto}pre code{background:none;padding:0;overflow-wrap:normal}
