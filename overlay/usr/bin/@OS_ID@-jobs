@@ -12,6 +12,7 @@ import documents
 from documents import ending, free_name, move
 from maintenance import CACHE_DAYS, cache_plan, clean_cache, format_bytes
 from storage_tools import scan_storage
+from network_diagnostics import run_diagnostics, format_diagnostics
 from performance import snapshot as performance_snapshot, cpu_percent, process_usage, io_rates, startup_entries, running_services, performance_advice
 
 OS_NAME, OS_ID = "@OS_NAME@", "@OS_ID@"
@@ -314,7 +315,7 @@ def service():
 def window():
     from PyQt6.QtCore import QDate, QTimer, Qt, QTime
     from PyQt6.QtGui import QIcon
-    from PyQt6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDateEdit, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QFileDialog,
+    from PyQt6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDateEdit, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QFileDialog, QTextEdit,
                                  QMessageBox, QPushButton, QScrollArea, QTabWidget, QTimeEdit, QVBoxLayout, QWidget)
     app = QApplication(sys.argv[:1]); app.setApplicationName(f"{OS_ID}-jobs"); app.setDesktopFileName(f"{OS_ID}-jobs"); app.setWindowIcon(QIcon(f"/usr/share/{OS_ID}/logo.svg"))
     s = settings(); tabs = QTabWidget(); tabs.setWindowTitle("Paksa Maintenance & Daily Jobs"); tabs.resize(780, 600)
@@ -494,6 +495,23 @@ def window():
     duplicates_title = QLabel("Exact duplicate files"); duplicates_title.setStyleSheet("font-weight: bold"); box6.addWidget(duplicates_title)
     duplicates_list = QListWidget(); duplicates_list.setAccessibleName("Exact duplicate files"); box6.addWidget(duplicates_list, 1)
     tabs.addTab(page6, QIcon.fromTheme("folder-search"), "Storage Analyzer")
+    page7 = QWidget(); box7 = QVBoxLayout(page7); box7.setContentsMargins(20, 16, 20, 16); box7.setSpacing(10)
+    network_title = QLabel("Network Diagnostics"); network_font = network_title.font(); network_font.setPointSize(16); network_font.setBold(True); network_title.setFont(network_font); box7.addWidget(network_title)
+    network_note = QLabel("Run a one-time check of the active connection, default gateway, DNS and verified TLS connectivity. No network settings are changed and no credentials are collected."); network_note.setWordWrap(True); box7.addWidget(network_note)
+    network_button = QPushButton("Run network diagnostics"); box7.addWidget(network_button)
+    network_result = QTextEdit(); network_result.setReadOnly(True); network_result.setAccessibleName("Network diagnostic results"); network_result.setPlaceholderText("Select Run network diagnostics to begin."); box7.addWidget(network_result, 1)
+    tabs.addTab(page7, QIcon.fromTheme("network-wired"), "Network Diagnostics")
+    def diagnose_network():
+        network_button.setEnabled(False); network_button.setText("Checking network…")
+        network_result.setPlainText("Checking network interface, gateway, DNS and TLS connectivity…")
+        try:
+            result = run_diagnostics()
+            network_result.setPlainText(format_diagnostics(result))
+        except (OSError, ValueError, RuntimeError) as exc:
+            network_result.setPlainText("Diagnostics could not complete: {}".format(type(exc).__name__))
+        finally:
+            network_button.setEnabled(True); network_button.setText("Run network diagnostics")
+    network_button.clicked.connect(diagnose_network)
 
     def scan_storage_folder():
         folder = QFileDialog.getExistingDirectory(tabs, "Choose a folder to analyze", HOME)

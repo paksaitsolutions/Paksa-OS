@@ -1,0 +1,91 @@
+"""Tests for Paksa read-only network diagnostics."""
+import importlib.util
+import socket
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+SOURCE = Path(__file__).resolve().parents[1] / "overlay/usr/lib/@OS_ID@/network_diagnostics.py"
+SPEC = importlib.util.spec_from_file_location("paksa_network_diagnostics", SOURCE)
+NETWORK = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(NETWORK)
+
+
+class NetworkDiagnosticsTests(unittest.TestCase):
+    def test_reads_default_gateway_from_proc_route(self):
+        with tempfile.TemporaryDirectory() as directory:
+            route = Path(directory) / "route"
+            route.write_text("Iface Destination Gateway Flags RefCnt Use Metric Mask MTU Window IRTT\n"
+                             "wlan0 00000000 0102A8C0 0003 0 0 100 00000000 0 0 0\n")
+            self.assertEqual(NETWORK.default_gateway(str(route)), "192.168.2.1")
+
+    def test_no_default_gateway(self):
+        with tempfile.TemporaryDirectory() as directory:
+            route = Path(directory) / "route"
+            route.write_text("Iface Destination Gateway Flags RefCnt Use Metric Mask MTU Window IRTT\n"
+                             "wlan0 0001A8C0 0102A8C0 0001 0 0 100 00FFFFFF 0 0 0\n")
+            self.assertIsNone(NETWORK.default_gateway(str(route)))
+
+    def test_gateway_probe_is_bounded_and_reports_connection(self):
+        class Connection:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+        with patch.object(NETWORK.socket, "create_connection", return_value=Connection()) as connect:
+            result = NETWORK.check_gateway("192.168.1.1", timeout=0.5)
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(connect.call_args.args[0], ("192.168.1.1", 53))
+        self.assertEqual(connect.call_args.kwargs["timeout"], 0.5)
+
+    def test_dns_failure_is_reported_without_exception(self):
+        with patch.object(NETWORK.socket, "getaddrinfo", side_effect=socket.gaierror()):
+            result = NETWORK.check_dns()
+        self.assertEqual(result["status"], "fail")
+        self.assertIn("DNS lookup failed", result["detail"])
+
+    def test_dns_success_limits_displayed_addresses(self):
+        answer = [(None, None, None, None, ("192.0.2." + str(i), 443)) for i in range(1, 8)]
+        with patch.object(NETWORK.socket, "getaddrinfo", return_value=answer):
+            result = NETWORK.check_dns()
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(len(result["addresses"]), 4)
+
+    def test_tls_probe_uses_verified_context_and_fixed_endpoint(self):
+        class Secure:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def version(self): return "TLSv1.3"
+        class Raw:
+            def settimeout(self, value): self.timeout = value
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+        class Context:
+            def wrap_socket(self, raw, server_hostname):
+                self.hostname = server_hostname
+                return Secure()
+        context = Context()
+        with patch.object(NETWORK.ssl, "create_default_context", return_value=context), \
+             patch.object(NETWORK.socket, "create_connection", return_value=Raw()) as connect:
+            result = NETWORK.check_tls()
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(connect.call_args.args[0], ("1.1.1.1", 443))
+        self.assertEqual(context.hostname, "cloudflare-dns.com")
+        self.assertEqual(result["tls_version"], "TLSv1.3")
+
+    def test_report_explains_dns_failure_with_tls_success(self):
+        result = {"network_manager": {"status": "ok", "devices": []},
+                  "gateway": {"address": "192.168.1.1", "status": "ok", "detail": "reachable"},
+                  "dns": {"status": "fail", "detail": "DNS lookup failed: gaierror"},
+                  "internet_tls": {"status": "ok", "detail": "verified"}}
+        report = NETWORK.format_diagnostics(result)
+        self.assertIn("DNS lookup failed", report)
+        self.assertIn("Internet TLS works but DNS lookup failed", report)
+
+    def test_nmcli_unavailable_is_handled(self):
+        with patch.object(NETWORK.subprocess, "run", side_effect=FileNotFoundError()):
+            result = NETWORK.active_devices()
+        self.assertEqual(result, {"status": "unavailable", "devices": []})
+
+
+if __name__ == "__main__":
+    unittest.main()

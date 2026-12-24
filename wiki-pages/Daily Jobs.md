@@ -118,3 +118,9 @@ The user service is managed by systemd in the desktop session. If all jobs/remin
 6. Remember that Trash is recoverable only while the items remain there.
 
 Daily Jobs is intentionally a small, transparent automation tool. It does not overwrite existing files or permanently delete old downloads as part of its normal cleanup flow.
+
+## Network Diagnostics
+
+Network Diagnostics runs bounded, user-triggered, read-only checks of active NetworkManager devices, the IPv4 default gateway, DNS resolution for example.com, and a verified TLS handshake to Cloudflare's public DNS endpoint at 1.1.1.1:443. It distinguishes gateway, DNS and external TLS failures and provides cautious troubleshooting guidance. A successful probe confirms only that specific path; it does not guarantee that every website, VPN or application is reachable. Firewalls, proxies, captive portals and network policy can affect results.
+
+The tool does not change network configuration, restart NetworkManager, scan ports, collect credentials or send application data. It is not a continuous monitor. The DNS query and external TLS handshake occur only after the user selects Run network diagnostics.

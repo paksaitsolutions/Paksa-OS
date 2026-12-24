@@ -23,6 +23,7 @@ jobs:
       - run: python3 tests/test_maintenance.py
       - run: python3 tests/test_performance.py
       - run: python3 tests/test_storage_tools.py
+      - run: python3 tests/test_network_diagnostics.py
       - run: python3 tests/test_paksa_ai_actions.py
       - run: python3 services/paksa-log-collector/tests/test_collector.py
       - run: python3 services/paksa-log-collector/tests/test_endpoint_sender.py
