@@ -475,4 +475,42 @@ class DeviceDoctorTests(unittest.TestCase):
         self.assertIn("Kernel module btusb loaded: yes", report)
         self.assertIn("Firmware status: unknown", report)
 
+    def test_bluetooth_guidance_explains_unbound_driver_without_guessing_firmware(self):
+        guidance = DOCTOR.bluetooth_pairing_guidance({
+            "service": "active", "controller_detected": True, "powered": "no",
+            "adapter_inventory_available": True,
+            "adapters": [{"controller": "hci0", "driver": None, "module": None,
+                          "vendor_id": "0a12", "device_id": "0001",
+                          "firmware_status": "unknown"}]})
+        self.assertIn("no kernel driver bound", guidance)
+        self.assertIn("0a12:0001", guidance)
+        self.assertIn("Firmware: not verified", guidance)
+        self.assertIn("signed driver packages", guidance)
+        self.assertIn("does not unload/load drivers", guidance)
+
+    def test_bluetooth_guidance_reports_bound_driver_and_unknown_firmware(self):
+        guidance = DOCTOR.bluetooth_pairing_guidance({
+            "service": "active", "controller_detected": True, "powered": "yes",
+            "adapter_inventory_available": True,
+            "adapters": [{"controller": "hci0", "driver": "btusb", "module": "btusb",
+                          "module_loaded": True, "firmware_status": "unknown"}]})
+        self.assertIn("bound to driver btusb", guidance)
+        self.assertIn("module btusb is reported loaded", guidance)
+        self.assertIn("Firmware: not verified", guidance)
+
+    def test_bluetooth_guidance_does_not_claim_missing_driver_when_inventory_unavailable(self):
+        guidance = DOCTOR.bluetooth_pairing_guidance({
+            "service": "active", "controller_detected": True, "adapter_inventory_available": False})
+        self.assertIn("inventory is unavailable", guidance)
+        self.assertIn("cannot be confirmed", guidance)
+        self.assertNotIn("has no kernel driver bound", guidance)
+
+    def test_bluetooth_guidance_no_controller_is_not_a_firmware_diagnosis(self):
+        guidance = DOCTOR.bluetooth_pairing_guidance({
+            "service": "active", "controller_detected": False,
+            "adapter_inventory_available": True, "adapters": []})
+        self.assertIn("No Bluetooth controller was detected", guidance)
+        self.assertIn("not enough to identify which", guidance)
+        self.assertIn("Firmware: not verified", guidance)
+
 if __name__ == "__main__": unittest.main()
