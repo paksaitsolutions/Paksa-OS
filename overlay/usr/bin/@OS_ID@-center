@@ -570,7 +570,7 @@ class Center(QWidget):
     def protect(self):
         """One window and one password for everything that is off."""
         able = can_protect(self.results.values())
-        if not able: return self.tabs.setCurrentIndex(1)
+        if not able: return self.tabs.setCurrentIndex(2)
         ask = QDialog(self); ask.setWindowTitle("Protect me"); ask.setMinimumWidth(560); box = QVBoxLayout(ask); box.setContentsMargins(24, 20, 24, 16); box.setSpacing(6)
         title = QLabel("Turn on these protections?"); font = title.font(); font.setPointSize(16); font.setBold(True); title.setFont(font); box.addWidget(title); box.addSpacing(6); choices = {}
         for what, _ in able:  # all ticked, except what lets someone else see something: that is for the person to choose
@@ -667,7 +667,7 @@ def main():
     if "--attacks" in sys.argv: window.tabs.setCurrentIndex(4)
     window.show()
     if "--scan" in sys.argv:
-        window.tabs.setCurrentIndex(1)
+        window.tabs.setCurrentIndex(2)
         window.start_scan([os.path.abspath(p) for p in sys.argv[sys.argv.index("--scan") + 1:]])
     return app.exec()
 
