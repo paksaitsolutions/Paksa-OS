@@ -19,7 +19,7 @@ AGENT = "/var/lib/@OS_ID@-console-agent"
 SERVICE, AGENT_SERVICE = "@OS_ID@-console-server.service", "@OS_ID@-console-agent.service"
 PORT = 7443
 GROUP = r"[^\x00-\x1f\"<>]{1,40}"
-OFFERED = ("UsbStorage", "UsbLock", "Camera", "CloudAI", "BlockedSites", "ScreenLockMinutes", "LoginGroups", "AdminGroup", "OfflineLoginDays", "SendLogsTo", "SendLogs")
+OFFERED = ("SecurityLevel", "UsbStorage", "UsbLock", "Camera", "CloudAI", "BlockedSites", "ScreenLockMinutes", "LoginGroups", "AdminGroup", "OfflineLoginDays", "SendLogsTo", "SendLogs")
 
 
 class Mistake(Exception): pass

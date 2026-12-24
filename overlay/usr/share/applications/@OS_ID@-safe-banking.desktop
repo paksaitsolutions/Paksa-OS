@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Safe banking
+Comment=Open your bank in a locked window of its own
+Exec=@OS_ID@-safe-banking
+Icon=lock
+Categories=Office;Finance;Network;
+Keywords=bank;banking;money;pay;secure;safe;finance;card;

@@ -1,0 +1,25 @@
+#!/bin/sh
+# The login screen can't ask for a new password. So it lets people in whose password has expired, and starts the desktop
+# through this, where they first choose a new one. Without that there is no desktop.
+#   --expired   for the login (see /usr/share/pam-configs/@OS_ID@-expired-login): is that the only thing wrong with the account?
+
+expired() {  # does the password of this account have to change now?
+  LC_ALL=C /usr/bin/passwd -S ${1:+"$1"} 2>/dev/null | { read -r _ state last _ most _ closed || exit 1
+    [ "$state" = P ] && [ "$last" != never ] || exit 1
+    [ "$last" = 1970-01-01 ] && exit 0  # an administrator asks for a new one
+    days=$((today - $(date -u -d "$last" +%s) / 86400))
+    [ "$most" -ge 0 ] && [ "$days" -gt "$most" ] && { [ "$closed" -lt 0 ] || [ "$days" -le $((most + closed)) ]; }; }
+}
+
+today=$(($(date +%s) / 86400))
+if [ "$1" = --expired ]; then
+  until=$(getent shadow "$PAM_USER" | cut -d: -f8)
+  { [ -z "$until" ] || [ "$today" -lt "$until" ]; } && expired "$PAM_USER"; exit
+fi
+if expired; then
+  if [ "$XDG_SESSION_TYPE" = x11 ]; then /usr/libexec/@OS_ID@-new-password
+  else QT_QPA_PLATFORM=wayland kwin_wayland --exit-with-session /usr/libexec/@OS_ID@-new-password; fi
+  ! expired || exit 0  # SDDM takes 1 for a wrong password, and would not show the login screen again
+fi
+[ "$XDG_SESSION_TYPE" = x11 ] && exec /etc/sddm/Xsession "$@"
+exec /etc/sddm/wayland-session "$@"

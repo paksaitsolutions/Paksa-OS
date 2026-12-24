@@ -35,6 +35,8 @@ Most desktop distributions focus on the desktop environment, package selection a
 | **Paksa Guard visibility** | On explicit request, Paksa AI can display the current user's personal Guard alerts read-only. It cannot decide frozen-process actions or change Guard settings. |
 | **Explicit AI security analysis** | Cloud analysis of personal Guard alerts is sent only after the user explicitly requests it; without a cloud connection, no alert data is transmitted. Analysis cannot perform containment. |
 | **Cross-application help without surveillance** | Users can review copied text, attach supported documents, or explicitly select and approve a screenshot/window context. Paksa AI does not continuously watch or control other applications. |
+| **Safe banking** | Opens a bank in a locked browser window of its own, and refuses while a remote-control program or screen sharing is active, as in phone scams. |
+| **Startup menu lock** | A password stops people at the keyboard from changing how the computer starts, which would make them administrator. |
 | **Family** | Parents can give a child an account with screen time, a filter for adult websites, and optional restrictions on directly launching downloaded programs. |
 | **Company logins** | A computer can join Active Directory, so staff log in with their company account, also without a connection for a set number of days. |
 | **Company console** | IT staff see the state of all their computers in one window, choose settings for each group, and can cut a computer off from the network when it is attacked. Every order is signed with a key that the network-facing service never holds. |
@@ -147,6 +149,18 @@ Paksa AI supports:
 
 It does not continuously monitor the clipboard, enumerate windows, read open documents in the background, or automate clicks inside other applications. See [Paksa AI integration](docs/CHATGPT-INTEGRATION.md) and the [Paksa AI wiki](https://paksaitsolutions.github.io/Paksa-OS/Paksa-AI).
 
+### Safe banking
+
+Open **Safe banking**, choose **Add a bank** once, and from then on open your bank from there.
+
+- The bank opens in its own locked browser window: no add-ons, no saved passwords or history, and none of your files. Only the bank's own site opens, so a fake site from a message or a search can't take its place. Certificate warnings can't be skipped.
+- It does not open while someone else could see or control the screen: a remote-control program such as AnyDesk, TeamViewer or RustDesk is running, or another app can see the screen, as in a video call or a screen recording. If that starts later, the bank's window is closed within seconds. This stops a common phone scam.
+- It also waits if Guard has frozen a suspicious program and you have not decided about it yet.
+- When you add a bank, addresses with look-alike letters are refused, and an address that is almost the same as a bank you already saved gives a warning.
+- Statements that you download are kept in **Bank documents** inside your Documents folder.
+
+Because nothing is remembered, some banks ask for a code at each login. If a page that belongs to your bank or card is blocked, add its site under **Change**. Safe banking lowers the risk, but can't protect a computer that an attacker already controls, and it only recognises remote-control programs that it knows.
+
 ### Family: a safe account for a child
 
 Open **Family** and choose **Add a child**. A parent's password is needed for every change.
@@ -178,6 +192,7 @@ Computers only make outgoing connections, accept only the console whose certific
 
 An administrator can create a root-owned `/etc/paksa/policy.conf` based on [policy.example.conf](overlay/usr/share/@OS_ID@/policy.example.conf). Supported policy settings include:
 
+- Strict security rules after the CIS Benchmark (`SecurityLevel = strict`), for passwords, logins and the network. Our own check with OpenSCAP: 354 checks of level 1 met and 13 not, each [with the reason](https://paksaitsolutions.github.io/Paksa-OS/Paksa-Guard-and-Company-Controls#security-rules-after-the-cis-benchmark). This is not a certificate from CIS.
 - USB storage allow, read-only or block.
 - Blocking new USB devices while the screen is locked.
 - Camera off.
@@ -327,3 +342,9 @@ Ask Paksa AI **"incident report"**, **"review security incident"** or **"show se
 The report also adds conservative, rule-based triage guidance for recognized Guard alert families (for example, possible ransomware, remote command sessions, password guessing, unexpected account changes and disabled protections). Guidance is advisory, asks the user to verify the event, and never executes containment or configuration changes.
 
 Paksa AI also performs a fail-closed structural check of the personal Guard feed before displaying or analyzing it: safe ownership/permissions, file type and size, event schema, increasing event IDs, frozen-process evidence and recorded decisions. Malformed or inconsistent feeds are rejected rather than silently summarized. This is not cryptographic verification: the per-user feed is a filtered projection and cannot prove integrity of the global hash-linked log. Only Guard's privileged `--check-log` verifier can check that complete chain; Paksa AI does not invoke it or read the privileged log.
+
+### Scheduled Guard log-integrity check
+
+Paksa Guard now runs a restricted, read-only log-link check automatically 10 minutes after boot and approximately hourly. It publishes a small root-owned, world-readable status record (`/var/lib/paksa-guard/log-integrity.json`) for Paksa AI and other read-only interfaces. Paksa AI reads this record without running `sudo`, `pkexec`, shell commands or privileged services; use **review guard integrity** to inspect it. Results are marked unavailable or stale when no recent status exists, and a detected mismatch is shown as a warning. A consistent result means only that the internal event hash links and event structure checked out: the final event has no independent trusted checksum, so a final-record edit or tail truncation cannot be ruled out. This is not a tamper-proof audit log.
+
+Independent Guard anchoring now has a protocol specification, a preview standalone collector in `services/paksa-log-collector/`, and an optional endpoint sender in `overlay/usr/libexec/@OS_ID@-guard-anchor`. The sender is packaged with a sandboxed oneshot service and timer template but is not enabled by default. When explicitly provisioned, it submits Guard-only event batches over mTLS, verifies signed receipts against an administrator-pinned Ed25519 public key and key ID, binds the previous receipt to the local event chain, and stores the receipt atomically. The local receipt status verifier, Paksa AI read-only projection, end-to-end mTLS deployment tests and key rotation/revocation procedures remain outstanding. Existing company syslog forwarding remains separate and does not provide signed checkpoints. See [Guard remote log anchoring](docs/GUARD-REMOTE-ANCHORING.md) and the [collector deployment guide](services/paksa-log-collector/README.md).

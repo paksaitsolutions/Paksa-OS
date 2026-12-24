@@ -41,7 +41,9 @@ Guard writes events to `/var/lib/@OS_ID@-guard/events.jsonl` with restricted per
 sudo /usr/libexec/paksa-guard --check-log
 ```
 
-The service also emits events to the system journal. The active file rotates at approximately 4 MiB; up to three sealed archives are retained under normal conditions. Retention is deferred when older evidence is needed for an unresolved containment decision in the current boot. The pruning boundary and the last durable head are recorded separately in root-owned checkpoint files. A legacy log has no historical head until the first upgraded monitoring start or append.
+The service also emits events to the system journal. The active file rotates at approximately 4 MiB; up to three sealed archives are retained under normal conditions. Retention is deferred when older evidence is needed for an unresolved containment decision in the current boot. The pruning boundary and the last durable head are recorded separately in root-owned checkpoint files. A legacy log has no historical head until the first upgraded monitoring start or append. While a company collector (remote anchoring) still has to receive events, up to 16 archives are kept.
+
+If the log is damaged or was changed, Guard keeps the old files in a `damaged-…` folder next to it, records a critical event and goes on with a new log. Event numbers continue.
 
 Keep the printed `event-id:SHA-256` checkpoint in an independently secured system. Before the checkpoint is pruned, pass it back to verify the retained chain against that independently stored value:
 
@@ -78,6 +80,7 @@ Edit the `[Policy]` section. Supported settings include:
 | Setting | Values / behavior |
 |---|---|
 | `Company` | Human-readable organization name |
+| `SecurityLevel` | `standard`, or `strict` for the [rules after the CIS Benchmark](#security-rules-after-the-cis-benchmark) |
 | `UsbStorage` | `allow`, `read-only` or `block` |
 | `UsbLock` | `on` to block newly connected USB devices while the screen is locked, or `user` |
 | `Camera` | `allow` or `off` for the supported camera driver |
@@ -99,7 +102,64 @@ sudo /usr/libexec/paksa-policy --check /etc/paksa/policy.conf
 sudo systemctl restart paksa-policy.service
 ```
 
-If validation fails, the previously applied settings remain. If an application step fails, the service reports failure and attempts to restore the previous configuration. An incomplete rollback is reported explicitly; administrators must confirm effective settings. Log-sender service activity does not prove that a remote collector received the events. The policy validator also refuses USB storage blocking if the OS is running from USB storage or a memory card.
+If validation fails, the previously applied settings remain. If an application step fails, the service reports failure and attempts to restore the previous configuration, including the strict rules. A camera that is in use does not count as a failure: it is blocked after a restart. An incomplete rollback is reported explicitly; administrators must confirm effective settings. Log-sender service activity does not prove that a remote collector received the events. The policy validator also refuses USB storage blocking if the OS is running from USB storage or a memory card.
+
+## Security rules after the CIS Benchmark
+
+The [CIS Benchmark](https://www.cisecurity.org/benchmark/ubuntu_linux) is a list of security settings that many banks and auditors use. We compared Paksa OS with version 1.0.0 for Ubuntu 26.04, level 1, workstation. The check was done with OpenSCAP and the rules of [ComplianceAsCode](https://github.com/ComplianceAsCode/content), which its authors still call a draft.
+
+**This is our own check. Paksa OS is not certified by CIS, and an auditor has to judge your own computers.**
+
+| Level 1, workstation | Met | Not met | Doesn't apply |
+|---|---|---|---|
+| Paksa OS before this work | 269 | 96 | 28 |
+| Paksa OS now, for everyone | 304 | 63 | 26 |
+| With `SecurityLevel = strict` | 354 | 13 | 26 |
+
+These are single checks on a running system in a virtual machine; one rule of the benchmark can have several. About 40 checks of services and of the rights of every file were done separately and are not in the table. Of those on level 1, only the one for the rsyslog service is not met. "Now, for everyone" leaves out what only a company needs, such as passwords that expire.
+
+**What everyone gets.** Rarely used file systems and network protocols are off, crashed programs leave no memory contents on the disk, package sources without a valid signature are refused, the time comes from a source that proves who it is, logs are kept after a restart, and only administrators can read the system's scheduled jobs.
+
+**What `SecurityLevel = strict` adds.** These rules get in the way at home, so a company switches them on, in the policy file or in the console:
+
+- Passwords have at least 14 characters with upper and lower case, a number and a sign. The last 24 can't be used again. They change every year: the computer asks for a new one at the login. Someone whose password is already older gets two weeks.
+- An account is locked for 15 minutes after 4 wrong passwords (usually 5 minutes after 8). An account without a password can't log in.
+- The screen locks after 15 minutes, unless `ScreenLockMinutes` says otherwise. An unused terminal logs out after 15 minutes.
+- Nobody becomes administrator with `su`, only with `sudo`. Only administrators schedule jobs with `cron` and `at`. Daily Jobs still work.
+- New files can't be read by other people on the computer. No program starts from `/tmp` or `/dev/shm`.
+- The computer passes no network traffic on: **no hotspot, and no network for virtual machines and containers.** Traffic with an impossible sender is dropped and recorded.
+- The startup menu is locked with a password that nobody knows, so nobody can change how the computer starts. An administrator can set their own in Center → Security → Startup menu, for repairs. Otherwise, repair a computer that no longer starts from the installation USB stick.
+- Guard records these changes as notices and not as attacks. Other changes at the same moment still raise the alarm.
+- Text consoles show a warning that activity may be monitored.
+
+The password rules are for local accounts; the domain decides for company accounts. What happens at the login when a domain password has expired is not tested yet.
+
+Restart the computer after changing it. `standard` puts everything back. Try it on a few computers first, and make sure that you know the password of an administrator account.
+
+**What we don't follow, and why**
+
+| Rule | Reason |
+|---|---|
+| Package sources over HTTPS (1.2.1.10) | Ubuntu's servers are used over HTTP. Every package list is signed and checked |
+| AIDE (6.3.1) | Paksa Guard compares the system's files with their packages every day |
+| rsyslog (6.1.1.1.3, 6.1.2) | Logs stay in the system journal, and `SendLogsTo` sends them on encrypted |
+| rsync not installed (2.1.13) | The backup needs it. Its network service is off |
+| Time servers (2.3.3.1) | The check looks for them in another file. Ubuntu's own servers are set, with signed time |
+| Kernel addresses (1.5.8) | Ours is stricter than the rule: hidden from administrators too |
+| Some logs readable by everyone (6.1.3.1) | They list installed packages and the graphics card |
+| Message of the day (1.6.4), dot files (7.2.10), a folder in the search path that doesn't exist (5.4.2.5) | Ubuntu's own set-up. Home folders are closed to others |
+
+Level 2 is for places that accept that things stop working. We did not aim for it: among others, it wants separate partitions, no printing, no Bluetooth, USB storage off (use `UsbStorage`) and a complete record of system calls.
+
+Check a computer yourself, without changing it: `sudo scripts/cis-check.sh`. The first lines of [the script](https://github.com/paksaitsolutions/Paksa-OS/blob/main/scripts/cis-check.sh) say what it needs.
+
+## Startup menu lock
+
+Without a lock, someone at the keyboard can change an entry of the menu that shows while the computer starts (GRUB), and become administrator without a password. **Center → Security → Startup menu → Lock** sets a password for that. This is for computers at home too.
+
+- The computer and other systems in the menu start as before, without the password. Changing an entry and GRUB's command line need it. The user name is `admin`, and the keyboard is a US English one there.
+- Recovery entries disappear from the menu, and the computer restarts instead of opening an emergency command line when it can't find its disk.
+- Someone who takes the disk out, or starts another system from a USB stick, can still read an unencrypted disk. Encrypt the disk in the installer, and set a password in the computer's firmware.
 
 ## Company logins (Active Directory)
 
@@ -156,3 +216,11 @@ The sender stores a journal cursor and retries after connection failures. It may
 ## Operational recommendation
 
 Pilot Guard and policy settings on representative hardware first. Define who reviews alerts, how frozen programs are handled, where events are retained, and how false positives are escalated. For central monitoring, use a separately administered log collector and protect the signing and administration credentials.
+
+## Scheduled event-log checks
+
+Paksa Guard's `--check-log` command validates event structure and the previous-record hash links. The desktop package schedules this check shortly after boot and approximately hourly. Its result is published as `/var/lib/@OS_ID@-guard/log-integrity.json`, a root-owned read-only status file that Paksa AI can inspect without privileged execution. A mismatch is an integrity warning; missing or stale results are not passes.
+
+A checkpoint of the last record is kept next to the log, so a changed or missing end shows too. Nobody else keeps that checkpoint: a clean check cannot rule out that someone with full control rewrote the log and the checkpoint together. Local event logs are not immutable against a privileged attacker. Use an independently administered log collector for stronger evidence retention.
+
+The proposed independent anchoring protocol is documented in [Guard remote log anchoring](https://github.com/paksaitsolutions/Paksa-OS/blob/main/docs/GUARD-REMOTE-ANCHORING.md). It requires a separate HTTPS collector, durable event acceptance and signed checkpoints; the existing TLS syslog sender is not sufficient. The standalone preview collector is now implemented under `services/paksa-log-collector/`: it accepts bounded ordered batches over mutual TLS, validates sequence/hash continuity, stores them in SQLite and signs receipts using an Ed25519 key. It is not yet integrated with endpoint Guard services; endpoint batch delivery, pinned public-key distribution, local receipt verification and end-to-end deployment tests remain outstanding. The existing syslog sender is unchanged.

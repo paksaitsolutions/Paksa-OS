@@ -1953,11 +1953,67 @@ def _load_paksa_guard_alerts(limit=20):
     return validated[-max(1, min(int(limit), 50)):], ''
 
 
+def _load_paksa_guard_integrity_status():
+    """Read the root-published, read-only Guard check result without invoking privileged commands."""
+    path = '/var/lib/paksa-guard/log-integrity.json'
+    descriptor = -1
+    try:
+        flags = os.O_RDONLY | getattr(os, 'O_CLOEXEC', 0) | getattr(os, 'O_NOFOLLOW', 0)
+        descriptor = os.open(path, flags)
+        info = os.fstat(descriptor)
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0
+                or info.st_mode & 0o022 or info.st_size > 4096):
+            return None, 'The privileged Guard verification status is not a safe root-owned file.'
+        with os.fdopen(descriptor, 'r', encoding='utf-8') as source:
+            descriptor = -1
+            payload = json.load(source)
+    except FileNotFoundError:
+        return None, 'No scheduled privileged Guard log check has published a result yet.'
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None, 'The privileged Guard verification status could not be read safely.'
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
+    if not isinstance(payload, dict):
+        return None, 'The privileged Guard verification status has an invalid structure.'
+    checked_at, events = payload.get('checked_at'), payload.get('events')
+    result, checksum, failure_line = payload.get('result'), payload.get('last_checksum'), payload.get('failure_line')
+    if (payload.get('schema') != 1 or type(checked_at) is not int or checked_at < 0
+            or type(events) is not int or events < 0
+            or result not in ('consistent_unanchored', 'mismatch', 'empty_log', 'error')
+            or not isinstance(checksum, str)
+            or (checksum and not re.fullmatch(r'[0-9a-f]{64}', checksum))
+            or (failure_line is not None and (type(failure_line) is not int or failure_line < 1))):
+        return None, 'The privileged Guard verification status failed schema validation.'
+    if checked_at > int(time.time()) + 300:
+        return None, 'The privileged Guard verification status has a future timestamp and is not trusted.'
+    return {'checked_at': checked_at, 'events': events, 'result': result,
+            'last_checksum': checksum, 'failure_line': failure_line}, ''
+
+
 def _paksa_guard_integrity_note():
-    return ('Feed structure: validated (owner, file type, permissions, event schema and increasing IDs). '
-            'Cryptographic chain: NOT VERIFIED. The personal feed is a filtered projection and does not '
-            'contain the complete global event chain; only the privileged Guard --check-log verifier '
-            'can verify that chain. This local check cannot detect every possible edit to a well-formed feed.')
+    status, error = _load_paksa_guard_integrity_status()
+    if error:
+        check = 'Privileged Guard log check: NOT AVAILABLE — ' + error
+    else:
+        checked = time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(status['checked_at']))
+        age = max(0, int(time.time()) - status['checked_at'])
+        if status['result'] == 'mismatch':
+            freshness = ' (STALE)' if age > 26 * 3600 else ''
+            check = f"Privileged Guard log check: MISMATCH DETECTED at line {status['failure_line'] or 'unknown'} (checked {checked}){freshness}. Do not treat this log as trustworthy."
+        elif status['result'] == 'error':
+            check = f"Privileged Guard log check: COULD NOT COMPLETE (checked {checked}). The log's integrity is unknown."
+        elif age > 26 * 3600:
+            check = f"Privileged Guard log check: STALE (last result {checked}); the scheduled check has not refreshed within 26 hours."
+        elif status['result'] == 'empty_log':
+            check = f"Privileged Guard log check: no events existed at {checked}; there was no event chain to verify."
+        else:
+            check = (f"Privileged Guard log check: internal hash links consistent across {status['events']} events "
+                     f"(checked {checked}; final checksum {status['last_checksum']}). "
+                     "The final record is not independently anchored, so tail edits or truncation cannot be ruled out.")
+    return ('Personal feed structure: validated separately. ' + check +
+            ' Cryptographic tamper-proof integrity: NOT ESTABLISHED. The personal feed is a filtered projection, '
+            'and the global chain has no independent trusted tail anchor in this version.')
 
 
 def _format_paksa_guard_alerts():
@@ -2053,6 +2109,8 @@ def handle_local_command(text):
         return True, _format_paksa_guard_alerts()
     if command in ('incident report', 'review security incident', 'show security incident report'):
         return True, _format_paksa_guard_incident_report()
+    if command in ('review guard integrity', 'check guard log integrity', 'show guard verification status'):
+        return True, _paksa_guard_integrity_note()
     if command in ('help', 'what can you do', 'what can paksa ai do', 'show local commands'):
         return True, (
             'Free Paksa OS assistant — available without an API key:\n'
@@ -2063,7 +2121,7 @@ def handle_local_command(text):
             '• Maintenance: check for available system updates (read-only); open the software center to install updates.\n'
             '• Workflows: create and run saved desktop routines from allowlisted apps using the Workflows button.\n'
             '• Notifications: say “notify me <message>” to show a desktop notification.\n'
-            '• Security: “review security alerts” reads your personal Paksa Guard alerts (read-only).\n'
+            '• Security: “review security alerts” reads your personal Guard alerts; “review guard integrity” shows the scheduled log-link check (read-only).\n'
             'These are local, allowlisted actions. Paksa AI never runs arbitrary shell commands.'
         )
     if command in ('system status', 'show system status', 'check system status', 'system info', 'computer status', 'device status', 'battery status', 'what is my battery level', 'how much disk space', 'how much ram', 'how is my computer'):

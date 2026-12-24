@@ -26,10 +26,11 @@ gamemode
 # --- Core system ---
 sudo
 systemd-resolved
-systemd-timesyncd
+chrony
 systemd-oomd
 systemd-zram-generator
 apparmor
+apparmor-utils
 polkitd
 udisks2
 accountsservice
@@ -83,6 +84,7 @@ system-config-printer
 ufw
 nftables
 dnsmasq-base
+publicsuffix
 plasma-firewall
 plasma-thunderbolt
 kde-config-flatpak

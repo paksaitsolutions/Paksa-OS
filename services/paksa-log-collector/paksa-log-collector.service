@@ -1,0 +1,44 @@
+[Unit]
+Description=Paksa Guard remote log collector
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=paksa-log-collector
+Group=paksa-log-collector
+WorkingDirectory=/opt/paksa-log-collector
+ExecStart=/opt/paksa-log-collector/.venv/bin/python /opt/paksa-log-collector/collector.py --listen 0.0.0.0 --port 8443 --database /var/lib/paksa-log-collector/events.sqlite3 --server-cert %d/server-cert --server-key %d/server-key --client-ca %d/client-ca --devices /etc/paksa-log-collector/devices.json --receipt-key %d/receipt-key --receipt-key-id collector-key-2026-01 --collector-id company-primary
+LoadCredential=server-cert:/etc/paksa-log-collector/server.crt
+LoadCredential=server-key:/etc/paksa-log-collector/server.key
+LoadCredential=client-ca:/etc/paksa-log-collector/client-ca.crt
+LoadCredential=receipt-key:/etc/paksa-log-collector/receipt-key.pem
+StateDirectory=paksa-log-collector
+StateDirectoryMode=0700
+UMask=0077
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadOnlyPaths=/etc/paksa-log-collector/devices.json
+ReadWritePaths=/var/lib/paksa-log-collector
+
+[Install]
+WantedBy=multi-user.target

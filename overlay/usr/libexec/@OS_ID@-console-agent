@@ -93,7 +93,7 @@ def follow_policy(text):
     if text is None:
         if now.startswith(MARK): os.unlink(POLICY); run("systemctl", "start", "@OS_ID@-policy.service")
         return ""
-    if now == MARK + text: return load("/var/lib/@OS_ID@/policy/status.json").get("mistake", "")
+    if now == MARK + text: status = load("/var/lib/@OS_ID@/policy/status.json"); return (status.get("mistake") or status.get("application_error") or "")[:300]
     draft = f"{STATE}/policy.draft"; write(draft, MARK + text); check = run("/usr/libexec/@OS_ID@-policy", "--check", draft)
     if check.returncode: return check.stderr.strip().removeprefix("Mistake: ")[:300]
     if now and not now.startswith(MARK): write(POLICY + ".before-console", now, 0o644)
@@ -137,11 +137,14 @@ def facts():
 
 def events():
     """What Guard noticed: the newest 30."""
-    try:
-        with open("/var/lib/@OS_ID@-guard/events.jsonl", "rb") as f: f.seek(max(0, os.fstat(f.fileno()).st_size - 60_000)); lines = f.read().split(b"\n")[-31:]
-    except OSError: return []
+    log, lines = "/var/lib/@OS_ID@-guard/events", []
+    sealed = sorted(glob.glob(f"{log}-*.jsonl"), key=lambda p: int(re.sub(r"\D", "", p.rsplit("-", 1)[1]) or 0))[-1:]  # Guard has just started a new file
+    for path in sealed + [f"{log}.jsonl"]:
+        try:
+            with open(path, "rb") as f: f.seek(max(0, os.fstat(f.fileno()).st_size - 60_000)); lines += filter(None, f.read().split(b"\n"))
+        except OSError: pass
     found = []
-    for line in lines:
+    for line in lines[-30:]:
         try: e = json.loads(line); found.append({k: e[k] for k in ("id", "time", "level", "title", "text")})
         except (ValueError, KeyError, TypeError): pass
     return found

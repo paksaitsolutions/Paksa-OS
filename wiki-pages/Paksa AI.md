@@ -142,3 +142,9 @@ The report includes conservative rule-based review guidance for recognized alert
 Before Paksa AI displays or analyzes Guard alerts, it checks the personal feed's ownership, permissions, file type and size, event schema, increasing event IDs, frozen-process records and decision values. If any event is malformed or inconsistent, it rejects the feed rather than creating a partial report.
 
 This validates structure only. The personal feed is a filtered projection and does not contain the complete global hash chain, so Paksa AI labels cryptographic integrity **NOT VERIFIED**. The privileged Guard `--check-log` verifier is required to verify the global chain. Paksa AI does not access the root log or run privileged verification, and a well-formed alteration to the personal projection cannot be ruled out.
+
+## Scheduled Guard log verification
+
+Paksa Guard checks its event-log links automatically about hourly using a restricted systemd oneshot service. It publishes a root-owned read-only status file for Paksa AI. Ask **review guard integrity** to inspect the latest result. Paksa AI only reads the fixed status file; it does not run privileged commands or change security state. Missing or older-than-26-hours results are shown as unavailable or stale. A mismatch is reported as an integrity warning.
+
+A consistent result checks the internal event hash links and structure only. The final event has no independent trusted checksum in the current format, so a final-record edit or tail truncation cannot be ruled out. This is not a tamper-proof audit log.

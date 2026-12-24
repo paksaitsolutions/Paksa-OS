@@ -42,10 +42,13 @@ def people():
 EMPTY_HASH = hashlib.sha256(b"").hexdigest()
 LOG_LIMIT = 4 * 1024 * 1024
 KEEP_ARCHIVES = 3
+ANCHOR_ARCHIVES = 16  # when a company collector still has to receive them
+ANCHOR = "/etc/paksa-guard/remote-anchor.json"
 FIELDS = ("id", "time", "level", "title", "text", "frozen", "decided")
 
 
-class LogError(RuntimeError): pass
+class LogError(RuntimeError):
+    def __init__(self, message, line=None): super().__init__(message); self.line = line  # the event where it shows
 
 
 def sync_directory(path):
@@ -73,7 +76,7 @@ def checkpoint(name, default=None):
     try:
         with open(f"{STATE}/{name}.json") as f: value = json.load(f)
     except FileNotFoundError: return default
-    except (OSError, ValueError) as e: raise LogError(f"Cannot read {name} checkpoint: {e}") from e
+    except ValueError as e: raise LogError(f"Cannot read {name} checkpoint: {e}") from e
     if (not isinstance(value, dict) or type(value.get("id")) is not int or value["id"] < 0
             or not isinstance(value.get("hash"), str) or not re.fullmatch(r"[0-9a-f]{64}", value["hash"])):
         raise LogError(f"Invalid {name} checkpoint.")
@@ -99,6 +102,14 @@ def archives():
         match = re.fullmatch(r"events-(\d+)-(\d+)\.jsonl", os.path.basename(path))
         if match: result.append((int(match[1]), int(match[2]), path))
     return sorted(result)
+
+
+def received():
+    """The last event that a company's collector has confirmed. Everything counts as received when there is no collector."""
+    if not os.path.exists(ANCHOR): return sys.maxsize
+    try: number = json.loads(read(f"{STATE}/remote-anchor-receipt.json"))["event_id"]
+    except (ValueError, KeyError, TypeError): return 0
+    return number if type(number) is int else 0
 
 
 def decision_for(event):
@@ -131,14 +142,14 @@ def scan_log(expected=None):
         with f:
             for line in f:
                 try: e = json.loads(line)
-                except (ValueError, UnicodeError) as exc: raise LogError("Malformed event line.") from exc
+                except (ValueError, UnicodeError) as exc: raise LogError(f"Malformed event line after event {head['id']}.", head["id"] + 1) from exc
                 if (not isinstance(e, dict) or not line.endswith(b"\n") or e.get("id") != head["id"] + 1
-                        or e.get("previous") != head["hash"] or type(e.get("time")) is not int
-                        or e.get("level") not in LEVELS or not isinstance(e.get("title"), str)
+                        or e.get("previous") != head["hash"] or type(e.get("time")) is not int or e["time"] < 0
+                        or not isinstance(e.get("level"), str) or e["level"] not in LEVELS or not isinstance(e.get("title"), str)
                         or not isinstance(e.get("text"), str) or not isinstance(e.get("frozen"), list)
                         or any(not isinstance(entry, list) or len(entry) != 2 or type(entry[0]) is not int
                                or entry[0] <= 1 or not isinstance(entry[1], str) for entry in e["frozen"])):
-                    raise LogError(f"The log was changed at or before event {head['id'] + 1}.")
+                    raise LogError(f"The log was changed at or before event {head['id'] + 1}.", head["id"] + 1)
                 head = {"id": e["id"], "hash": hashlib.sha256(line).hexdigest()}
                 if last is not None and head["id"] > last: raise LogError("Archive range mismatch.")
                 if any(w["id"] == head["id"] for w in wanted) or head["id"] == last:
@@ -158,10 +169,27 @@ class Log:
 
     def add(self, level, title, text, uid=None, frozen=(), **extra):
         with log_lock():
+            try: return self._append(level, title, text, uid, frozen, **extra)
+            except LogError as e: self.set_aside(e)  # it reads the log before it writes anything
             return self._append(level, title, text, uid, frozen, **extra)
+
+    def set_aside(self, problem):
+        """A damaged log, also after a power cut, must not stop Guard: keep it as evidence and go on with a new one."""
+        last = 0
+        for path in [p for _, _, p in archives()] + [LOG, f"{STATE}/head.json", f"{STATE}/base.json"]:
+            for line in read(path, 64 * 1024 * 1024).splitlines():
+                try: number = json.loads(line)["id"]
+                except (ValueError, KeyError, TypeError): continue
+                if type(number) is int and last < number < 10**12: last = number  # numbers are never used twice
+        folder = tempfile.mkdtemp(prefix=f"damaged-{int(time.time())}-", dir=STATE)
+        for path in [p for _, _, p in archives()] + [LOG, f"{STATE}/head.json", f"{STATE}/base.json"]:
+            if os.path.lexists(path): os.rename(path, f"{folder}/{os.path.basename(path)}")
+        save_checkpoint("base", {"id": last, "hash": EMPTY_HASH}); sync_directory(STATE)
+        self._append("critical", "Guard’s own records were damaged or changed", f"{clean(str(problem), 200)} They are kept in {folder}, and Guard goes on with new ones. This can happen after a power cut. If there was none, someone may have tried to hide something.")
 
     def _append(self, level, title, text, uid=None, frozen=(), **extra):
         head, records, decisions, _ = scan_log()
+        title, text, frozen = title[:160], text[:700], list(frozen)[:1000]
         event = {"id": head["id"] + 1, "time": int(time.time()), "level": level, "title": title,
                  "text": text, "uid": uid, "frozen": list(frozen), "previous": head["hash"], **extra}
         line = json.dumps(event).encode() + b"\n"
@@ -215,6 +243,7 @@ class Log:
             first, last, path = segments.pop(0)
             # Decisions for records prior to this archive aren't required after pruning.
             if any(i <= last for i in pending): break
+            if len(segments) < ANCHOR_ARCHIVES and last > received(): break
             with open(path, "rb") as f:
                 final = b""
                 for final in f: pass
@@ -222,16 +251,59 @@ class Log:
             os.unlink(path); sync_directory(STATE)
 
 
+def write_check_status(result, events=0, checksum="", failure_line=None, detail=""):
+    """Publish a small root-owned status record for unprivileged read-only consumers."""
+    path = f"{STATE}/log-integrity.json"
+    temporary = path + ".new"
+    record = {"schema": 1, "checked_at": int(time.time()), "result": result,
+              "events": events, "last_checksum": checksum,
+              "failure_line": failure_line, "detail": clean(detail, 240)}
+    fd = -1
+    try:
+        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC |
+                     getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0), 0o644)
+        os.fchmod(fd, 0o644)
+        with os.fdopen(fd, "w", encoding="utf-8") as target:
+            fd = -1
+            json.dump(record, target, ensure_ascii=True, separators=(",", ":"))
+            target.write("\n")
+            target.flush()
+            os.fsync(target.fileno())
+        os.replace(temporary, path)
+        directory = os.open(STATE, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        try: os.fsync(directory)
+        finally: os.close(directory)
+    finally:
+        if fd >= 0: os.close(fd)
+
+
 def check_log(expected=None):
+    """Check the retained chain, and publish the result for programs without administrator rights.
+    The local head shows a missing end, but nobody else keeps it: someone with full control can rewrite both."""
+    head, records, anchored, failure_line, detail = None, [], False, None, ""
     try:
         with log_lock():
             head, records, _, _ = scan_log(expected)
-            has_checkpoint = checkpoint("head") is not None
-    except (LogError, OSError) as e:
-        print(f"Guard log verification failed: {e}", file=sys.stderr); return 1
-    print(f"{len(records)} retained events, chain verified. Checkpoint: {head['id']}:{head['hash']}")
-    if not has_checkpoint and expected is None: print("No prior checkpoint was available; historical tail loss cannot be determined.")
-    return 0
+            anchored = checkpoint("head") is not None
+        if long := next((e for e in records if len(e["title"]) > 160 or len(e["text"]) > 700 or len(e["frozen"]) > 1000), None):
+            raise LogError(f"Event {long['id']} is larger than Guard writes them.", long["id"])
+    except LogError as e:
+        result, code, failure_line, detail = "mismatch", 1, e.line, str(e)
+        print(f"Guard log verification failed: {e}")
+    except OSError as e:
+        result, code, detail = "error", 2, f"could not read the event log: {e}"
+        print(f"Guard log integrity check could not complete: {detail}")
+    else:
+        result, code = "consistent_unanchored" if records else "empty_log", 0
+        if records: print(f"{len(records)} retained events, chain verified. Checkpoint: {head['id']}:{head['hash']}")
+        else: print("No Guard events are recorded; there is no event chain to verify.")
+        if records and not anchored and expected is None: print("No prior checkpoint was available; historical tail loss cannot be determined.")
+        if records and expected is None: print("LIMITATION: this checkpoint is kept on the same computer. Compare with one kept elsewhere (--expect) to rule out that all of it was rewritten.")
+    if expected is not None: return code  # a mistyped value must not look like an attack to everyone
+    try: write_check_status(result, len(records), head["hash"] if records and not code else "", failure_line, detail)
+    except OSError as e:
+        print(f"Could not publish the read-only verification status: {e}."); return 2
+    return code
 
 
 # ---------- Programs ----------
@@ -428,6 +500,8 @@ class Guard:
     def __init__(self):
         self.log = Log()
         with log_lock():
+            try: scan_log()
+            except LogError as e: self.log.set_aside(e)
             head, records, decisions, _ = scan_log()
             if records or checkpoint("head"):
                 save_checkpoint("head", head)
@@ -485,7 +559,8 @@ class Guard:
                 continue
             title = key.partition(":")[2] if uid else key
             names = clean(", ".join(new[:3])) + (f" and {len(new) - 3} more" if len(new) > 3 else "")
-            if uid is None and installing: self.log.add("notice", title, f"Changed while software was being installed or updated: {names}")
+            if uid is None and self.company_rules(new): self.log.add("notice", title, f"Changed when the strict company rules were put on or off: {names}")
+            elif uid is None and installing: self.log.add("notice", title, f"Changed while software was being installed or updated: {names}")
             else: self.log.add(level, title, f"Changed: {names}. If you or an app you installed did this, all is well.", uid)
         self.before = {k: v[2] for k, v in now.items()}
         if self.before != old:
@@ -496,6 +571,13 @@ class Guard:
     def installing():
         try: return time.time() - os.stat("/var/lib/dpkg/status").st_mtime < 120 or any(read(f"/proc/{p}/comm").strip() == "dpkg" for p in os.listdir("/proc") if p.isdigit())
         except OSError: return False
+
+    @staticmethod
+    def company_rules(files):
+        """The strict rules change these files themselves. Only an administrator can write the mark, and only these files count."""
+        try: mark = os.stat("/run/@OS_ID@-strict-changed")
+        except OSError: return False
+        return mark.st_uid == 0 and time.time() - mark.st_mtime < 180 and all(re.fullmatch(r"/etc/pam\.d/(common-(auth|account|password|session|session-noninteractive)|su)|/etc/.*/@OS_ID@-strict\.(conf|sh)", f) for f in files)
 
     # Protections that were on and are now off
     def protections(self):

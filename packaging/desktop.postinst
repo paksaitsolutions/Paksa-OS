@@ -4,15 +4,22 @@ set -e
 [ "$1" != triggered ] || exit 0
 t=/usr/share/plymouth/themes/@OS_ID@/@OS_ID@.plymouth
 update-alternatives --install /usr/share/plymouth/themes/default.plymouth default.plymouth "$t" 200
+/usr/libexec/@OS_ID@-strict keep
 pam-auth-update --package   # lock accounts for a while after repeated wrong passwords
 # These can run as root for any user, but nothing here needs that.
 for f in /usr/bin/ntfs-3g /usr/sbin/mount.cifs /usr/bin/gpasswd /usr/bin/newgrp /usr/bin/chfn /usr/bin/chsh /usr/lib/openssh/ssh-keysign; do
   dpkg-statoverride --list "$f" >/dev/null || dpkg-statoverride --update --add root root 0755 "$f"
 done
+for f in /etc/cron.d /etc/cron.hourly /etc/cron.daily /etc/cron.weekly /etc/cron.monthly /etc/cron.yearly; do
+  dpkg-statoverride --list "$f" >/dev/null || [ ! -e "$f" ] || dpkg-statoverride --update --add root root 0700 "$f"
+done
+dpkg-statoverride --list /etc/crontab >/dev/null || [ ! -e /etc/crontab ] || dpkg-statoverride --update --add root root 0600 /etc/crontab
+# Same as the usual setting, and in the way of a stricter one
+f=/etc/security/pwquality.conf.d/@OS_ID@.conf; if [ "$(cat $f 2>/dev/null)" = "minlen = 8" ]; then rm $f; fi
 systemctl --global enable @OS_ID@-alerts.timer @OS_ID@-usb-blocked.path @OS_ID@-storage-blocked.path @OS_ID@-decoys.service @OS_ID@-guard-notice.path @OS_ID@-jobs.service
 # Turn these on once, also when updating from a version without them. An administrator who turns one off later keeps that choice.
 new=; mkdir -p /var/lib/@OS_ID@/enabled
-for u in @OS_ID@-guard.service @OS_ID@-guard-verify.timer @OS_ID@-policy.service @OS_ID@-policy.path @OS_ID@-log-sender.service; do
+for u in @OS_ID@-guard.service @OS_ID@-guard-verify.timer @OS_ID@-guard-log-check.timer @OS_ID@-policy.service @OS_ID@-policy.path @OS_ID@-log-sender.service; do
   [ -e "/var/lib/@OS_ID@/enabled/$u" ] || { systemctl enable "$u"; : > "/var/lib/@OS_ID@/enabled/$u"; new="$new $u"; }
 done
 if [ -z "${2:-}" ]; then

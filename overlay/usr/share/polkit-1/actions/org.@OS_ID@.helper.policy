@@ -25,4 +25,10 @@
     <defaults><allow_any>no</allow_any><allow_inactive>no</allow_inactive><allow_active>auth_admin</allow_active></defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/@OS_ID@-console</annotate>
   </action>
+  <action id="org.@OS_ID@.boot-menu">
+    <description>Lock or unlock the startup menu</description>
+    <message>Enter an administrator’s password of this computer</message>
+    <defaults><allow_any>no</allow_any><allow_inactive>no</allow_inactive><allow_active>auth_admin</allow_active></defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/@OS_ID@-boot-menu</annotate>
+  </action>
 </policyconfig>
