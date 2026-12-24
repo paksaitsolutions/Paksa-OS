@@ -1,0 +1,144 @@
+#!/usr/bin/python3 -I
+"""Verify a signed remote Guard checkpoint against the current local event log."""
+import hashlib
+import json
+import os
+import runpy
+import stat
+import tempfile
+import time
+
+STATE = os.environ.get("STATE_DIRECTORY", "/var/lib/paksa-guard")
+LOG = f"{STATE}/events.jsonl"
+STATUS = f"{STATE}/remote-anchor-integrity.json"
+SENDER = "/usr/libexec/@OS_ID@-guard-anchor"
+MAX_LOG = 64 * 1024 * 1024
+MAX_LINE = 131072
+LEVELS = {"critical", "warning", "notice"}
+
+
+class VerificationError(Exception):
+    pass
+
+
+def atomic_status(record):
+    os.makedirs(STATE, mode=0o700, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix=".remote-anchor-status-", dir=STATE)
+    try:
+        os.fchmod(fd, 0o644)
+        with os.fdopen(fd, "w", encoding="utf-8") as target:
+            json.dump(record, target, ensure_ascii=True, separators=(",", ":"))
+            target.write("\n")
+            target.flush()
+            os.fsync(target.fileno())
+        os.replace(temporary, STATUS)
+        directory = os.open(STATE, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+    finally:
+        try:
+            os.unlink(temporary)
+        except FileNotFoundError:
+            pass
+
+
+def valid_event(event, number, previous):
+    if not isinstance(event, dict):
+        return False
+    frozen = event.get("frozen")
+    return (type(event.get("id")) is int and event["id"] == number
+            and type(event.get("time")) is int and event["time"] >= 0
+            and isinstance(event.get("level"), str) and event["level"] in LEVELS
+            and isinstance(event.get("title"), str) and len(event["title"]) <= 160
+            and isinstance(event.get("text"), str) and len(event["text"]) <= 700
+            and isinstance(frozen, list) and len(frozen) <= 1000
+            and all(isinstance(item, list) and len(item) == 2
+                    and type(item[0]) is int and item[0] > 0 and isinstance(item[1], str)
+                    for item in frozen)
+            and (event.get("uid") is None or (type(event.get("uid")) is int and event["uid"] >= 0))
+            and event.get("decided") in (None, "stop", "continue")
+            and event.get("previous") == hashlib.sha256(previous).hexdigest())
+
+
+def verify_local(receipt_fields):
+    try:
+        fd = os.open(LOG, os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0))
+    except FileNotFoundError as error:
+        raise VerificationError("local Guard event log is missing") from error
+    try:
+        info = os.fstat(fd)
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0
+                or info.st_mode & 0o077 or info.st_size > MAX_LOG):
+            raise VerificationError("local Guard event log failed ownership, permissions, type or size checks")
+        number, previous, checkpoint_digest = 0, b"", ""
+        with os.fdopen(fd, "rb", closefd=False) as source:
+            while True:
+                raw = source.readline(MAX_LINE + 1)
+                if not raw:
+                    break
+                number += 1
+                if len(raw) > MAX_LINE or not raw.endswith(b"\n"):
+                    raise VerificationError(f"malformed local Guard event at line {number}")
+                try:
+                    event = json.loads(raw)
+                except (ValueError, UnicodeDecodeError) as error:
+                    raise VerificationError(f"invalid local Guard JSON at line {number}") from error
+                if not valid_event(event, number, previous):
+                    raise VerificationError(f"local Guard chain mismatch at line {number}")
+                previous = raw
+                if number == receipt_fields["event_id"]:
+                    checkpoint_digest = hashlib.sha256(raw).hexdigest()
+        if number < receipt_fields["event_id"]:
+            raise VerificationError("local Guard log is shorter than the signed remote checkpoint")
+        if checkpoint_digest != receipt_fields["event_digest"]:
+            raise VerificationError("local Guard history conflicts with the signed remote checkpoint")
+        return number
+    finally:
+        os.close(fd)
+
+
+def main():
+    now = int(time.time())
+    base = {"schema": 1, "checked_at": now, "result": "unavailable",
+            "receipt_event_id": 0, "local_events": 0, "accepted_at": 0,
+            "collector_id": "", "device_id": "", "key_id": "", "detail": ""}
+    try:
+        sender = runpy.run_path(SENDER, run_name="paksa_guard_anchor_library")
+        config = sender["load_config"]()
+        credentials_dir = os.environ.get("CREDENTIALS_DIRECTORY")
+        if not credentials_dir:
+            raise VerificationError("systemd receipt verification credential is unavailable")
+        public_key = sender["load_public_key"](f"{credentials_dir}/receipt_public_key")
+        receipt = sender["read_receipt"]()
+        if receipt is None:
+            base.update(result="unavailable", detail="No signed remote receipt has been stored on this device.")
+        else:
+            fields = sender["verify_receipt"](receipt, public_key, config)
+            local_events = verify_local(fields)
+            age = max(0, now - fields["accepted_at"])
+            if age > 26 * 3600:
+                result = "stale"
+                detail = "The signed checkpoint is valid, but no recent accepted checkpoint is available."
+            elif local_events > fields["event_id"]:
+                result = "pending"
+                detail = "The signed checkpoint is valid; newer local Guard events are waiting to be anchored."
+            else:
+                result = "anchored"
+                detail = "The local Guard event chain matches the signed remote checkpoint."
+            base.update(result=result, receipt_event_id=fields["event_id"],
+                        local_events=local_events, accepted_at=fields["accepted_at"],
+                        collector_id=fields["collector_id"], device_id=fields["device_id"],
+                        key_id=fields["key_id"], detail=detail)
+    except VerificationError as error:
+        base.update(result="mismatch", detail=str(error)[:240])
+    except Exception as error:
+        base.update(result="error", detail=f"Remote checkpoint verification could not complete: {str(error)[:200]}")
+    atomic_status(base)
+    print(f"Remote Guard checkpoint: {base['result']} — {base['detail']}", flush=True)
+    return 1 if base["result"] == "mismatch" else (2 if base["result"] == "error" else 0)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
