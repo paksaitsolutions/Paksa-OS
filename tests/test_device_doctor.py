@@ -40,10 +40,10 @@ class DeviceDoctorTests(unittest.TestCase):
     def test_bluetooth_device_states_distinguish_connected_and_disconnected(self):
         result = DOCTOR._bluetooth_device_states(
             {"returncode": 0, "stdout":
-             "Device AA:BB:CC:DD:EE:01 Office Headphones\\n"
-             "Device AA:BB:CC:DD:EE:02 Keyboard\\n"
-             "Device AA:BB:CC:DD:EE:01 Duplicate Name\\n"},
-            {"returncode": 0, "stdout": "Device AA:BB:CC:DD:EE:01 Office Headphones\\n"})
+             "Device AA:BB:CC:DD:EE:01 Office Headphones\n"
+             "Device AA:BB:CC:DD:EE:02 Keyboard\n"
+             "Device AA:BB:CC:DD:EE:01 Duplicate Name\n"},
+            {"returncode": 0, "stdout": "Device AA:BB:CC:DD:EE:01 Office Headphones\n"})
         self.assertTrue(result["available"])
         self.assertEqual(result["connected"], ["AA:BB:CC:DD:EE:01"])
         self.assertEqual(result["disconnected"], ["AA:BB:CC:DD:EE:02"])
@@ -52,13 +52,13 @@ class DeviceDoctorTests(unittest.TestCase):
 
     def test_bluetooth_device_states_reject_malformed_addresses_and_fail_closed(self):
         result = DOCTOR._bluetooth_device_states(
-            {"returncode": 0, "stdout": "Device invalid-address Fake\\n"
-             "Device AA:BB:CC:DD:EE:03 Valid Device\\n"},
+            {"returncode": 0, "stdout": "Device invalid-address Fake\n"
+             "Device AA:BB:CC:DD:EE:03 Valid Device\n"},
             {"returncode": 0, "stdout": ""})
         self.assertEqual(result["connected"], [])
         self.assertEqual(result["disconnected"], ["AA:BB:CC:DD:EE:03"])
         unavailable = DOCTOR._bluetooth_device_states(
-            {"returncode": 0, "stdout": "Device AA:BB:CC:DD:EE:03 Valid Device\\n"},
+            {"returncode": 0, "stdout": "Device AA:BB:CC:DD:EE:03 Valid Device\n"},
             {"returncode": 1, "stdout": ""})
         self.assertFalse(unavailable["available"])
         self.assertEqual(unavailable["devices"], [])
