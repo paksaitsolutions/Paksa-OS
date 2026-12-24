@@ -60,6 +60,46 @@ class HardwareDiagnosticsTests(unittest.TestCase):
             result = HARDWARE.disk_health()
         self.assertEqual(result["devices"][0]["status"], "healthy")
 
+
+
+    def test_usb_inventory_reads_device_and_bound_interface_driver(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            device = root / "1-2"; device.mkdir()
+            (device / "idVendor").write_text("1234")
+            (device / "idProduct").write_text("abcd")
+            (device / "manufacturer").write_text("Example")
+            (device / "product").write_text("USB Device")
+            interface = root / "1-2:1.0"; interface.mkdir()
+            (interface / "bInterfaceClass").write_text("03")
+            driver = root / "drivers" / "usbhid"; driver.mkdir(parents=True)
+            (interface / "driver").symlink_to(driver, target_is_directory=True)
+            result = HARDWARE.usb_inventory(directory)
+        self.assertTrue(result["available"])
+        self.assertEqual(result["devices"][0]["vendor_id"], "1234")
+        self.assertEqual(result["devices"][0]["interfaces"][0]["driver"], "usbhid")
+        self.assertEqual(result["devices"][0]["interfaces"][0]["status"], "bound")
+
+    def test_usb_inventory_reports_unbound_interface_without_claiming_fault(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            device = root / "2-1"; device.mkdir()
+            (device / "idVendor").write_text("abcd")
+            (device / "idProduct").write_text("1234")
+            interface = root / "2-1:1.0"; interface.mkdir()
+            (interface / "bInterfaceClass").write_text("07")
+            (interface / "modalias").write_text("usb:vABCDp1234d0001")
+            with patch.object(HARDWARE.shutil, "which", return_value=None):
+                result = HARDWARE.usb_inventory(directory)
+        formatted = HARDWARE.format_usb_inventory(result)
+        self.assertIn("no driver currently bound", formatted)
+        self.assertIn("not automatically faulty", formatted)
+        self.assertIn("does not load/unload drivers", formatted)
+
+    def test_usb_inventory_handles_unavailable_sysfs(self):
+        result = HARDWARE.usb_inventory("/path/that/does/not/exist")
+        self.assertFalse(result["available"])
+
     def test_report_marks_missing_sensors_as_unavailable(self):
         report = HARDWARE.format_hardware({"cpu": {"model": "Test CPU", "logical_cores": 4},
             "memory": {"total_bytes": 1073741824, "available_bytes": 536870912, "used_percent": 50.0},

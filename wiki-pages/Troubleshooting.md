@@ -126,3 +126,10 @@ Open Paksa OS Center → Device Doctor and select **Diagnose printers and Blueto
 - **Scan test:** open Skanlite, select the device, preview one page and save a test scan.
 
 Diagnostics only enumerate scanner discovery information. Paksa does not read, scan or upload documents.
+
+
+## USB device and driver diagnostics
+
+Open **Hardware Diagnostics** and choose **Run hardware and USB diagnostics**. Paksa lists USB vendor/product IDs, readable device names, interface types and currently bound kernel drivers. Where the system can resolve a module alias, possible module names are shown as suggestions.
+
+An unbound interface is not automatically a missing driver: many scanners, printers and other USB devices communicate through user-space drivers. Check the exact device model and use Ubuntu's signed packages or the manufacturer's official support instructions. Paksa does not automatically load kernel modules, change device permissions or install firmware.

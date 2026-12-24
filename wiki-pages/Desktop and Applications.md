@@ -139,3 +139,8 @@ Paksa includes CUPS, USB IPP support, network discovery, driverless scanning sup
 ### Scanner setup
 
 Device Doctor checks SANE device discovery, USB scanner visibility and the availability of Skanlite. Its Scanner Setup Assistant explains USB and network setup, distinguishes hardware detection from a usable SANE backend, recommends driverless eSCL/AirScan when supported, and opens Skanlite. Scanning and saving documents remain user-initiated in the scanning application.
+
+
+### USB device and driver checks
+
+Hardware Diagnostics now inventories connected USB devices and reports their vendor/product IDs, interface classes, bound kernel drivers and (where available) candidate kernel modules. An unbound interface is a diagnostic clue, not proof of a missing driver. No kernel module is loaded automatically.

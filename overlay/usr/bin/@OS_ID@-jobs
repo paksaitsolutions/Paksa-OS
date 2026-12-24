@@ -595,8 +595,8 @@ def window():
 
     page8 = QWidget(); box8 = QVBoxLayout(page8); box8.setContentsMargins(20, 16, 20, 16); box8.setSpacing(10)
     hardware_title = QLabel("Hardware Diagnostics"); hardware_font = hardware_title.font(); hardware_font.setPointSize(16); hardware_font.setBold(True); hardware_title.setFont(hardware_font); box8.addWidget(hardware_title)
-    hardware_note = QLabel("Read-only checks of battery condition, CPU, memory, temperature sensors and disk health. SMART details depend on available tools and permissions. No hardware settings are changed."); hardware_note.setWordWrap(True); box8.addWidget(hardware_note)
-    hardware_button = QPushButton("Run hardware diagnostics"); box8.addWidget(hardware_button)
+    hardware_note = QLabel("Read-only checks of battery condition, CPU, memory, temperature sensors, disk health, USB device identity and bound-driver status. USB module matches are advisory only; no driver is loaded or changed."); hardware_note.setWordWrap(True); box8.addWidget(hardware_note)
+    hardware_button = QPushButton("Run hardware and USB diagnostics"); box8.addWidget(hardware_button)
     hardware_result = QTextEdit(); hardware_result.setReadOnly(True); hardware_result.setAccessibleName("Hardware diagnostic results"); hardware_result.setPlaceholderText("Select Run hardware diagnostics to begin."); box8.addWidget(hardware_result, 1)
     tabs.addTab(page8, QIcon.fromTheme("computer"), "Hardware Diagnostics")
     def diagnose_hardware():
@@ -614,7 +614,7 @@ def window():
             if not outcome: return
             poll.stop()
             hardware_result.setPlainText(format_hardware(outcome[0][1]) if outcome[0][0] else "Diagnostics could not complete: {}".format(outcome[0][1]))
-            hardware_button.setEnabled(True); hardware_button.setText("Run hardware diagnostics"); poll.deleteLater()
+            hardware_button.setEnabled(True); hardware_button.setText("Run hardware and USB diagnostics"); poll.deleteLater()
         poll.timeout.connect(finish_hardware_check); poll.start()
     hardware_button.clicked.connect(diagnose_hardware)
 

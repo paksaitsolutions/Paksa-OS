@@ -158,16 +158,16 @@ def scanner_setup_guidance(scanner_status):
     if scanner_status.get("devices"):
         lines.append("   SANE has discovered scanner device entries on this computer.")
     elif scanner_status.get("usb_devices"):
-        lines.append("   A USB scanner was seen by the hardware probe, but SANE has not listed a usable scanner backend yet.")
+        lines.append("   A USB scanner was seen by the hardware probe, but no usable scanner backend is listed yet.")
     else:
         lines.append("   No usable scanner was discovered. Check the USB cable, power, Wi-Fi/Ethernet and that the scanner is on the same trusted local network.")
-    lines += ["", "2. For USB, connect the scanner directly and retry detection. For network scanners, use the same local network and enable the scanner's network scanning feature.",
+    lines += ["", "2. For USB, connect the scanner directly and retry detection. For network scanners, keep the scanner and computer on the same trusted local network and enable the scanner's network scanning feature.",
               "3. Prefer a driverless eSCL/AirScan or supported SANE backend when available. Otherwise install only a backend from Ubuntu's signed repositories or the scanner manufacturer's official support site.",
               "4. Open the scanning application, select the detected device, preview one page, then save a test scan.",
               "", "Safety: diagnostics only list scanner discovery information. Paksa does not access documents, start scans, upload images, install vendor drivers or change firewall rules."]
     if not scanner_status.get("scan_app_available"):
         lines.append("   Skanlite is not available in this installation. Use the desktop application catalogue or System Settings to install it.")
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 
 def launch_scanner_app():

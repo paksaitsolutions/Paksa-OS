@@ -3,6 +3,7 @@ import json
 import os
 import re
 import subprocess
+import shutil
 
 
 def read_text(path, limit=4096):
@@ -105,9 +106,89 @@ def disk_health():
             "detail": "SMART checks are read-only and may require elevated permissions."}
 
 
+
+def usb_inventory(root="/sys/bus/usb/devices", resolve_alias=True):
+    """Read USB device/interface identity and bound drivers; never loads a module."""
+    try:
+        names = sorted(os.listdir(root))
+    except OSError:
+        return {"available": False, "devices": [], "detail": "USB sysfs inventory is unavailable."}
+    devices = []
+    for name in names:
+        base = os.path.join(root, name)
+        vendor = read_text(os.path.join(base, "idVendor"), 16).lower()
+        product_id = read_text(os.path.join(base, "idProduct"), 16).lower()
+        if not re.fullmatch(r"[0-9a-f]{4}", vendor) or not re.fullmatch(r"[0-9a-f]{4}", product_id):
+            continue
+        interfaces = []
+        for interface_name in names:
+            if not interface_name.startswith(name + ":"):
+                continue
+            interface = os.path.join(root, interface_name)
+            class_code = read_text(os.path.join(interface, "bInterfaceClass"), 16).lower()
+            modalias = read_text(os.path.join(interface, "modalias"), 512)
+            driver_link = os.path.join(interface, "driver")
+            driver = os.path.basename(os.path.realpath(driver_link)) if os.path.islink(driver_link) else ""
+            candidates = []
+            if not driver and resolve_alias and modalias and shutil.which("modprobe"):
+                try:
+                    resolved = subprocess.run(["modprobe", "--resolve-alias", modalias],
+                                              capture_output=True, text=True, timeout=3, check=False)
+                    if resolved.returncode == 0:
+                        candidates = [item.strip() for item in resolved.stdout.splitlines()
+                                      if re.fullmatch(r"[A-Za-z0-9_-]{1,80}", item.strip())][:6]
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
+            class_names = {"03": "HID", "07": "printer", "08": "mass storage",
+                           "06": "still image", "0e": "video", "01": "audio",
+                           "02": "communications", "09": "hub"}
+            interfaces.append({"name": interface_name, "class_code": class_code,
+                               "class_name": class_names.get(class_code, "other"),
+                               "driver": driver or None, "candidate_modules": candidates,
+                               "status": "bound" if driver else "unbound"})
+        devices.append({"name": name, "vendor_id": vendor, "product_id": product_id,
+                        "manufacturer": read_text(os.path.join(base, "manufacturer"), 160),
+                        "product": read_text(os.path.join(base, "product"), 160),
+                        "interfaces": interfaces})
+        if len(devices) >= 40:
+            break
+    return {"available": True, "devices": devices,
+            "detail": "USB sysfs inventory is read-only. Candidate modules are suggestions only; no driver was loaded."}
+
+
+def format_usb_inventory(result):
+    """Present USB device and interface driver state without overstating missing drivers."""
+    result = result if isinstance(result, dict) else {}
+    lines = ["USB DEVICES AND DRIVER STATUS"]
+    if not result.get("available"):
+        return "\n".join(lines + ["  USB inventory is unavailable on this system."])
+    devices = result.get("devices", [])
+    if not devices:
+        lines.append("  No USB devices reported by sysfs. This is not by itself a hardware fault.")
+    for device in devices:
+        label = " ".join(item for item in (device.get("manufacturer"), device.get("product")) if item)
+        lines.append("  {} [{}:{}] {}".format(device.get("name", "USB device"),
+                     device.get("vendor_id", "????"), device.get("product_id", "????"),
+                     label or "Unnamed device"))
+        for interface in device.get("interfaces", []):
+            driver = interface.get("driver")
+            description = "{} interface {}".format(interface.get("class_name", "other"),
+                                                    interface.get("name", ""))
+            if driver:
+                lines.append("    {} · driver: {}".format(description, driver))
+            elif interface.get("candidate_modules"):
+                lines.append("    {} · no driver currently bound; possible modules: {}".format(
+                    description, ", ".join(interface["candidate_modules"])))
+            else:
+                lines.append("    {} · no driver currently bound; compatible driver not confirmed".format(description))
+    lines += ["", "A USB interface without a bound kernel driver is not automatically faulty: some devices use user-space drivers.",
+              "If a device does not work, check its exact model against Ubuntu's signed driver packages and manufacturer support.",
+              "Paksa only reports module candidates. It does not load/unload drivers, change permissions or install firmware."]
+    return "\n".join(lines)
+
 def collect_hardware():
     return {"cpu": cpu_info(), "memory": memory_info(), "batteries": battery_info(),
-            "temperatures": temperatures(), "disks": disk_health()}
+            "temperatures": temperatures(), "disks": disk_health(), "usb": usb_inventory()}
 
 
 def format_hardware(result):
@@ -132,7 +213,7 @@ def format_hardware(result):
     disks = result.get("disks", [])
     if not disks: lines.append("  SMART data unavailable. Install smartmontools or check device permissions and support.")
     for item in disks: lines.append("  {} · {} · {}".format(item["device"], item["status"].upper(), item["detail"]))
-    lines += ["", "INTERPRETATION", "  SMART status is an overall device self-assessment, not a guarantee against failure.",
+    lines += ["", format_usb_inventory(result.get("usb", {})), "", "INTERPRETATION", "  SMART status is an overall device self-assessment, not a guarantee against failure.",
               "  Temperature thresholds are generic warnings; consult the hardware manufacturer for model-specific limits.",
               "  Missing sensor or battery data is reported as unavailable, not as a hardware fault.",
               "  No tests write to disks, change firmware settings or stress-test hardware."]
