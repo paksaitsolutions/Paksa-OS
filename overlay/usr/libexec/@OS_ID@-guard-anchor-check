@@ -21,6 +21,10 @@ class VerificationError(Exception):
     pass
 
 
+class UnavailableError(Exception):
+    pass
+
+
 def atomic_status(record):
     os.makedirs(STATE, mode=0o700, exist_ok=True)
     fd, temporary = tempfile.mkstemp(prefix=".remote-anchor-status-", dir=STATE)
@@ -72,12 +76,14 @@ def verify_local(receipt_fields, expected_owner=0):
         if (not stat.S_ISREG(info.st_mode) or info.st_uid != expected_owner
                 or info.st_mode & 0o077 or info.st_size > MAX_LOG):
             raise VerificationError("local Guard event log failed ownership, permissions, type or size checks")
-        number, previous, checkpoint_digest = 0, b"", ""
+        number, previous, checkpoint_digest, consumed = 0, b"", "", 0
+        snapshot_size = info.st_size
         with os.fdopen(fd, "rb", closefd=False) as source:
-            while True:
+            while consumed < snapshot_size:
                 raw = source.readline(MAX_LINE + 1)
-                if not raw:
+                if not raw or consumed + len(raw) > snapshot_size:
                     break
+                consumed += len(raw)
                 number += 1
                 if len(raw) > MAX_LINE or not raw.endswith(b"\n"):
                     raise VerificationError(f"malformed local Guard event at line {number}")
@@ -106,16 +112,25 @@ def main():
             "collector_id": "", "device_id": "", "key_id": "", "detail": ""}
     try:
         sender = runpy.run_path(SENDER, run_name="paksa_guard_anchor_library")
-        config = sender["load_config"]()
+        try:
+            config = sender["load_config"]()
+        except sender["AnchorError"] as error:
+            raise UnavailableError(f"remote anchoring is not configured: {error}") from error
         credentials_dir = os.environ.get("CREDENTIALS_DIRECTORY")
         if not credentials_dir:
-            raise VerificationError("systemd receipt verification credential is unavailable")
+            raise UnavailableError("systemd receipt verification credential is unavailable")
         public_key = sender["load_public_key"](f"{credentials_dir}/receipt_public_key")
-        receipt = sender["read_receipt"]()
+        try:
+            receipt = sender["read_receipt"]()
+        except sender["AnchorError"] as error:
+            raise VerificationError(f"stored remote receipt is invalid: {error}") from error
         if receipt is None:
             base.update(result="unavailable", detail="No signed remote receipt has been stored on this device.")
         else:
-            fields = sender["verify_receipt"](receipt, public_key, config)
+            try:
+                fields = sender["verify_receipt"](receipt, public_key, config)
+            except sender["AnchorError"] as error:
+                raise VerificationError(f"stored remote receipt signature or identity is invalid: {error}") from error
             local_events = verify_local(fields)
             age = max(0, now - fields["accepted_at"])
             if age > 26 * 3600:
@@ -131,6 +146,8 @@ def main():
                         local_events=local_events, accepted_at=fields["accepted_at"],
                         collector_id=fields["collector_id"], device_id=fields["device_id"],
                         key_id=fields["key_id"], detail=detail)
+    except UnavailableError as error:
+        base.update(result="unavailable", detail=str(error)[:240])
     except VerificationError as error:
         base.update(result="mismatch", detail=str(error)[:240])
     except Exception as error:
