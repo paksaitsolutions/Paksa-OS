@@ -102,6 +102,14 @@ class MTLSIntegrationTests(unittest.TestCase):
             collector = Collector(root / "collector" / "events.sqlite3",
                 {"key_id": "integration-key-1", "private": receipt_key},
                 {fingerprint: "integration-device"}, "integration-collector")
+            original_accept = collector.accept
+            def traced_accept(device, payload):
+                try:
+                    return original_accept(device, payload)
+                except Exception as error:
+                    print(f"collector rejection detail: {type(error).__name__}: {error}", flush=True)
+                    raise
+            collector.accept = traced_accept
             server = HTTPServer(("127.0.0.1", 0), make_handler(collector, {fingerprint: "integration-device"}))
             server_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             server_context.minimum_version = ssl.TLSVersion.TLSv1_2
