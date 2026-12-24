@@ -5,7 +5,7 @@
   --service     do the jobs that are turned on, until none is left
   --report      write the weekly report now
 Every job is off until the user turns it on. Nothing is overwritten or deleted for good."""
-import contextlib, datetime, fcntl, json, os, signal, subprocess, sys, tempfile, time
+import contextlib, datetime, fcntl, json, os, shutil, signal, subprocess, sys, tempfile, time
 
 sys.path.insert(0, "/usr/lib/@OS_ID@")
 import documents
@@ -310,7 +310,7 @@ def service():
 
 # ---------- Window ----------
 def window():
-    from PyQt6.QtCore import QDate, Qt, QTime
+    from PyQt6.QtCore import QDate, QTimer, Qt, QTime
     from PyQt6.QtGui import QIcon
     from PyQt6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDateEdit, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
                                  QMessageBox, QPushButton, QScrollArea, QTabWidget, QTimeEdit, QVBoxLayout, QWidget)
@@ -462,6 +462,77 @@ def window():
     box4.addWidget(QLabel("Old cache files are usually recreated when needed. Removing them can cause an application to rebuild its cache and may temporarily increase CPU or disk activity."))
     box4.addStretch(1)
     tabs.addTab(page4, QIcon.fromTheme("drive-harddisk"), "Maintenance")
+
+    page5 = QWidget(); box5 = QVBoxLayout(page5); box5.setContentsMargins(20, 16, 20, 16); box5.setSpacing(10)
+    monitor_title = QLabel("Live system performance"); monitor_font = monitor_title.font(); monitor_font.setPointSize(16); monitor_font.setBold(True); monitor_title.setFont(monitor_font); box5.addWidget(monitor_title)
+    monitor_note = QLabel("Read-only telemetry. No process is stopped, reprioritized or disabled."); monitor_note.setWordWrap(True); box5.addWidget(monitor_note)
+    metrics = QLabel("Collecting performance data…"); metrics.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse); box5.addWidget(metrics)
+    process_title = QLabel("Top resource-consuming processes"); process_title.setStyleSheet("font-weight: bold"); box5.addWidget(process_title)
+    process_list = QListWidget(); process_list.setAccessibleName("Top resource-consuming processes"); process_list.setMaximumHeight(190); box5.addWidget(process_list)
+    startup_title = QLabel("Enabled desktop startup applications"); startup_title.setStyleSheet("font-weight: bold"); box5.addWidget(startup_title)
+    startup_list = QListWidget(); startup_list.setAccessibleName("Enabled desktop startup applications"); startup_list.setMaximumHeight(120); box5.addWidget(startup_list)
+    service_title = QLabel("Running system services"); service_title.setStyleSheet("font-weight: bold"); box5.addWidget(service_title)
+    service_list = QListWidget(); service_list.setAccessibleName("Running system services"); service_list.setMaximumHeight(120); box5.addWidget(service_list)
+    service_actions = QHBoxLayout(); refresh_services = QPushButton("Refresh system services"); refresh_user_services = QPushButton("Refresh user services")
+    service_actions.addWidget(refresh_services); service_actions.addWidget(refresh_user_services); service_actions.addStretch(1); box5.addLayout(service_actions)
+    monitor_status = QLabel("CPU usage is measured between refreshes. Process percentages are approximate and may vary with sampling interval."); monitor_status.setWordWrap(True); box5.addWidget(monitor_status)
+    box5.addStretch(1)
+    tabs.addTab(page5, QIcon.fromTheme("utilities-system-monitor"), "Performance")
+
+    previous_sample = [None]
+    def refresh_performance():
+        try:
+            current = performance_snapshot()
+            previous = previous_sample[0]
+            if previous is None:
+                cpu_text = "CPU: measuring…"; process_rows = []; read_rate = write_rate = 0.0
+            else:
+                cpu_text = f"CPU: {cpu_percent(previous['cpu'], current['cpu']):.1f}%"
+                process_rows = process_usage(previous, current)[:8]
+                read_rate, write_rate = io_rates(previous, current)
+            previous_sample[0] = current
+            mem, disk = current["memory"], current["disk"]
+            metrics.setText(
+                f"{cpu_text}\n"
+                f"RAM: {format_bytes(mem['used'])} / {format_bytes(mem['total'])} ({mem['percent']:.1f}%)\n"
+                f"Available RAM: {format_bytes(mem['available'])}\n"
+                f"Swap: {format_bytes(mem['swap_used'])} / {format_bytes(mem['swap_total'])} ({mem['swap_percent']:.1f}%)\n"
+                f"Home filesystem: {format_bytes(disk['used'])} / {format_bytes(disk['total'])} ({disk['percent']:.1f}%) — {format_bytes(disk['free'])} available\n"
+                f"Disk I/O: read {format_bytes(read_rate)}/s · write {format_bytes(write_rate)}/s"
+            )
+            process_list.clear()
+            for item in process_rows:
+                process_list.addItem(f"{item['cpu_percent']:5.1f}% CPU   {format_bytes(item['rss'])} RAM   PID {item['pid']}   {item['name'][:100]}")
+            if not process_rows:
+                process_list.addItem("No process sample available yet.")
+        except (OSError, ValueError, KeyError) as exc:
+            monitor_status.setText(f"Performance data is temporarily unavailable: {type(exc).__name__}")
+
+    def refresh_startup():
+        startup_list.clear()
+        entries = startup_entries()
+        for item in entries[:100]:
+            startup_list.addItem(f"{item['scope']}: {item['name']}")
+        if not entries:
+            startup_list.addItem("No enabled desktop autostart entries found.")
+        elif len(entries) > 100:
+            startup_list.addItem(f"…and {len(entries) - 100} more")
+
+    def refresh_service_list(user=False):
+        service_list.clear()
+        names = running_services(user=user)
+        for name in names[:100]:
+            service_list.addItem(name)
+        if not names:
+            service_list.addItem("No services returned, or systemd is unavailable.")
+        elif len(names) > 100:
+            service_list.addItem(f"…and {len(names) - 100} more")
+
+    refresh_services.clicked.connect(lambda: refresh_service_list(False))
+    refresh_user_services.clicked.connect(lambda: refresh_service_list(True))
+    refresh_startup()
+    refresh_performance()
+    performance_timer = QTimer(tabs); performance_timer.setInterval(2000); performance_timer.timeout.connect(refresh_performance); performance_timer.start()
     tabs.show(); return app.exec()
 
 
