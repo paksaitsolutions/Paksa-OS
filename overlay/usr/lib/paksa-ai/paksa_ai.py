@@ -26,6 +26,7 @@ import urllib.request
 from local_assistance import explain_local_error, interpret_local_request, local_help_text, productivity_openers, search_home
 from knowledge_library import build_selected_context, load_library, make_record, save_library
 from script_review import format_script_report, review_script_file
+from local_provider import build_ollama_payload, list_local_models, recommend_local_model
 
 import keyring
 from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, QProcess, QSettings, QThread, QTimer, Qt, QUrl, pyqtSignal, pyqtSlot
@@ -1544,8 +1545,22 @@ class SettingsDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle('Paksa AI settings')
-        self.setMinimumWidth(440)
-        self.model = QLineEdit(QSettings('PaksaIT', 'PaksaAI').value('model', DEFAULT_MODEL))
+        self.setMinimumWidth(520)
+        settings = QSettings('PaksaIT', 'PaksaAI')
+        self.provider = QComboBox()
+        self.provider.addItem('Cloud — OpenAI / ChatGPT', 'cloud')
+        self.provider.addItem('Local — Ollama on this computer', 'ollama')
+        provider_index = self.provider.findData(settings.value('provider', 'cloud'))
+        self.provider.setCurrentIndex(max(0, provider_index))
+        self.model = QLineEdit(settings.value('model', DEFAULT_MODEL))
+        self.local_model = QComboBox()
+        self.local_model.setEditable(True)
+        self.local_model.addItem(settings.value('local_model', 'qwen2.5:7b'))
+        self.local_model.setCurrentText(settings.value('local_model', 'qwen2.5:7b'))
+        self.refresh_models_button = QPushButton('Find local models')
+        self.refresh_models_button.clicked.connect(self.refresh_local_models)
+        self.recommendation = QLabel('Suggested starting point for this computer: ' + recommend_local_model())
+        self.recommendation.setWordWrap(True)
         self.api_key = QLineEdit()
         self.api_key.setEchoMode(QLineEdit.EchoMode.Password)
         self.api_key.setPlaceholderText('Optional: your personal OpenAI API key')
@@ -1555,16 +1570,19 @@ class SettingsDialog(QDialog):
         except Exception:
             self.api_key.setPlaceholderText('Unlock your desktop keyring before saving a key')
         form = QFormLayout()
-        form.addRow('OpenAI model', self.model)
+        form.addRow('AI provider', self.provider)
+        form.addRow('OpenAI cloud model', self.model)
         form.addRow('Personal API key', self.api_key)
+        form.addRow('Local Ollama model', self.local_model)
+        form.addRow('', self.refresh_models_button)
+        form.addRow('', self.recommendation)
         note = QLabel(
-            'A personal API key is optional. It is stored in the desktop keyring, not in plain text. '
-            'API usage is billed separately. Free local OS tasks do not need a key.'
+            'Cloud requests use your eligible ChatGPT sign-in or personal OpenAI API key. '
+            'Local mode connects only to Ollama at 127.0.0.1:11434; it does not send prompts to OpenAI. '
+            'Ollama and a model must be installed separately. Paksa AI does not download models or expose a remote Ollama URL.'
         )
         note.setWordWrap(True)
-        buttons = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel
-        )
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout = QVBoxLayout(self)
@@ -1572,16 +1590,37 @@ class SettingsDialog(QDialog):
         layout.addWidget(note)
         layout.addWidget(buttons)
 
+    def refresh_local_models(self):
+        try:
+            models = list_local_models()
+            if not models:
+                QMessageBox.information(self, 'No local models', 'Ollama is responding, but no models are installed. Install and pull a model using Ollama, then refresh this list.')
+                return
+            current = self.local_model.currentText().strip()
+            self.local_model.clear()
+            self.local_model.addItems(models)
+            if current in models:
+                self.local_model.setCurrentText(current)
+            QMessageBox.information(self, 'Local models found', 'Found ' + str(len(models)) + ' local model(s).')
+        except (OSError, RuntimeError, ValueError) as exc:
+            QMessageBox.warning(self, 'Ollama unavailable', 'Could not reach the local Ollama service at 127.0.0.1:11434. Start Ollama and try again.\n\n' + str(exc))
+
     def save_settings(self):
         model = self.model.text().strip()
+        local_model = self.local_model.currentText().strip()
         api_key = self.api_key.text().strip()
+        provider = self.provider.currentData()
         if not model:
-            raise ValueError('Enter an OpenAI model name.')
+            raise ValueError('Enter an OpenAI cloud model name.')
+        if provider == 'ollama' and not local_model:
+            raise ValueError('Select or enter a local Ollama model name.')
         if api_key:
             secure_keyring()
             keyring.set_password(KEYRING_SERVICE, KEYRING_USERNAME, api_key)
         settings = QSettings('PaksaIT', 'PaksaAI')
+        settings.setValue('provider', provider)
         settings.setValue('model', model)
+        settings.setValue('local_model', local_model)
 
 
 class ResponseWorker(QThread):
@@ -1654,6 +1693,41 @@ class ResponseWorker(QThread):
             'stream': True,
             'max_output_tokens': 2048,
         }
+        if self.auth_type == 'ollama':
+            try:
+                local_payload = build_ollama_payload(model, messages, payload['instructions'])
+                local_request = urllib.request.Request(
+                    'http://127.0.0.1:11434/api/chat',
+                    data=json.dumps(local_payload).encode('utf-8'),
+                    headers={'Content-Type': 'application/json', 'Accept': 'application/x-ndjson'},
+                    method='POST',
+                )
+                opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                answer_parts = []
+                with opener.open(local_request, timeout=180) as response:
+                    for raw_line in response:
+                        if len(raw_line) > 1024 * 1024:
+                            raise RuntimeError('The local model returned an oversized response chunk.')
+                        if not raw_line.strip():
+                            continue
+                        event = json.loads(raw_line.decode('utf-8'))
+                        if event.get('error'):
+                            raise RuntimeError(str(event['error'])[:500])
+                        message = event.get('message', {})
+                        chunk = message.get('content', '') if isinstance(message, dict) else ''
+                        if isinstance(chunk, str) and chunk:
+                            answer_parts.append(chunk)
+                            self.chunk_received.emit(chunk)
+                        if event.get('done'):
+                            break
+                answer = ''.join(answer_parts)
+                if not answer:
+                    raise RuntimeError('The local model returned no text. Check that the selected model is installed and can run on this computer.')
+                self.succeeded.emit(answer)
+            except Exception as exc:
+                self.failed.emit('Local Ollama request failed: ' + str(exc)[:500] + '. Check that Ollama is running at 127.0.0.1:11434 and the selected model is installed.')
+            return
+
         request = urllib.request.Request(
             API_URL,
             data=json.dumps(payload).encode('utf-8'),
@@ -4621,7 +4695,10 @@ class MainWindow(QMainWindow):
             return
         auth_type = None
         api_key = None
-        if self.chatgpt_profile.get('client_id') and self.chatgpt_profile.get('sharing'):
+        provider = QSettings('PaksaIT', 'PaksaAI').value('provider', 'cloud')
+        if provider == 'ollama':
+            auth_type = 'ollama'
+        elif self.chatgpt_profile.get('client_id') and self.chatgpt_profile.get('sharing'):
             auth_type = 'chatgpt'
         else:
             try:
@@ -4646,7 +4723,7 @@ class MainWindow(QMainWindow):
             self.status.setText('Free local mode — no cloud AI connection')
             self.prompt.clear()
             return
-        model = QSettings('PaksaIT', 'PaksaAI').value('model', DEFAULT_MODEL)
+        model = QSettings('PaksaIT', 'PaksaAI').value('local_model', 'qwen2.5:7b') if auth_type == 'ollama' else QSettings('PaksaIT', 'PaksaAI').value('model', DEFAULT_MODEL)
         user_content = [{'type': 'input_text', 'text': prompt}]
         user_content.extend(self.pending_attachments)
         self.messages.append({'role': 'user', 'content': user_content})
@@ -4658,7 +4735,8 @@ class MainWindow(QMainWindow):
         self.pending_plan_request = bool(planning)
         if planning:
             self.save_plan_button.setEnabled(False)
-        self.status.setText(('Planning with ' if planning else 'Thinking with ') + ('your ChatGPT plan…' if auth_type == 'chatgpt' else 'OpenAI API…'))
+        provider_label = 'local Ollama model…' if auth_type == 'ollama' else 'your ChatGPT plan…' if auth_type == 'chatgpt' else 'OpenAI API…'
+        self.status.setText(('Planning with ' if planning else 'Thinking with ') + provider_label)
         memory_context = '\n'.join(_load_assistant_memory())
         task_context = _load_active_task_context() if QSettings('PaksaIT', 'PaksaAI').value('share_active_task_context', False, type=bool) else ''
         self.worker = ResponseWorker(api_key, model, list(self.messages), auth_type=auth_type, profile=self.chatgpt_profile, memory_context=memory_context, task_context=task_context, security_context=security_context, planning=planning, work_mode=self.work_mode_selector.currentText(), knowledge_context=_load_selected_knowledge_context())
