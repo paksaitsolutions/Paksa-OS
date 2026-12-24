@@ -15,28 +15,28 @@ Deliver a balanced, universal Paksa OS application experience without turning th
 
 ## Phase 0 — Baseline and inventory
 
-**Status: first planning milestone**
+**Status: baseline and first balanced-image pass implemented; clean installed-system measurements remain outstanding**
 
-1. Parse config/packages.list and compare every package against the current Ubuntu 26.04 (resolute) archive.
+1. Parse config/packages.list and config/optional-applications.list; scripts/check.sh --packages checks both lists against the Ubuntu 26.04 (resolute) archive.
 2. Identify packages that are libraries, drivers, services, desktop utilities and user-facing applications.
 3. Record installed size, dependencies, launchers, duplicate functionality and hardware requirements.
 4. Confirm the separate Firefox flow in scripts/25-browser.sh and the Mozilla repository pinning.
 5. Inventory existing Paksa components and their desktop launchers, service units, polkit actions and configuration.
-6. Establish a clean-build baseline: ISO size, installed disk footprint, boot time, memory use and package installation failures.
+6. Establish a clean-build baseline: ISO size, installed disk footprint, boot time, memory use and package installation failures. These runtime measurements require a clean ISO build and installed VM; source-only CI does not provide them.
 
-**Exit criteria:** a reproducible inventory with no unverified package assumptions, and a baseline report from a clean build.
+**Exit criteria:** package manifests and the separately sourced Firefox flow are reproducibly validated. ISO size, installed footprint, boot time, memory use and clean-install failures remain unmeasured until a clean build and VM run are recorded.
 
 ## Phase 1 — Balanced default image
 
-**Priority: highest**
+**Priority: highest — first package selection pass implemented; clean VM validation required before release sign-off**
 
 1. Keep the essential desktop, browser, office, email, PDF, file, archive, media playback, password and system tools.
-2. Review specialist applications currently in the base manifest: GIMP, Kdenlive, OBS Studio, qBittorrent, HomeBank, KRDC, Kamoso, games and other non-essential tools.
-3. Move suitable specialist applications to the optional catalogue. Retain anything required by an existing Paksa workflow or hardware support.
+2. Review specialist applications currently in the base manifest: GIMP, Kdenlive, OBS Studio, qBittorrent, HomeBank, KRDC and games. These eight packages are now in config/optional-applications.list rather than the default manifest.
+3. Move suitable specialist applications to config/optional-applications.list. Retain anything required by an existing Paksa workflow or hardware support. Kamoso remains in the default image for now.
 4. Keep accessibility, language input, printer/scanner support and security components available; do not remove them solely to reduce image size.
-5. Build and test a clean ISO and installed system after each manifest change.
+5. Build and test a clean ISO and installed system after each manifest change. Source-level package validation is automated; a clean installed-system regression run is still required.
 
-**Exit criteria:** all core workflows work after installation; the image and installed footprint are measured; no existing Paksa feature regresses.
+**Exit criteria:** all core workflows work after installation; the image and installed footprint are measured; no existing Paksa feature regresses. Do not mark this phase release-complete until the clean ISO/VM measurements and desktop checks are recorded.
 
 ## Phase 2 — Curated optional application catalogue
 

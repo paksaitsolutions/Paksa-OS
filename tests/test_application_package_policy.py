@@ -1,0 +1,32 @@
+"""Balanced default and optional application package policy tests."""
+import unittest
+from pathlib import Path
+ROOT=Path(__file__).resolve().parents[1]
+def package_names(path):
+    result=[]
+    for line in path.read_text(encoding="utf-8").splitlines():
+        value=line.split("#",1)[0].strip()
+        if value: result.append(value.split()[0])
+    return result
+class ApplicationPackagePolicyTests(unittest.TestCase):
+    def test_no_package_is_in_both_default_and_optional_manifests(self):
+        base=package_names(ROOT/"config/packages.list"); optional=package_names(ROOT/"config/optional-applications.list")
+        self.assertEqual(len(base),len(set(base))); self.assertEqual(len(optional),len(set(optional)))
+        self.assertFalse(set(base)&set(optional))
+    def test_specialist_packages_are_optional_not_default(self):
+        expected={"homebank","gimp","kdenlive","obs-studio","krdc","qbittorrent","kpat","kmines"}
+        self.assertTrue(expected.issubset(set(package_names(ROOT/"config/optional-applications.list"))))
+        self.assertFalse(expected&set(package_names(ROOT/"config/packages.list")))
+    def test_core_desktop_and_protection_remain_default(self):
+        base=set(package_names(ROOT/"config/packages.list"))
+        expected={"dolphin","plasma-desktop","plasma-discover","libreoffice-writer","libreoffice-calc","libreoffice-impress","evolution","okular","clamav","apparmor","ufw","keepassxc","sane-airscan","printer-driver-all","orca","fcitx5"}
+        self.assertTrue(expected.issubset(base))
+    def test_firefox_stays_on_the_separate_mozilla_signed_flow(self):
+        base=set(package_names(ROOT/"config/packages.list")); optional=set(package_names(ROOT/"config/optional-applications.list"))
+        browser=(ROOT/"scripts/25-browser.sh").read_text(encoding="utf-8")
+        self.assertNotIn("firefox",base); self.assertNotIn("firefox",optional)
+        self.assertIn("packages.mozilla.org",browser); self.assertIn("Pin-Priority: -1",browser)
+    def test_package_checker_validates_both_manifests(self):
+        checker=(ROOT/"scripts/check.sh").read_text(encoding="utf-8")
+        self.assertIn("cat config/packages.list config/optional-applications.list",checker)
+if __name__=="__main__": unittest.main()

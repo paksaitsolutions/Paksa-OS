@@ -68,7 +68,7 @@ These are useful, but should not all be installed in the default image.
 | Downloads | qBittorrent | Specialist use; do not make it a default recommendation |
 | Games | KPatience, KMines | Entertainment rather than core productivity |
 
-The current manifest already includes several optional candidates, including GIMP, Kdenlive, OBS Studio, qBittorrent, HomeBank, KRDC and games. The balanced-image work should review these entries and move suitable specialist packages out of the default install only after dependency and user-experience testing. Do not remove packages blindly.
+The first balanced-image pass moves HomeBank, GIMP, Kdenlive, OBS Studio, KRDC, qBittorrent, KPatience and KMines out of the default manifest. Their package IDs are recorded in config/optional-applications.list; KDE Discover remains the package manager. They are not yet presented as a Paksa-curated interactive catalogue. Kamoso, Skanlite, accessibility, language input, printer/scanner support and security components remain in the default image pending hardware and workflow testing.
 
 ## Security and trust requirements
 

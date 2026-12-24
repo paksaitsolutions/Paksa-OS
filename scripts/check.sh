@@ -32,7 +32,7 @@ if python3 -c "import markdown" 2>/dev/null; then t=$(mktemp -d); scripts/build-
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v || fail "regression tests"
 if [ "${1:-}" = --packages ]; then
   source config/os.conf
-  list=$(sed 's/#.*//' config/packages.list | awk 'NF{print $1}' | sort -u)
+  list=$(cat config/packages.list config/optional-applications.list | sed 's/#.*//' | awk 'NF{print $1}' | sort -u)
   found=$(set -o pipefail; for part in "$SUITE"{,-updates}/{main,restricted,universe,multiverse}; do
     curl -fsSL --retry 3 --connect-timeout 20 "$MIRROR/dists/$part/binary-amd64/Packages.gz" | gzip -dc | awk '/^Package: /{print $2}' || exit 1
   done | sort -u) || fail "one or more package indexes could not be downloaded or parsed"

@@ -18,6 +18,7 @@ jobs:
       - run: python3 tests/test_knowledge_library.py
       - run: python3 tests/test_script_review.py
       - run: python3 tests/test_local_provider.py
+      - run: python3 tests/test_application_package_policy.py
       - run: python3 services/paksa-log-collector/tests/test_collector.py
       - run: python3 services/paksa-log-collector/tests/test_endpoint_sender.py
       - run: python3 services/paksa-log-collector/tests/test_anchor_checkpoint.py
