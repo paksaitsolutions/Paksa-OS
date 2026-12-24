@@ -106,5 +106,34 @@ class AnchorTests(unittest.TestCase):
                 MODULE.read_batch(1, "f" * 64, expected_owner=os.getuid())
 
 
+    def test_secure_read_rejects_symlink(self):
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "target"
+            link = Path(folder) / "link"
+            target.write_text("protected", encoding="utf-8")
+            os.chmod(target, 0o600)
+            link.symlink_to(target)
+            with self.assertRaisesRegex(MODULE.AnchorError, "cannot safely open"):
+                MODULE.secure_read(str(link), owner=os.getuid(), max_size=64)
+
+    def test_secure_read_enforces_size_after_open(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "config"
+            path.write_bytes(b"x" * 65)
+            os.chmod(path, 0o600)
+            with self.assertRaisesRegex(MODULE.AnchorError, "too large"):
+                MODULE.secure_read(str(path), owner=os.getuid(), max_size=64)
+
+    def test_secure_read_returns_verified_descriptor_content(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "config"
+            path.write_bytes(b"safe-content")
+            os.chmod(path, 0o600)
+            self.assertEqual(
+                MODULE.secure_read(str(path), owner=os.getuid(), max_size=64),
+                b"safe-content",
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
