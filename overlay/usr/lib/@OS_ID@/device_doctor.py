@@ -97,7 +97,8 @@ def printer_setup_guidance(printer_status):
     transports = set()
     for line in devices if isinstance(devices, list) else []:
         if isinstance(line, str) and ":" in line:
-            scheme = line.split(":", 1)[0].strip().lower()
+            uri = line.strip().split()[-1]
+            scheme = uri.split(":", 1)[0].strip().lower()
             if scheme in ("usb", "ipp", "ipps", "dnssd", "socket", "lpd", "hp"):
                 transports.add(scheme)
     if transports:
