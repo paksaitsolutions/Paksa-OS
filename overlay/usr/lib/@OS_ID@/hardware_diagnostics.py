@@ -194,7 +194,7 @@ def format_usb_inventory(result):
         if details: lines.append("    " + " · ".join(details))
         for issue in device.get("issues", []):
             lines.append("    [{} · {}] {}".format(issue.get("severity", "notice").upper(),
-                           issue.get("code", "usb_diagnostic"), issue.get("detail", "")))
+                           issue.get("code", "usb_diagnostic").upper(), issue.get("detail", "")))
             lines.append("      Suggested check: " + issue.get("action", "Review the device documentation."))
         for interface in device.get("interfaces", []):
             driver = interface.get("driver")
