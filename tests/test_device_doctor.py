@@ -138,6 +138,7 @@ class DeviceDoctorTests(unittest.TestCase):
 
     def test_printer_setup_launch_uses_fixed_command_without_shell(self):
         with patch.object(DOCTOR.shutil, "which", return_value="/usr/bin/system-config-printer"), \
+             patch.object(DOCTOR.os, "access", return_value=True), \
              patch.object(DOCTOR.subprocess, "Popen") as launch:
             result = DOCTOR.launch_printer_setup()
         self.assertTrue(result["started"])
