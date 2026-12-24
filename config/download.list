@@ -1,0 +1,56 @@
+# Apps that every computer gets, but that are not on the ISO, to keep it small. One package per line.
+# The installer downloads them. Without internet they come by themselves after the first start.
+
+# --- Mail, pictures, music, video, documents ---
+evolution
+kleopatra
+vlc
+elisa
+kolourpaint
+skanlite
+kamoso
+pdfarranger
+
+# --- All common audio and video formats, RAR archives ---
+gstreamer1.0-libav
+gstreamer1.0-plugins-bad
+gstreamer1.0-plugins-ugly
+libavcodec-extra
+unrar
+
+# --- More printers ---
+hplip
+printer-driver-gutenprint
+
+# --- Spell checking, and reading text in scans, in more languages ---
+hunspell-ar
+hunspell-de-de
+hunspell-es
+hunspell-fr
+hunspell-hi
+hunspell-it
+hunspell-pt-br
+hunspell-ru
+hunspell-tr
+tesseract-ocr-ara
+tesseract-ocr-urd
+tesseract-ocr-hin
+tesseract-ocr-deu
+tesseract-ocr-fra
+tesseract-ocr-spa
+tesseract-ocr-ita
+tesseract-ocr-por
+tesseract-ocr-rus
+tesseract-ocr-tur
+
+# --- Typing and reading Chinese, Japanese and Korean ---
+fonts-noto-cjk
+fcitx5
+fcitx5-chinese-addons
+fcitx5-mozc
+fcitx5-hangul
+fcitx5-frontend-gtk3
+fcitx5-frontend-gtk4
+fcitx5-frontend-qt6
+kde-config-fcitx5
+im-config

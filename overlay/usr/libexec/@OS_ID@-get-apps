@@ -1,0 +1,34 @@
+#!/bin/sh
+# Installs the apps that are not on the ISO, to keep its download small: /usr/share/@OS_ID@/download-apps.list
+#   installer  run by the installer, inside the new system. Always succeeds: what is missing comes after the first start.
+#   later      run by a timer on the installed computer until everything is there
+#   now        asked for in the Center: also uses a connection that is paid by the amount used
+set -u
+export DEBIAN_FRONTEND=noninteractive LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin
+list=/usr/share/@OS_ID@/download-apps.list wanted=/var/lib/@OS_ID@/apps-wanted now=/run/@OS_ID@-get-apps-now
+get() { apt-get -y -q -o DPkg::Lock::Timeout=600 -o Acquire::Retries=3 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "$@"; }
+work() {
+  dpkg --configure -a   # when the computer was switched off in the middle
+  get update   # one source that is down must not stop the others; without internet, nothing is offered below
+  # One app that is no longer offered must not hold back the others.
+  set --; for p in $(sed 's/#.*//' "$list"); do if apt-cache show "$p" >/dev/null 2>&1; then set -- "$@" "$p"; else echo "Not offered: $p" >&2; fi; done
+  [ $# -gt 0 ] || return 1
+  # Only the download has a time limit. Installing must never be cut off.
+  timeout "$limit" apt-get -y -q -d -o DPkg::Lock::Timeout=600 -o Acquire::Retries=3 install --no-install-recommends "$@" || return 1
+  if ! get install --no-install-recommends "$@"; then
+    failed=; for p; do get install --no-install-recommends "$p" || failed="$failed $p"; done
+    [ -z "$failed" ] || { echo "Not installed:$failed" >&2; return 1; }
+  fi
+  get purge fonts-wqy-microhei || true   # stood in for fonts-noto-cjk on the ISO, and draws Japanese with Chinese shapes
+  rm -f "$wanted"; apt-get clean
+}
+case "${1:-}" in
+  installer) mkdir -p "${wanted%/*}"; : > "$wanted"; limit=2400; work || echo "The other apps come after the first start." >&2; exit 0 ;;
+  now) : > "$now"; exec systemctl start --no-block @OS_ID@-get-apps.service ;;   # does nothing when it is already running
+  later)
+    [ -e "$wanted" ] || exit 0
+    # 1 and 3: NetworkManager knows or thinks that this connection is paid by the amount used
+    if [ ! -e "$now" ]; then case "$(busctl get-property org.freedesktop.NetworkManager /org/freedesktop/NetworkManager org.freedesktop.NetworkManager Metered 2>/dev/null)" in "u 1"|"u 3") echo "Waiting for a connection without a data limit"; exit 0 ;; esac; fi
+    limit=7200; work ;;
+  *) echo "Usage: $0 installer|later|now" >&2; exit 2 ;;
+esac

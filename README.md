@@ -63,7 +63,7 @@ These are implementation goals and current source capabilities, not a claim that
 
 Paksa OS provides a KDE Plasma desktop with taskbar, application launcher, desktop icons, window snapping, coordinated light/dark themes, wallpapers, login screen and boot branding. It includes a live session and a Calamares graphical installer.
 
-The default package manifest includes Evolution, LibreOffice, Okular, PDF tools, PDF Arranger, Kleopatra, Kate, Gwenview, KolourPaint, VLC, Elisa, KDE Connect, Skanlite, KeePassXC, Plasma Vault, Backup, Timeshift and selected utilities. Firefox is installed separately from Mozilla's signed APT repository. Specialist applications such as HomeBank, GIMP, Kdenlive, OBS Studio, KRDC, qBittorrent and selected games are kept out of the default image and listed in [config/optional-applications.list](config/optional-applications.list) for installation when needed. Descriptive catalogue metadata is maintained in [config/optional-applications.json](config/optional-applications.json). The base image package set is defined in [config/packages.list](config/packages.list).
+Every installed computer gets Evolution, LibreOffice, Okular, PDF tools, PDF Arranger, Kleopatra, Kate, Gwenview, KolourPaint, VLC, Elisa, KDE Connect, Skanlite, KeePassXC, Plasma Vault, Backup, Timeshift and selected utilities. Firefox is installed separately from Mozilla's signed APT repository. Specialist applications such as HomeBank, GIMP, Kdenlive, OBS Studio, KRDC, qBittorrent and selected games are kept out of the default image and listed in [config/optional-applications.list](config/optional-applications.list) for installation when needed. Descriptive catalogue metadata is maintained in [config/optional-applications.json](config/optional-applications.json). [config/packages.list](config/packages.list) defines what is on the ISO, and [config/download.list](config/download.list) what the installer downloads to keep the ISO small.
 
 ![Paksa OS Center](docs/images/center.png)
 
@@ -249,10 +249,16 @@ For video editing, use at least 8 GB RAM. Real hardware compatibility depends on
 ### Download
 
 1. Open the [latest release](https://github.com/paksaitsolutions/Paksa-OS/releases/latest).
-2. Download all parts of the ISO. GitHub allows files of up to 2 GB, so the ISO comes in parts.
-3. Join and check them as the release describes: one command on Windows, Linux or macOS.
+2. Download the file that ends in `.iso` and check it as the release describes.
 
-If a release only shows "Source code", it was made by hand without an ISO. Choose one with files that end in `.iso.001` and `.iso.002`.
+If a release only shows "Source code", it was made by hand without an ISO. Choose another one.
+
+### What the installer downloads
+
+The ISO has everything to start, protect and install the system, with Firefox and LibreOffice. It leaves out other apps so that it stays under 2 GB, the most that GitHub allows: mail, media players, more video formats, more printers, and more languages for spell checking, scans and typing. The list is [config/download.list](https://github.com/paksaitsolutions/Paksa-OS/blob/main/config/download.list).
+
+- **With internet:** the installer downloads them from Ubuntu's signed archive, so installing takes longer.
+- **Without internet, or on a slow connection:** the system installs without them. They come by themselves when the installed computer is online, but not over a connection with a data limit. To start it yourself, choose **Download now** in Paksa OS Center.
 
 ### Build with GitHub Actions
 

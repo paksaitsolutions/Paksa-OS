@@ -1,0 +1,13 @@
+# Firmware for phones, boards, routers and data centre switches. No PC that runs this system can use it, and it takes almost 300 MB.
+path-exclude=/usr/lib/firmware/qcom/*
+path-exclude=/usr/lib/firmware/mellanox/*
+path-exclude=/usr/lib/firmware/mrvl/prestera/*
+path-exclude=/usr/lib/firmware/mediatek/mt7996/*
+path-exclude=/usr/lib/firmware/ath11k/IPQ*
+path-exclude=/usr/lib/firmware/ath11k/QCN9074/*
+path-exclude=/usr/lib/firmware/ath11k/WCN6750/*
+path-exclude=/usr/lib/firmware/ath10k/WCN3990/*
+path-exclude=/usr/lib/firmware/ath12k/QCN9274/*
+# KDE's own wallpaper for extra wide screens and phones
+path-exclude=/usr/share/wallpapers/Next/contents/images*/1440x2960.*
+path-exclude=/usr/share/wallpapers/Next/contents/images*/7680x2160.*

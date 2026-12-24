@@ -31,6 +31,7 @@ Stop here if Wi-Fi, the screen or the keyboard doesn't work.
 | ☐ | Do this | It works if |
 |---|---|---|
 | ☐ | Open **Install Paksa OS** and choose the right disk and **Encrypt system** | The summary shows the disk that you meant |
+| ☐ | Stay connected to the internet while it installs. Write down how many minutes it takes | It downloads your apps and finishes without an error |
 | ☐ | Finish, restart and remove the stick | It asks for the disk password, then shows the login |
 | ☐ | Log in | The desktop and the **First steps** window appear |
 
@@ -41,6 +42,7 @@ Stop here if Wi-Fi, the screen or the keyboard doesn't work.
 | ☐ | Close the lid or choose Sleep, wait a minute, wake it up | The screen is locked, and Wi-Fi and sound work again |
 | ☐ | Restart twice | It starts every time. Write down how many seconds it takes |
 | ☐ | Print a page, and connect a Bluetooth device, if you have them | Both work |
+| ☐ | Look for **VLC** and **Evolution** in the start menu | Both are there |
 | ☐ | Open a Word or Excel file, change it and save it | It looks right |
 | ☐ | Use it on battery for half an hour, if it is a laptop | The battery level drops slowly, and the fan stays quiet |
 

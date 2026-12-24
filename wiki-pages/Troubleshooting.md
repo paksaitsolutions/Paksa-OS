@@ -89,6 +89,14 @@ Check server hostname, port, CA trust and optional client certificate/key pairin
 - **Selected-window capture unavailable:** the portal/backend must support user-selected window capture. It intentionally does not fall back to full-screen capture.
 - **Voice fails:** check microphone/output device and cloud service access.
 
+## Mail, media or other apps are missing after installation
+
+They are not on the ISO and come over the internet. Open Paksa OS Center: it shows **Some apps are not here yet** until they are installed. Connect to the internet and choose **Download now**. To see why it doesn't work:
+
+```bash
+journalctl -u paksa-get-apps
+```
+
 ## Report a bug
 
 Include exact steps, expected and actual behavior, Paksa OS version, hardware model, firmware mode, VM/physical status, live/installed status and sanitized logs. Never include passwords, API keys, private signing keys or personal documents.

@@ -4,6 +4,7 @@ Rectangle {
     id: show
     color: "#060d16"
     property var lines: [
+        "Connected to the internet? Mail, media and other apps are downloading now. Otherwise they come after the first start",
         "Press the Windows key to open the start menu and search",
         "Get more apps from Discover, the app store in the taskbar",
         "Drag a window to a screen edge to snap it into place",

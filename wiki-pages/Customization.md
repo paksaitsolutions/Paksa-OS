@@ -24,7 +24,7 @@ Changing the Ubuntu suite is not a branding-only change. Update the package mani
 
 ## Package manifest
 
-Edit `config/packages.list`, one APT package name per line. Lines beginning with `#` are comments.
+Edit `config/packages.list` for what is on the ISO, and `config/download.list` for what the installer downloads. Write one APT package name per line. Lines beginning with `#` are comments.
 
 Validate syntax and duplicate entries:
 

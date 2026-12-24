@@ -1,4 +1,5 @@
-# One package per line. Add or remove apps here, then rebuild.
+# What is on the ISO. One package per line. Add or remove apps here, then rebuild.
+# The ISO must stay under 2 GB, the most that GitHub allows for a download. Big apps that are not needed to start, protect or install the system go in download.list.
 
 # --- Kernel, drivers, boot ---
 linux-image-generic-hwe-26.04
@@ -74,8 +75,6 @@ avahi-daemon
 libnss-mdns
 cups
 printer-driver-all
-printer-driver-gutenprint
-hplip
 sane-airscan
 fprintd
 libpam-fprintd
@@ -150,7 +149,7 @@ flatpak
 # --- Fonts ---
 fonts-inter
 fonts-noto-core
-fonts-noto-cjk
+fonts-wqy-microhei        # a small font for Chinese, Japanese and Korean; the full one is in download.list
 fonts-noto-color-emoji
 fonts-jetbrains-mono
 fonts-liberation
@@ -166,16 +165,6 @@ python3-pikepdf
 ocrmypdf
 tesseract-ocr-eng
 tesseract-ocr-osd
-tesseract-ocr-ara
-tesseract-ocr-urd
-tesseract-ocr-hin
-tesseract-ocr-deu
-tesseract-ocr-fra
-tesseract-ocr-spa
-tesseract-ocr-ita
-tesseract-ocr-por
-tesseract-ocr-rus
-tesseract-ocr-tur
 ghostscript
 poppler-utils
 libnss3-tools
@@ -198,11 +187,7 @@ ark
 7zip
 gwenview
 okular
-pdfarranger
 kde-spectacle
-kamoso
-vlc
-elisa
 partitionmanager
 filelight
 kdeconnect
@@ -213,29 +198,11 @@ libreoffice-draw
 libreoffice-math
 libreoffice-kf6
 
-evolution
-kleopatra
-kolourpaint
-skanlite
 hunspell-en-us
-hunspell-ar
-hunspell-de-de
-hunspell-es
-hunspell-fr
-hunspell-hi
-hunspell-it
-hunspell-pt-br
-hunspell-ru
-hunspell-tr
 plasma-browser-integration
 
-# --- Play common audio and video formats, open common archives ---
-gstreamer1.0-libav
+# --- Play common audio and video formats ---
 gstreamer1.0-plugins-good
-gstreamer1.0-plugins-bad
-gstreamer1.0-plugins-ugly
-libavcodec-extra
-unrar
 
 # --- Security, passwords, backup ---
 clamav
@@ -259,14 +226,3 @@ calamares
 qml6-module-qtquick
 qml6-module-qtquick-controls
 squashfs-tools
-
-# --- Typing in Chinese, Japanese and Korean ---
-fcitx5
-fcitx5-chinese-addons
-fcitx5-mozc
-fcitx5-hangul
-fcitx5-frontend-gtk3
-fcitx5-frontend-gtk4
-fcitx5-frontend-qt6
-kde-config-fcitx5
-im-config

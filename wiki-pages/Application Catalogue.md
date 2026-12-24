@@ -88,7 +88,7 @@ The Applications tab reads the packaged JSON catalogue and optional package allo
 
 ## Software catalogue implementation rules
 
-- Treat config/packages.list as the authoritative base-image package manifest.
+- Treat config/packages.list and config/download.list together as the authoritative manifest of the default applications. The first is on the ISO, the second is downloaded during installation or after the first start.
 - Treat config/optional-applications.json as descriptive catalogue metadata and config/optional-applications.list as the package-ID allowlist; automated tests require an exact one-to-one match.
 - Catalogue publisher, license and permission fields are disclosure prompts, not claims of independent certification; verify actual package metadata at install time.
 - Keep separately sourced Firefox installation in scripts/25-browser.sh; do not add a duplicate Firefox package line without reviewing the Mozilla pinning logic.

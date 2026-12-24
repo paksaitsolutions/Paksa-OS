@@ -1,7 +1,7 @@
 #!/bin/sh
 set -e
 if [ "$1" = remove ]; then
-  systemctl disable @OS_ID@-app-store.timer clamav-freshclam-once.timer || true
+  systemctl disable @OS_ID@-app-store.timer @OS_ID@-get-apps.timer clamav-freshclam-once.timer || true
   systemctl disable --now @OS_ID@-usb-lock.service @OS_ID@-guard.service @OS_ID@-guard-verify.timer @OS_ID@-policy.service @OS_ID@-policy.path @OS_ID@-log-sender.service @OS_ID@-family.service @OS_ID@-console-server.service @OS_ID@-console-agent.service || true
   rm -rf /var/lib/@OS_ID@/enabled
   systemctl --global disable @OS_ID@-alerts.timer @OS_ID@-usb-blocked.path @OS_ID@-storage-blocked.path @OS_ID@-decoys.service @OS_ID@-guard-notice.path @OS_ID@-jobs.service @OS_ID@-backup.timer || true

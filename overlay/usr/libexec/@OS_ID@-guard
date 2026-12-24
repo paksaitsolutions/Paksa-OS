@@ -653,6 +653,7 @@ def verify():
     changed = []
     for line in out.splitlines():
         m = re.match(r"(\S+)\s+(c )?\s*(/.*)$", line)
+        if m and m[1] == "missing" and "/lib/firmware/" in m[3]: continue  # left out on purpose: /etc/dpkg/dpkg.cfg.d/@OS_ID@-firmware
         if m and (m[1][2:3] == "5" or m[1] == "missing") and not m[2] and re.match(r"/(usr/)?(s?bin|lib|lib64|libexec)/|/boot/", m[3]) and not m[3].endswith((".pyc", ".cache")): changed.append(m[3])
     key = f"{STATE}/verified"; known = read(key).split("\n")
     new = [f for f in changed if f not in known]

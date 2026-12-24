@@ -1,0 +1,10 @@
+[Unit]
+Description=Download the apps that are not on the ISO, retrying until online
+ConditionPathExists=/var/lib/@OS_ID@/apps-wanted
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=10min
+
+[Install]
+WantedBy=timers.target

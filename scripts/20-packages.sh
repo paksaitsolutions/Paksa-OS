@@ -5,6 +5,7 @@ mount_fs
 say "Preparing package manager"
 # Keep services from starting while we build.
 printf '#!/bin/sh\nexit 101\n' > "$FS/usr/sbin/policy-rc.d"; chmod +x "$FS/usr/sbin/policy-rc.d"
+install -Dm644 "$ROOT/overlay/etc/dpkg/dpkg.cfg.d/@OS_ID@-firmware" "$FS/etc/dpkg/dpkg.cfg.d/$OS_ID-firmware"
 echo force-unsafe-io > "$FS/etc/dpkg/dpkg.cfg.d/build-speed"
 # Ubuntu's Firefox package is only a pointer to Snap, which this OS does not use.
 cat > "$FS/etc/apt/preferences.d/no-snap" <<'P'

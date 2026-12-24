@@ -13,12 +13,19 @@ class ApplicationPackagePolicyTests(unittest.TestCase):
         base=package_names(ROOT/"config/packages.list"); optional=package_names(ROOT/"config/optional-applications.list")
         self.assertEqual(len(base),len(set(base))); self.assertEqual(len(optional),len(set(optional)))
         self.assertFalse(set(base)&set(optional))
+    def test_downloaded_apps_are_listed_once_and_the_essentials_are_on_the_iso(self):
+        base=set(package_names(ROOT/"config/packages.list")); later=package_names(ROOT/"config/download.list")
+        self.assertEqual(len(later),len(set(later))); self.assertFalse(set(later)&base)
+        self.assertFalse(set(later)&set(package_names(ROOT/"config/optional-applications.list")))
+        # To start, connect, protect, back up and write a document without internet
+        self.assertTrue({"calamares","network-manager","linux-firmware","ufw","apparmor","clamav","restic","libreoffice-writer","fonts-wqy-microhei"}<=base)
+        script=(ROOT/"scripts/package.sh").read_text(encoding="utf-8"); self.assertIn("config/download.list",script); self.assertIn("optional-applications.{json,list}",script)
     def test_specialist_packages_are_optional_not_default(self):
         expected={"homebank","gimp","kdenlive","obs-studio","krdc","qbittorrent","kpat","kmines"}
         self.assertTrue(expected.issubset(set(package_names(ROOT/"config/optional-applications.list"))))
         self.assertFalse(expected&set(package_names(ROOT/"config/packages.list")))
     def test_core_desktop_and_protection_remain_default(self):
-        base=set(package_names(ROOT/"config/packages.list"))
+        base=set(package_names(ROOT/"config/packages.list"))|set(package_names(ROOT/"config/download.list"))
         expected={"dolphin","plasma-desktop","plasma-discover","libreoffice-writer","libreoffice-calc","libreoffice-impress","evolution","okular","clamav","apparmor","ufw","keepassxc","sane-airscan","printer-driver-all","orca","fcitx5"}
         self.assertTrue(expected.issubset(base))
     def test_firefox_stays_on_the_separate_mozilla_signed_flow(self):
@@ -45,5 +52,5 @@ class ApplicationPackagePolicyTests(unittest.TestCase):
 
     def test_package_checker_validates_both_manifests(self):
         checker=(ROOT/"scripts/check.sh").read_text(encoding="utf-8")
-        self.assertIn("cat config/packages.list config/optional-applications.list",checker)
+        self.assertIn("cat config/packages.list config/download.list config/optional-applications.list",checker)
 if __name__=="__main__": unittest.main()

@@ -40,6 +40,7 @@ case "${1:-}" in
   guard-stop|guard-continue) exec /usr/libexec/@OS_ID@-guard --resolve "${1#guard-}" "${2:?}" ;;
   network-off) exec nmcli networking off ;;   # stays off after a restart
   network-on) exec nmcli networking on ;;
+  get-apps) exec /usr/libexec/@OS_ID@-get-apps now ;;
   clean-up)
     apt-get clean
     apt-get -y autoremove

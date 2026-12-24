@@ -3,10 +3,16 @@
 ## Download the ISO
 
 1. Open the [latest release](https://github.com/paksaitsolutions/Paksa-OS/releases/latest).
-2. Download all parts of the ISO. GitHub allows files of up to 2 GB, so the ISO comes in parts.
-3. Join and check them as the release describes: one command on Windows, Linux or macOS.
+2. Download the file that ends in `.iso` and check it as the release describes.
 
-If a release only shows "Source code", it was made by hand without an ISO. Choose one with files that end in `.iso.001` and `.iso.002`.
+If a release only shows "Source code", it was made by hand without an ISO. Choose another one.
+
+### What the installer downloads
+
+The ISO has everything to start, protect and install the system, with Firefox and LibreOffice. It leaves out other apps so that it stays under 2 GB, the most that GitHub allows: mail, media players, more video formats, more printers, and more languages for spell checking, scans and typing. The list is [config/download.list](https://github.com/paksaitsolutions/Paksa-OS/blob/main/config/download.list).
+
+- **With internet:** the installer downloads them from Ubuntu's signed archive, so installing takes longer.
+- **Without internet, or on a slow connection:** the system installs without them. They come by themselves when the installed computer is online, but not over a connection with a data limit. To start it yourself, choose **Download now** in Paksa OS Center.
 
 ## Build an ISO with GitHub Actions
 

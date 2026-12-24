@@ -2,7 +2,7 @@
 
 ## Prepare installation media
 
-1. [Download the ISO](Download-and-Verify) and join its parts.
+1. [Download the ISO](Download-and-Verify) and check it.
 2. Verify its checksum and GitHub provenance.
 3. Use [balenaEtcher](https://etcher.balena.io) or [Rufus](https://rufus.ie) to write the ISO to a USB drive.
 4. Confirm the target USB device. Writing the image erases the selected drive.
@@ -19,6 +19,8 @@
 The live session is intended for evaluation without installing to the internal disk. Do not start the installer until you are ready to make disk changes.
 
 ## Install with Calamares
+
+Connect to the internet first, if you can. The installer then also downloads mail, media and other apps. Without internet they come after the first start.
 
 1. Open **Install Paksa OS** from the live desktop.
 2. Select language, locale and keyboard options.

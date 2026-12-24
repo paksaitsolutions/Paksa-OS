@@ -58,6 +58,8 @@ find "$T" -type f -exec sed -i -e "s|@OS_NAME@|$OS_NAME|g; s|@OS_ID@|$OS_ID|g; s
 
 # Artwork
 S="$D/usr/share/$OS_ID"; install -d "$S"
+install -m644 "$ROOT/config/download.list" "$S/download-apps.list"
+install -m644 "$ROOT"/config/optional-applications.{json,list} "$S/"   # the Applications page of the Center
 install -m644 "$ART"/{logo.svg,grub.png,watermark.png,wallpaper-dark.jpg} "$S/"
 install -Dm644 "$ART/logo.svg" "$D/usr/share/icons/hicolor/scalable/apps/$OS_ID.svg"
 for v in light dark; do

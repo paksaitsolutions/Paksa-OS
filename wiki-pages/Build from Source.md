@@ -19,7 +19,7 @@ git clone https://github.com/paksaitsolutions/Paksa-OS.git
 cd Paksa-OS
 ```
 
-Review `config/os.conf`, `config/packages.list`, and the `overlay/` tree before building.
+Review `config/os.conf`, `config/packages.list`, `config/download.list`, and the `overlay/` tree before building.
 
 ## Run source checks
 
@@ -87,7 +87,7 @@ The helper expects `/usr/share/ovmf/OVMF.fd` and creates a 40 GB virtual disk if
 
 - **Checks:** runs on pushes to `main` and pull requests.
 - **Validate Paksa AI:** validates/compiles the assistant source when relevant files change.
-- **Build ISO:** manually triggered; builds the ISO, creates build provenance and, on `main`, puts the ISO on the Releases page in parts of less than 2 GB.
+- **Build ISO:** manually triggered; builds the ISO, creates build provenance and, on `main`, puts the ISO on the Releases page. GitHub does not accept files of 2 GB or more.
 - **Publish updates:** builds the desktop package, then uses a protected environment to sign and publish the APT repository.
 - **Website:** builds the documentation from `wiki-pages/` and deploys it to GitHub Pages.
 

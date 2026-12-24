@@ -1,0 +1,11 @@
+[Unit]
+Description=Download the apps that are not on the ISO
+ConditionPathExists=/var/lib/@OS_ID@/apps-wanted
+ConditionKernelCommandLine=!boot=casper
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/@OS_ID@-get-apps later
+Nice=10
+IOSchedulingClass=idle

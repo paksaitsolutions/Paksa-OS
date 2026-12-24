@@ -23,7 +23,7 @@ for u in @OS_ID@-guard.service @OS_ID@-guard-verify.timer @OS_ID@-guard-log-chec
   [ -e "/var/lib/@OS_ID@/enabled/$u" ] || { systemctl enable "$u"; : > "/var/lib/@OS_ID@/enabled/$u"; new="$new $u"; }
 done
 if [ -z "${2:-}" ]; then
-  systemctl enable @OS_ID@-app-store.timer clamav-freshclam-once.timer
+  systemctl enable @OS_ID@-app-store.timer @OS_ID@-get-apps.timer clamav-freshclam-once.timer
 else
   update-initramfs -u
   if [ -e /boot/grub/grub.cfg ]; then update-grub; fi

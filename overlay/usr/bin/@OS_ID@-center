@@ -16,6 +16,7 @@ POLICY = f"/var/lib/{OS_ID}/policy/status.json"  # only on computers that a comp
 LOGIN = f"/var/lib/{OS_ID}/company-login.json"  # only on computers that joined a company
 CONSOLE = f"/var/lib/{OS_ID}/console.json"
 STORAGE_BLOCKED = f"/run/{OS_ID}-usb-storage/blocked"
+APPS_WANTED = f"/var/lib/{OS_ID}/apps-wanted"  # there until the apps that are not on the ISO are installed
 LIVE = "boot=casper" in open("/proc/cmdline").read()
 
 CATALOGUE_FILE = f"/usr/share/{OS_ID}/optional-applications.json"
@@ -402,6 +403,8 @@ class Center(QWidget):
             return self.tabs.setCurrentIndex(SECURITY_TAB)
         if command == "attacks":
             return self.tabs.setCurrentIndex(ATTACKS_TAB)
+        if not shutil.which(command[0]) and os.path.exists(APPS_WANTED):
+            return QMessageBox.information(self, OS_NAME, "This app is still being downloaded. It appears in the start menu by itself.")
         if not shutil.which(command[0]):
             return QMessageBox.warning(self, OS_NAME, f"{command[0]} is not installed. You can get it from Discover.")
         if command[0] in ("pkexec", "powerprofilesctl", f"/usr/libexec/{OS_ID}-boot-menu"):  # look again afterwards
@@ -486,6 +489,7 @@ class Center(QWidget):
         steps = QPushButton(QIcon.fromTheme("checkmark"), "First steps"); steps.clicked.connect(self.first_steps); steps.setVisible(not LIVE)
         head.addWidget(logo); head.addSpacing(8); head.addWidget(title, 1); head.addWidget(steps); box.addLayout(head)
         self.status = Card(self.launch); self.status.setVisible(not LIVE); box.addWidget(self.status)
+        self.apps = Card(self.launch); self.apps.hide(); box.addWidget(self.apps)
         tiles = [
             ("firefox", "Browse the web", ["firefox"]), ("evolution", "Email and calendar", ["evolution"]),
             ("plasmadiscover", "Get apps", ["plasma-discover"]), ("libreoffice-writer", "Write a document", ["libreoffice", "--writer"]),
@@ -500,6 +504,7 @@ class Center(QWidget):
         ]
         if LIVE:
             tiles[7] = (f"/usr/share/{OS_ID}/logo.svg", f"Install {OS_NAME}", ["sudo", "-E", "calamares"])
+            tiles = [t for t in tiles if t[2] == "phone" or shutil.which(t[2][0])]  # the others come with the installation
         grid = QGridLayout(); grid.setSpacing(10)
         for i, (icon, text, command) in enumerate(tiles):
             tile = QToolButton(); tile.setText(text); tile.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
@@ -565,6 +570,10 @@ class Center(QWidget):
 
     def refresh(self, *_):
         self.show_attacks()
+        self.apps.setVisible(os.path.exists(APPS_WANTED) and not LIVE)
+        working = run("systemctl", "is-active", f"{OS_ID}-get-apps.service").strip() == "activating"
+        self.apps.show_result(INFO, "Your other apps are being downloaded" if working else "Some apps are not here yet", "Mail, video, music and other apps come by themselves when you are online. You can keep working.",
+                              None if working else "Download now", ["pkexec", HELPER, "get-apps"])
         if self.checker and self.checker.isRunning(): return
         self.warnings = [0, 0]; self.checker = Checker(self)
         self.checker.result.connect(self.show_check); self.checker.finished.connect(self.show_summary); self.checker.start()

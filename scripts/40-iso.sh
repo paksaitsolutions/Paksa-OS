@@ -19,9 +19,9 @@ chroot "$FS" ldconfig; touch -r "$FS/usr" "$FS/etc/.updated" "$FS/var/.updated"
 say "Compressing the system"
 # zstd is slightly bigger than xz, but starts and installs much faster
 if [ "${FAST:-0}" = 1 ]; then comp=(-comp zstd -Xcompression-level 3); else comp=(-comp zstd -b 1M -Xcompression-level 19); fi
-# Leave out the contents, not the folders, of the runtime directories.
+# Leave out the contents, not the folders, of the runtime directories. The installer copies the initrd from the ISO.
 mksquashfs "$FS" "$ISO/casper/filesystem.squashfs" -noappend -no-progress -wildcards "${comp[@]}" \
-  -e 'proc/*' 'sys/*' 'dev/*' 'run/*' | tail -3
+  -e 'proc/*' 'sys/*' 'dev/*' 'run/*' 'boot/initrd.img-*' | tail -3
 kver=$(ls "$FS/lib/modules" | sort -V | tail -1)
 cp "$FS/boot/vmlinuz-$kver" "$ISO/casper/vmlinuz"; cp "$FS/boot/initrd.img-$kver" "$ISO/casper/initrd"
 chroot "$FS" dpkg-query -W --showformat='${Package} ${Version}\n' > "$ISO/casper/filesystem.manifest"
@@ -80,3 +80,4 @@ xorriso -as mkisofs -quiet -r -J -joliet-long -iso-level 3 -V "$vol" -o "$file" 
   -eltorito-alt-boot -e '--interval:appended_partition_2:::' -no-emul-boot "$ISO"
 (cd "$OUT" && sha256sum "$(basename "$file")" > "$(basename "$file").sha256")
 ls -lh "$file"
+[ "$(stat -c %s "$file")" -lt 2147483648 ] || echo "WARNING: this is 2 GB or more, too big for a GitHub release. Move big apps from config/packages.list to config/download.list"
