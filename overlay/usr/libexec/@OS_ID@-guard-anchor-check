@@ -62,14 +62,14 @@ def valid_event(event, number, previous):
             and event.get("previous") == hashlib.sha256(previous).hexdigest())
 
 
-def verify_local(receipt_fields):
+def verify_local(receipt_fields, expected_owner=0):
     try:
         fd = os.open(LOG, os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0))
     except FileNotFoundError as error:
         raise VerificationError("local Guard event log is missing") from error
     try:
         info = os.fstat(fd)
-        if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != expected_owner
                 or info.st_mode & 0o077 or info.st_size > MAX_LOG):
             raise VerificationError("local Guard event log failed ownership, permissions, type or size checks")
         number, previous, checkpoint_digest = 0, b"", ""
