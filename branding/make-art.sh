@@ -56,8 +56,9 @@ if compgen -G 'custom/*' >/dev/null; then cp custom/* out/; fi
 rsvg-convert -w 256 out/logo.svg -o out/logo-256.png
 rsvg-convert -w 128 out/logo.svg -o out/logo-128.png
 # Boot splash: logo with the name under it
-convert -background none -fill white -font Inter-Semi-Bold -pointsize 30 "label:$OS_NAME" out/name.png 2>/dev/null \
- || convert -background none -fill white -pointsize 30 "label:$OS_NAME" out/name.png
+# By file: ImageMagick does not know the font by its name on every computer.
+font=$(find /usr/share/fonts -name 'Inter-SemiBold.*' -print -quit); [ -n "$font" ] || { echo "Install the package fonts-inter." >&2; exit 1; }
+convert -background none -fill white -font "$font" -pointsize 30 "label:$OS_NAME" out/name.png
 convert -background none out/logo-128.png -size 1x22 xc:none out/name.png -gravity center -append out/watermark.png
 convert out/wallpaper-dark.jpg -resize 1200x675 -crop 1000x500+100+130 +repage out/welcome.png
 convert out/wallpaper-dark.jpg -resize 1920x1080 out/grub.png
