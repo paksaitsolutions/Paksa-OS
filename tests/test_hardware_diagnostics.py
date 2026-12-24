@@ -140,4 +140,53 @@ class HardwareDiagnosticsTests(unittest.TestCase):
         self.assertIn("No readable temperature sensors", report)
         self.assertIn("SMART data unavailable", report)
 
+
+    def test_camera_inventory_reports_video_node_driver_and_user_access(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "video4linux"
+            dev = Path(directory) / "dev"
+            device = root / "video0"
+            device.mkdir(parents=True)
+            dev.mkdir()
+            (device / "name").write_text("Integrated Webcam")
+            hardware = Path(directory) / "pci"
+            hardware.mkdir()
+            driver = hardware / "drivers" / "uvcvideo"
+            driver.mkdir(parents=True)
+            (device / "device").symlink_to(hardware, target_is_directory=True)
+            (hardware / "driver").symlink_to(driver, target_is_directory=True)
+            with patch.object(HARDWARE.os, "stat", return_value=type("Info", (), {"st_mode": 0o020000})()), \\
+                 patch.object(HARDWARE.os, "access", side_effect=[True, True]):
+                result = HARDWARE.camera_inventory(str(root), str(dev))
+        self.assertTrue(result["available"])
+        self.assertEqual(result["devices"][0]["name"], "Integrated Webcam")
+        self.assertEqual(result["devices"][0]["driver"], "uvcvideo")
+        self.assertTrue(result["devices"][0]["node_present"])
+        self.assertTrue(result["devices"][0]["readable"])
+        self.assertTrue(result["devices"][0]["writable"])
+
+    def test_camera_inventory_reports_restricted_permissions_without_claiming_hardware_fault(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "video4linux"
+            root.mkdir()
+            (root / "video2").mkdir()
+            with patch.object(HARDWARE.os, "stat", side_effect=FileNotFoundError()), \\
+                 patch.object(HARDWARE.os, "access", return_value=False):
+                result = HARDWARE.camera_inventory(str(root), directory)
+        report = HARDWARE.format_camera_inventory(result)
+        self.assertIn("not readable", report)
+        self.assertIn("permissions or policy may restrict access", report)
+        self.assertIn("not proof of hardware failure", report)
+        self.assertIn("never opens the camera", report)
+
+    def test_camera_inventory_handles_empty_and_unavailable_sysfs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            result = HARDWARE.camera_inventory(directory, directory)
+        self.assertTrue(result["available"])
+        self.assertEqual(result["devices"], [])
+        self.assertIn("does not prove", HARDWARE.format_camera_inventory(result))
+        unavailable = HARDWARE.camera_inventory("/path/that/does/not/exist")
+        self.assertFalse(unavailable["available"])
+        self.assertIn("could not be determined", HARDWARE.format_camera_inventory(unavailable))
+
 if __name__ == "__main__": unittest.main()
