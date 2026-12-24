@@ -7,6 +7,7 @@ from collections import defaultdict
 MAX_FILES = 10000
 MAX_DEPTH = 12
 MAX_HASH_BYTES = 64 * 1024 * 1024
+MAX_TOTAL_HASH_BYTES = 256 * 1024 * 1024
 CHUNK_SIZE = 1024 * 1024
 
 
@@ -81,11 +82,16 @@ def scan_storage(root, max_files=MAX_FILES):
             break
     largest.sort(key=lambda item: (item["size"], item["path"]), reverse=True)
     duplicates = []
+    hashed_bytes = 0
     for size, paths in by_size.items():
         if len(paths) < 2:
             continue
         groups = defaultdict(list)
         for path in paths:
+            if hashed_bytes + size > MAX_TOTAL_HASH_BYTES:
+                skipped += 1
+                continue
+            hashed_bytes += size
             try:
                 digest = _digest(path, size)
             except OSError:
@@ -106,4 +112,5 @@ def scan_storage(root, max_files=MAX_FILES):
         "largest": largest[:20],
         "duplicates": duplicates[:100],
         "max_hash_bytes": MAX_HASH_BYTES,
+        "hash_bytes_processed": hashed_bytes,
     }
