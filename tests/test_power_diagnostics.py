@@ -70,6 +70,11 @@ class PowerDiagnosticsTests(unittest.TestCase):
         self.assertTrue(result["ac_detected"])
         self.assertFalse(result["ac_online"])
 
+    def test_battery_of_a_mouse_is_not_the_computer_s(self):
+        for key, value in {"type": "Battery", "scope": "Device", "capacity": "5", "status": "Discharging"}.items():
+            self.write("hidpp_battery_0", key, value)
+        self.assertEqual(POWER.collect_power(self.root, self.cpu)["batteries"], [])
+
     def test_no_battery_is_normal_not_a_failure(self):
         finding = POWER.diagnose_power({"batteries": []})[0]
         self.assertEqual(finding["level"], "info")

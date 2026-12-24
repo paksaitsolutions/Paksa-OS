@@ -65,6 +65,8 @@ def collect_power(power_supply_root="/sys/class/power_supply",
         names = []
     for name in names:
         kind = _read(power_supply_root, name, "type")
+        if _read(power_supply_root, name, "scope") == "Device":
+            continue  # the battery of a mouse, keyboard or headset
         if kind == "Battery":
             batteries.append(_battery(power_supply_root, name))
         elif kind in ("Mains", "USB", "USB_C", "Wireless"):
