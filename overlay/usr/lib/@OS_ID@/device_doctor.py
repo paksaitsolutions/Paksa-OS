@@ -1,6 +1,7 @@
 """Read-only printer and Bluetooth diagnostics with explicit, narrow repairs."""
 import glob
 import os
+import re
 import shutil
 import subprocess
 
