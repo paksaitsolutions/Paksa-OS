@@ -20,7 +20,7 @@ jobs:
           mode=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type) || mode=unknown
           [ "$mode" = workflow ] || { echo "::error::In Settings > Pages, set Source to 'GitHub Actions'. It is now '$mode', so the next push would replace the updates with the README."; exit 1; }
       - uses: actions/checkout@v7
-      - run: sudo apt-get update -q && sudo apt-get install -y -q shellcheck python3-yaml librsvg2-bin imagemagick fonts-inter python3-markdown
+      - run: sudo apt-get update -q && sudo apt-get install -y -q shellcheck python3-yaml librsvg2-bin imagemagick fonts-inter python3-markdown python3-cryptography python3-pypdf python3-openpyxl python3-docx
       - run: scripts/check.sh --packages
       - run: scripts/package.sh packages
       - run: scripts/check-packages.sh packages
