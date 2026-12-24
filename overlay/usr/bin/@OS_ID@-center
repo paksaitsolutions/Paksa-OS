@@ -473,6 +473,7 @@ class Center(QWidget):
         process.finished.connect(done); process.start("pkexec", [HELPER, "protect", *(w for w, c in choices.items() if c.isChecked())])
 
     def move_to_trash(self):
+        os.makedirs(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), 0o700, exist_ok=True)  # Qt makes the Trash, but not the folder around it
         left = [f for f in self.found if not QFile.moveToTrash(f)[0]]; self.trash.hide(); self.found = []
         self.log.setPlainText("These files could not be moved. Don’t open them:\n\n" + "\n".join(left) if left else "The files are in the Trash. Empty the Trash to delete them for good.")
 
