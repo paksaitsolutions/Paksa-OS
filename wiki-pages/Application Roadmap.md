@@ -42,14 +42,14 @@ Deliver a balanced, universal Paksa OS application experience without turning th
 
 **Priority: high**
 
-1. Define catalogue metadata: stable ID, display name, summary, category, package ID, package source, publisher, license, architecture, version, permissions and support status.
+1. Define catalogue metadata: stable ID, display name, summary, category, package ID, package source, publisher, license, architecture, permissions and support status. A first versioned JSON metadata catalogue now covers all eight optional package IDs; live versions and actual permissions remain package-manager data.
 2. Add curated categories: Office, Communication, Creative, Development, Security, System Tools, Education and Media.
 3. Start with applications already available through trusted Ubuntu repositories and verified Flatpak publishers.
 4. Show installed / available / update available states using the package-management system as the source of truth.
 5. Provide application detail, publisher/source information, permissions and a clear uninstall action.
 6. Do not create a parallel package database or bypass APT / Flatpak transaction handling.
 
-**Exit criteria:** catalogue entries resolve to real packages; install, update and removal states are accurate; source and publisher information is visible.
+**Exit criteria:** catalogue entries resolve to real packages; install, update and removal states are accurate; source and publisher information is visible. Metadata consistency is tested, but graphical discovery and live package states are still pending.
 
 ## Phase 3 — Paksa OS Center integration
 

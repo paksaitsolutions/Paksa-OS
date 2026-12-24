@@ -68,7 +68,7 @@ These are useful, but should not all be installed in the default image.
 | Downloads | qBittorrent | Specialist use; do not make it a default recommendation |
 | Games | KPatience, KMines | Entertainment rather than core productivity |
 
-The first balanced-image pass moves HomeBank, GIMP, Kdenlive, OBS Studio, KRDC, qBittorrent, KPatience and KMines out of the default manifest. Their package IDs are recorded in config/optional-applications.list; KDE Discover remains the package manager. They are not yet presented as a Paksa-curated interactive catalogue. Kamoso, Skanlite, accessibility, language input, printer/scanner support and security components remain in the default image pending hardware and workflow testing.
+The first balanced-image pass moves HomeBank, GIMP, Kdenlive, OBS Studio, KRDC, qBittorrent, KPatience and KMines out of the default manifest. Their package IDs are recorded in config/optional-applications.list; KDE Discover remains the package manager. Their stable IDs and descriptive metadata are recorded in config/optional-applications.json. The catalogue explicitly labels them as Ubuntu archive package candidates, not Paksa-certified applications. This is metadata and discovery groundwork; the graphical catalogue and live installed/update state are not implemented yet. Kamoso, Skanlite, accessibility, language input, printer/scanner support and security components remain in the default image pending hardware and workflow testing.
 
 ## Security and trust requirements
 
@@ -84,6 +84,8 @@ The first balanced-image pass moves HomeBank, GIMP, Kdenlive, OBS Studio, KRDC, 
 ## Software catalogue implementation rules
 
 - Treat config/packages.list as the authoritative base-image package manifest.
+- Treat config/optional-applications.json as descriptive catalogue metadata and config/optional-applications.list as the package-ID allowlist; automated tests require an exact one-to-one match.
+- Catalogue publisher, license and permission fields are disclosure prompts, not claims of independent certification; verify actual package metadata at install time.
 - Keep separately sourced Firefox installation in scripts/25-browser.sh; do not add a duplicate Firefox package line without reviewing the Mozilla pinning logic.
 - Use KDE Discover as the existing package-management front end. Paksa OS Center should integrate or guide users to it rather than create a second package manager.
 - Add application metadata and curated categories before adding a large number of packages.

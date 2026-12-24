@@ -26,6 +26,23 @@ class ApplicationPackagePolicyTests(unittest.TestCase):
         browser=(ROOT/"scripts/25-browser.sh").read_text(encoding="utf-8")
         self.assertNotIn("firefox",base); self.assertNotIn("firefox",optional)
         self.assertIn("packages.mozilla.org",browser); self.assertIn("Pin-Priority: -1",browser)
+
+    def test_catalogue_metadata_matches_optional_package_manifest(self):
+        import json
+        data=json.loads((ROOT/"config/optional-applications.json").read_text(encoding="utf-8"))
+        self.assertEqual(data["schema_version"],1)
+        self.assertEqual(data["catalogue_id"],"paksa-optional-applications")
+        entries=data["entries"]
+        self.assertEqual(len(entries),len({entry["id"] for entry in entries}))
+        self.assertEqual({entry["package_id"] for entry in entries},set(package_names(ROOT/"config/optional-applications.list")))
+        required={"id","name","summary","category","package_id","delivery","source","publisher","license","architecture","permissions","support_status"}
+        for entry in entries:
+            self.assertEqual(set(entry),required)
+            self.assertTrue(all(isinstance(entry[key],str) and entry[key].strip() for key in required))
+            self.assertEqual(entry["delivery"],"optional")
+            self.assertEqual(entry["source"],"ubuntu-archive")
+            self.assertIn("not a Paksa-certified",entry["support_status"])
+
     def test_package_checker_validates_both_manifests(self):
         checker=(ROOT/"scripts/check.sh").read_text(encoding="utf-8")
         self.assertIn("cat config/packages.list config/optional-applications.list",checker)
