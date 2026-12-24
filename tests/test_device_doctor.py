@@ -585,4 +585,4 @@ class DeviceDoctorTests(unittest.TestCase):
                 "installed_backends": ["airscan", "pixma"], "enabled_backends": ["airscan"]}})
         self.assertIn("Installed SANE backends: airscan, pixma", guidance)
         self.assertIn("Enabled backends in dll.conf: airscan", guidance)
-\nif __name__ == "__main__": unittest.main()
+if __name__ == "__main__": unittest.main()
