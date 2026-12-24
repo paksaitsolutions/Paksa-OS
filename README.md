@@ -80,6 +80,10 @@ Paksa OS Center is the desktop's human-readable control and status hub. Its tabs
 
 **First steps** opens at the first login and lists what a new computer needs: protections, a backup, and, if you like, a phone and accounts for children.
 
+### Printer setup
+
+Paksa includes CUPS, USB IPP support, network printer discovery and the desktop printer utilities. Device Doctor guides users through USB and network printer setup, recommends driverless IPP Everywhere/AirPrint where supported, opens the packaged printer setup application, and explains how to verify the result with a test page. Printer creation remains an explicit interactive action; Paksa does not silently fetch or run third-party drivers.
+
 ### Backup
 
 Connect a USB drive, open **Backup** and choose a password. From then on your files are copied once a day whenever the drive is connected.

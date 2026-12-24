@@ -1,5 +1,6 @@
 """Read-only printer and Bluetooth diagnostics with explicit, narrow repairs."""
 import os
+import shutil
 import subprocess
 
 
@@ -48,6 +49,7 @@ def _printers():
             "driverless_scan_available": models["returncode"] == 0,
             "pending_jobs": job_lines, "devices": device_lines,
             "device_scan_available": devices["returncode"] == 0,
+            "setup_available": bool(shutil.which("system-config-printer")),
             "repair": "device-doctor-cups-start" if service in ("inactive", "failed") else None}
 
 
@@ -80,6 +82,50 @@ def _bluetooth():
                              "device-doctor-bluetooth-power" if controller and powered == "no" and soft_state == "no" else None)}
 
 
+
+def printer_setup_guidance(printer_status):
+    """Return user-facing, non-destructive setup guidance from the current printer report."""
+    if not isinstance(printer_status, dict):
+        printer_status = {}
+    lines = ["PRINTER SETUP ASSISTANT", "",
+             "1. Power on the printer and connect USB, or connect it to the same trusted local network as this computer."]
+    if printer_status.get("service") != "active" or not printer_status.get("scheduler_ready"):
+        lines += ["", "2. The CUPS print service is not ready. Return to Device Doctor and start the print service with administrator approval before adding a printer."]
+    else:
+        lines += ["", "2. Choose Add Printer in the printer setup window. Select the discovered USB printer or network printer."]
+    devices = printer_status.get("devices", [])
+    transports = set()
+    for line in devices if isinstance(devices, list) else []:
+        if isinstance(line, str) and ":" in line:
+            scheme = line.split(":", 1)[0].strip().lower()
+            if scheme in ("usb", "ipp", "ipps", "dnssd", "socket", "lpd", "hp"):
+                transports.add(scheme)
+    if transports:
+        labels = {"usb": "USB", "ipp": "IPP", "ipps": "secure IPP", "dnssd": "Bonjour/mDNS discovery",
+                  "socket": "JetDirect/port 9100", "lpd": "LPD", "hp": "HP"}
+        lines.append("   Discovered connection types: " + ", ".join(labels[item] for item in sorted(transports)) + ".")
+    else:
+        lines.append("   No printer connection was discovered yet. Check the USB cable, printer power, Wi-Fi/Ethernet and local network.")
+    lines += ["", "3. For a compatible network printer, prefer driverless IPP Everywhere or AirPrint. This avoids downloading a separate vendor driver."]
+    if not printer_status.get("driverless_supported"):
+        lines.append("   Driverless support was not confirmed on this computer. If needed, choose the exact printer model and use a driver from Ubuntu's signed repositories or the manufacturer's official support site.")
+    lines += ["", "4. Finish setup, then print a test page from the printer's properties. Keep the printer and computer on the same network for network printing.",
+              "", "Safety: Paksa does not download or execute third-party drivers, change firewall rules, or add a printer silently. The desktop printer setup application performs the interactive setup."]
+    return "\n".join(lines)
+
+
+def launch_printer_setup():
+    """Open the packaged printer setup GUI with fixed arguments and no shell."""
+    executable = shutil.which("system-config-printer")
+    if not executable or not os.path.isabs(executable) or not os.access(executable, os.X_OK):
+        return {"started": False, "reason": "Printer Setup is not installed or is not executable."}
+    try:
+        subprocess.Popen([executable], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, close_fds=True, start_new_session=True)
+    except OSError as exc:
+        return {"started": False, "reason": type(exc).__name__}
+    return {"started": True, "reason": "Printer Setup opened."}
+
 def diagnose_devices():
     """Collect bounded, local device status. Does not pair, scan, restart or alter devices."""
     return {"printers": _printers(), "bluetooth": _bluetooth()}
@@ -91,6 +137,7 @@ def format_device_diagnostics(result):
     lines.append("  CUPS service: " + str(printers.get("service", "unknown")).upper())
     lines.append("  Scheduler: " + ("READY" if printers.get("scheduler_ready") else "NOT READY / UNKNOWN"))
     lines.append("  " + str(printers.get("scheduler_detail", "")))
+    lines.append("  Printer Setup application: " + ("available" if printers.get("setup_available") else "not installed / unavailable"))
     lines.append("  Configured printers:")
     lines.extend("    " + item for item in printers.get("queues", []) if item)
     if not printers.get("queues"): lines.append("    No printer queue details returned. Add or check printers in System Settings → Printers.")

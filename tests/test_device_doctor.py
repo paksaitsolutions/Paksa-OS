@@ -115,6 +115,43 @@ class DeviceDoctorTests(unittest.TestCase):
         self.assertIn("Disabled queues: Office_Printer", report)
         self.assertIn("IPP Everywhere/AirPrint", report)
 
+
+
+    def test_printer_setup_guidance_prefers_driverless_and_discloses_safety(self):
+        guidance = DOCTOR.printer_setup_guidance({
+            "service": "active", "scheduler_ready": True,
+            "devices": ["direct usb://HP/Printer", "network ipp://printer.local/ipp/print",
+                        "network dnssd://Office%20Printer._ipp._tcp.local/"],
+            "driverless_supported": True})
+        self.assertIn("USB", guidance)
+        self.assertIn("IPP", guidance)
+        self.assertIn("driverless IPP Everywhere or AirPrint", guidance)
+        self.assertIn("does not download or execute third-party drivers", guidance)
+        self.assertNotIn("start the print service", guidance)
+
+    def test_printer_setup_guidance_requires_cups_before_adding(self):
+        guidance = DOCTOR.printer_setup_guidance({"service": "inactive", "scheduler_ready": False,
+                                                  "devices": [], "driverless_supported": False})
+        self.assertIn("start the print service", guidance)
+        self.assertIn("No printer connection was discovered", guidance)
+        self.assertIn("official support site", guidance)
+
+    def test_printer_setup_launch_uses_fixed_command_without_shell(self):
+        with patch.object(DOCTOR.shutil, "which", return_value="/usr/bin/system-config-printer"), \
+             patch.object(DOCTOR.subprocess, "Popen") as launch:
+            result = DOCTOR.launch_printer_setup()
+        self.assertTrue(result["started"])
+        self.assertEqual(launch.call_args.args[0], ["/usr/bin/system-config-printer"])
+        self.assertNotIn("shell", launch.call_args.kwargs)
+        self.assertTrue(launch.call_args.kwargs["start_new_session"])
+
+    def test_printer_setup_launch_fails_closed_when_missing(self):
+        with patch.object(DOCTOR.shutil, "which", return_value=None), \
+             patch.object(DOCTOR.subprocess, "Popen") as launch:
+            result = DOCTOR.launch_printer_setup()
+        self.assertFalse(result["started"])
+        launch.assert_not_called()
+
     def test_subprocess_calls_are_bounded_and_fixed_argument_lists(self):
         with patch.object(DOCTOR.subprocess, "run", side_effect=FileNotFoundError()) as run:
             result = DOCTOR._run(["lpstat", "-r"], timeout=2)

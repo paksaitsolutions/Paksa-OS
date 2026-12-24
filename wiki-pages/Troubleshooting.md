@@ -102,3 +102,15 @@ journalctl -u paksa-get-apps
 Include exact steps, expected and actual behavior, Paksa OS version, hardware model, firmware mode, VM/physical status, live/installed status and sanitized logs. Never include passwords, API keys, private signing keys or personal documents.
 
 For vulnerabilities, use private reporting rather than a public issue.
+
+
+## Printer Setup Assistant
+
+Open Paksa OS Center → Device Doctor, run **Diagnose printers and Bluetooth**, and select **Set up a printer** when CUPS is ready. The assistant opens the packaged system-config-printer application; it does not add queues, fetch drivers or alter firewall settings itself.
+
+- **USB:** power on the printer, connect its USB cable and choose the discovered USB device.
+- **Network:** connect the printer and computer to the same trusted local network. Prefer IPP Everywhere/AirPrint when offered; secure IPP is preferred when the printer supports it.
+- **Driver selection:** use a driverless option where possible. Otherwise select the exact model from Ubuntu's signed package sources or the manufacturer's official support site. Do not run driver installers from untrusted websites.
+- **Verification:** print a test page, then return to Device Doctor and rerun diagnostics.
+
+If CUPS is inactive, start the print service with the explicit administrator-approved action first. Paksa never deletes queued print jobs during setup.

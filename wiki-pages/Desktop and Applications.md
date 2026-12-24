@@ -129,3 +129,8 @@ Paksa OS Center exposes supported actions for phone connectivity, camera control
 
 
 Device Doctor can also identify disabled printer queues and offer a user-approved re-enable action without deleting queued documents. It checks whether driverless IPP printing is available and explains the compatibility path for supported network printers.
+
+
+### Printer setup
+
+Paksa includes CUPS, USB IPP support, network discovery, driverless scanning support and KDE's print manager, alongside the system printer setup utility. Device Doctor now provides a guided route into the packaged printer setup application. It recommends IPP Everywhere/AirPrint for compatible printers, explains USB and network discovery, and asks users to verify installation with a test page. Printer creation and any driver selection remain interactive in the desktop's trusted printer utility; Paksa does not silently install third-party drivers or change firewall rules.
