@@ -11,6 +11,7 @@ RUN = "/run/@OS_ID@-family"
 BLOCKED = f"{RUN}/blocked"     # PAM refuses everyone listed here
 SERVICE = "@OS_ID@-family.service"
 FAMILY_DNS = ["1.1.1.3", "1.0.0.3"]  # Cloudflare for Families: leaves out malware and adult sites
+COPY = "/var/lib/@OS_ID@/family-settings.json"
 SHARED = ["/tmp", "/var/tmp", "/dev/shm", "/var/crash", "/run/lock"]  # everyone can write here
 MESSAGE = {}  # the message that each child sees now
 PORT = 53000                   # each child gets a name server of their own: this + a number
@@ -45,8 +46,26 @@ def run(*cmd, text=None, check=False):
 
 def load(path):
     try:
-        with open(path) as f: return json.load(f)
+        with open(path) as f: found = json.load(f)
+        return found if isinstance(found, dict) else {}
     except (OSError, ValueError): return {}
+
+
+def settings():
+    """The rules for each child. A damaged file must not quietly free the children: then the copy counts, or everything stays as it is."""
+    if not os.path.exists(SETTINGS): return {}
+    for path in (SETTINGS, COPY):
+        try: family = {name: checked(rules) for name, rules in load(path).items()}
+        except (Mistake, AttributeError, KeyError, TypeError): continue
+        if not family: continue
+        if path == COPY: print("<4>The family settings were damaged. The copy from before is used.", flush=True); write(SETTINGS, json.dumps(family, indent=1))
+        return family
+    raise Mistake("the file with the settings is damaged. Open Family and set the rules again")
+
+
+def forget():
+    for path in (SETTINGS, COPY):
+        if os.path.exists(path): os.unlink(path)
 
 
 def write(path, text):
@@ -116,14 +135,14 @@ def ready():
 def watch():
     apply(); ready(); told, over, seen, last, changed = {}, {}, set(), time.monotonic(), None
     while True:
-        family = load(SETTINGS)
+        family = settings()
         if not family: apply(); return
-        if (stamp := os.stat(SETTINGS).st_mtime_ns) != changed: changed = stamp; apply()
+        if (stamp := os.stat(SETTINGS).st_mtime_ns) != changed: changed = stamp; apply(); write(COPY, json.dumps(family, indent=1))
         now, passed, last = datetime.datetime.now(), min(60, time.monotonic() - last), time.monotonic()  # sleep does not count
         here = sessions()
         if {n for _, n, _ in here} != seen: seen = {n for _, n, _ in here}; apply()  # someone logged in: their /run/user is new
         with open(f"{RUN}/lock", "w") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX); state = load(STATE); blocked = []
+            fcntl.flock(lock, fcntl.LOCK_EX); state = {n: s for n, s in load(STATE).items() if isinstance(s, dict)}; blocked = []
             for name, rules in family.items():
                 used = state.setdefault(name, {})
                 if used.get("day") != str(now.date()): used.update(day=str(now.date()), seconds=0)
@@ -196,7 +215,7 @@ def mounted(path):
 
 
 def apply():
-    os.makedirs(f"{RUN}/dns", exist_ok=True); os.chmod(RUN, 0o755); family, ports, want = load(SETTINGS), {}, {}
+    os.makedirs(f"{RUN}/dns", exist_ok=True); os.chmod(RUN, 0o755); family, ports, want = settings(), {}, {}
     for n, (name, rules) in enumerate(sorted(family.items())):
         try: user = pwd.getpwnam(name)
         except KeyError: continue  # the account was deleted
@@ -248,7 +267,9 @@ def lock_folders(children):
 
 # ---------- Changes from the window ----------
 def change(c):
-    family = load(SETTINGS); previous = dict(family); name = c.get("name", ""); created = False
+    try: family = settings()
+    except Mistake: family = {}  # nothing left to keep: start again
+    previous = dict(family); name = c.get("name", ""); created = False
     if c.get("do") in ("create", "set"): checked(c.get("rules", {}))
     if not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9_-]{0,30}", name): raise Mistake("The user name needs to start with a letter and have only small letters a-z, digits, - and _.")
     if c["do"] == "create":
@@ -280,7 +301,7 @@ def change(c):
             run("systemctl", "enable", SERVICE, check=True)
             run("systemctl", "restart", SERVICE, check=True)
         else:
-            if os.path.exists(SETTINGS): os.unlink(SETTINGS)
+            forget()
             run("systemctl", "disable", "--now", SERVICE, check=True)
             apply(); write(BLOCKED, "")
         if created: run("chpasswd", text=f"{name}:{word}\n", check=True)
@@ -292,7 +313,7 @@ def change(c):
                 run("systemctl", "enable", SERVICE, check=True)
                 run("systemctl", "restart", SERVICE, check=True)
             else:
-                if os.path.exists(SETTINGS): os.unlink(SETTINGS)
+                forget()
                 run("systemctl", "disable", "--now", SERVICE, check=True)
                 apply(); write(BLOCKED, "")
         except (Mistake, OSError) as rollback:

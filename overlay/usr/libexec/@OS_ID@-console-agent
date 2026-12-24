@@ -27,23 +27,34 @@ def read(path):
 
 
 def load(path):
-    try: return json.loads(read(path))
-    except ValueError: return {}
+    """Reads a saved file, or its copy when it is damaged."""
+    for p in (path, path + ".copy") if os.path.exists(path) else ():
+        try: found = json.loads(read(p))
+        except ValueError: continue
+        if isinstance(found, (dict, list)): return found
+    return {}
 
 
-def write(path, text, mode=0o600):
+def write(path, text, mode=0o600, copy=False):
+    if copy: write(path + ".copy", text, mode)
     with open(path + ".new", "w", opener=lambda p, f: os.open(p, f, 0o600)) as f: os.fchmod(f.fileno(), mode); f.write(text); f.flush(); os.fsync(f.fileno())
     os.rename(path + ".new", path)
 
 
 # ---------- Talking to the console ----------
+def small(body):
+    """The console takes 64 KB. Long texts must not keep the newest alerts, or the whole report, away from it."""
+    while len(data := json.dumps(body, ensure_ascii=False).encode(errors="replace")) > 60_000 and body.get("events"): body = {**body, "events": body["events"][len(body["events"]) // 4 + 1:]}
+    return data
+
+
 def ask(c, path, body, ip=None):
     """Sends one request. Only the console that has the certificate from the connection code is accepted."""
     context = ssl.create_default_context(cadata=c["certificate"]); context.check_hostname = False; context.minimum_version = ssl.TLSVersion.TLSv1_3
     link = http.client.HTTPSConnection(ip or c["address"], c["port"], timeout=20, context=context)
     try:
         link.connect(); address = link.sock.getpeername()[0]
-        link.request("POST", path, json.dumps(body), {"Content-Type": "application/json", **({"Authorization": f"Bearer {c['id']}.{c['secret']}"} if "id" in c else {})})
+        link.request("POST", path, small(body), {"Content-Type": "application/json", **({"Authorization": f"Bearer {c['id']}.{c['secret']}"} if "id" in c else {})})
         answer = link.getresponse(); text = answer.read(1 << 20)
         return answer.status, (json.loads(text) if answer.status == 200 else None), address
     finally: link.close()
@@ -112,7 +123,7 @@ def follow(c, o, before):
         print(f"<4>The company console {'cut this computer off from' if o['cut_off'] else 'connected this computer again to'} the network", flush=True)
         if o["cut_off"]: tell("Your company cut this computer off from the network", "This is done when a computer may be under attack. Your files are safe and programs stay open. Contact your IT department.")
         else: tell("This computer is connected to the network again", "Your company ended the block.")
-    done = load(f"{STATE}/done.json") or []
+    done = load(f"{STATE}/done.json"); done = done if isinstance(done, list) else []
     for a in o["actions"]:
         if a["id"] not in done and a["until"] > time.time(): done.append(a["id"]); write(f"{STATE}/done.json", json.dumps(done[-200:])); act(a["do"])
 
@@ -152,7 +163,10 @@ def events():
 
 def main():
     c, slow, checked, failed = load(f"{STATE}/config.json"), {}, 0, None
+    if "certificate" not in c: write(SHOWN, json.dumps({"failed": "Its connection file is damaged. An administrator has to connect this computer again."}), 0o644); sys.exit("The connection file is damaged. Connect this computer again.")
     o = valid(c, load(f"{STATE}/order.json")) or {}; mistake = ""
+    for path in (f"{STATE}/config.json", f"{STATE}/order.json"):  # from before there were copies
+        if (found := load(path)) and not os.path.exists(path + ".copy"): write(path + ".copy", json.dumps(found))
     if o: follow(c, o, o)  # what a power cut or restart may have interrupted
     while True:
         if time.time() - checked > 1800 or time.time() < checked: slow, checked = slow_facts(), time.time()
@@ -170,7 +184,7 @@ def main():
             new = valid(c, answer) if answer.get("text") else None
             if answer.get("text") and not new: print("<3>Refused an order that was not signed by the company's key", flush=True); failed = "The console sent an order without a valid signature."
             elif new and new["serial"] > o.get("serial", 0):
-                before, o = o, new; write(f"{STATE}/order.json", json.dumps(answer)); follow(c, o, before); continue  # report again at once
+                before, o = o, new; write(f"{STATE}/order.json", json.dumps(answer), copy=True); follow(c, o, before); continue  # report again at once
         else:
             text = "The console does not know this computer any more." if status == 403 else "The console can't be reached."
             if failed != text: print(f"<4>{text}", flush=True)

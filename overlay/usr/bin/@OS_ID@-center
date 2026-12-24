@@ -78,6 +78,8 @@ def check_company():
 
 def check_family():
     children = [p.pw_gecos.split(",")[0] or p.pw_name for p in pwd.getpwall() if p.pw_name in read(f"/etc/{OS_ID}/family.json")] if os.path.exists(f"/etc/{OS_ID}/family.json") else []
+    if os.path.exists(f"/etc/{OS_ID}/family.json") and run("systemctl", "is-active", f"{OS_ID}-family.service").strip() not in ("active", "activating"):
+        return WARN, "Family settings don’t work now", "Screen time and the web filter may not work for your children. Open Family and save the rules again.", "Open", [f"{OS_ID}-family"]
     if children: return INFO, "Family settings are on", f"Screen time, web filter or app approval for {', '.join(children)}.", "Open", [f"{OS_ID}-family"]
     return INFO, "Do children use this computer?", "Give each child an account with screen time and a web filter, and approve new apps yourself.", "Family", [f"{OS_ID}-family"]
 
@@ -234,9 +236,16 @@ if os.path.exists(LOGIN): SECURITY.insert(0, check_login)
 if os.path.exists(POLICY): SECURITY.insert(0, check_company)
 if os.path.exists(CONSOLE): SECURITY.insert(0, check_console)
 if not any(map(os.path.exists, (LOGIN, POLICY, CONSOLE))) and not LIVE: SECURITY.append(check_family)  # computers at home
-ALERTS = [check_guard, check_firewall, check_updates, check_isolation, check_malware]  # worth interrupting someone for
+ALERTS = [check_guard, check_firewall, check_updates, check_isolation, check_malware, check_family]  # worth interrupting someone for
 SPEED = [check_power, check_memory, check_space, check_startup, check_boot]
 CHECKS = SECURITY + SPEED
+
+
+def look(check):
+    """One damaged file must not take away the whole page, or the alerts."""
+    try: return check()
+    except Exception as e:
+        print(f"{check.__name__}: {type(e).__name__}: {e}", file=sys.stderr); return WARN, "Something could not be checked", f"A file of this system may be damaged ({check.__name__.removeprefix('check_').replace('_', ' ')}). Restart the computer. If this stays, ask for help.", None, None
 
 
 class Checker(QThread):
@@ -244,7 +253,7 @@ class Checker(QThread):
 
     def run(self):
         for i, check in enumerate(CHECKS):
-            self.result.emit(i, check())
+            self.result.emit(i, look(check))
 
 
 class Card(QFrame):
@@ -437,7 +446,7 @@ def notify(title, text, page="--security", urgent=False):
 
 
 def alerts():
-    problems = [r for r in (check() for check in ALERTS) if r[0] == WARN]
+    problems = [r for r in (look(check) for check in ALERTS) if r[0] == WARN]
     titles = [r[1] for r in problems]
     settings = QSettings(OS_ID, "center"); before = settings.value("alerted", "", str).split("\n")
     settings.setValue("alerted", "\n".join(titles)); settings.sync()

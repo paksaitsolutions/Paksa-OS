@@ -33,12 +33,17 @@ def run(*cmd): return subprocess.run(cmd, capture_output=True, text=True, env={"
 
 
 def load(path):
-    try:
-        with open(path) as f: return json.load(f)
-    except (OSError, ValueError): return {}
+    """Reads a saved file, or its copy when it is damaged."""
+    for p in (path, path + ".copy") if os.path.exists(path) else ():
+        try:
+            with open(p) as f: found = json.load(f)
+            if isinstance(found, dict): return found
+        except (OSError, ValueError): pass
+    return {}
 
 
-def write(path, data, mode=0o600):
+def write(path, data, mode=0o600, copy=False):
+    if copy: write(path + ".copy", data, mode)
     with open(path + ".new", "wb", opener=lambda p, f: os.open(p, f, 0o600)) as f: os.fchmod(f.fileno(), mode); f.write(data if isinstance(data, bytes) else data.encode()); f.flush(); os.fsync(f.fileno())
     os.rename(path + ".new", path)
 
@@ -62,7 +67,7 @@ def connect(code):
     except (OSError, ValueError, agent.http.client.HTTPException): raise Mistake("The connection to the console failed. Try again.")
     if status != 200: raise Mistake("The console did not accept this code. It may have expired or been used for enough computers. Ask for a new one.")
     os.makedirs(AGENT, 0o700, exist_ok=True); write(f"{AGENT}/ip", address)
-    write(f"{AGENT}/config.json", json.dumps({k: c[k] for k in ("company", "address", "port", "certificate", "key")} | {k: str(answer[k]) for k in ("id", "secret")}))
+    write(f"{AGENT}/config.json", json.dumps({k: c[k] for k in ("company", "address", "port", "certificate", "key")} | {k: str(answer[k]) for k in ("id", "secret")}), copy=True)
     if run("systemctl", "enable", "--now", AGENT_SERVICE).returncode: raise Mistake(f"The service did not start. See: journalctl -u {AGENT_SERVICE}")
 
 
@@ -87,6 +92,7 @@ def setup(company, address, passphrase):
     from cryptography.hazmat.primitives import hashes, serialization as ser
     from cryptography.hazmat.primitives.asymmetric import ec, ed25519
     if load(f"{HOME}/book.json"): raise Mistake("There already is a console on this computer.")
+    if os.path.exists(f"{HOME}/signing.key"): raise Mistake(f"There was a console on this computer, but its file {HOME}/book.json is damaged. Restore the folder {HOME} from a backup. A new console would lose all connected computers.")
     company, address = company.strip(), address.strip().lower()
     if not re.fullmatch(r"[^\x00-\x1f]{1,80}", company): raise Mistake("Enter the name of your company.")
     try: ipaddress.ip_address(address)
@@ -101,7 +107,7 @@ def setup(company, address, passphrase):
                    .add_extension(x509.BasicConstraints(True, 0), True).add_extension(usage, True).add_extension(ski, False).add_extension(x509.AuthorityKeyIdentifier.from_issuer_subject_key_identifier(ski), False).sign(tls, hashes.SHA256()))
     write(f"{HOME}/tls.key", tls.private_bytes(ser.Encoding.PEM, ser.PrivateFormat.PKCS8, ser.NoEncryption())); write(f"{HOME}/tls.crt", certificate.public_bytes(ser.Encoding.PEM))
     write(f"{HOME}/book.json", json.dumps({"company": company, "address": address, "port": PORT, "pin": certificate.fingerprint(hashes.SHA256()).hex(), "key": base64.b64encode(key.public_key().public_bytes(*raw)).decode(),
-                                           "groups": {"Computers": {}}, "computers": {}, "serial": 0}))
+                                           "groups": {"Computers": {}}, "computers": {}, "serial": 0}), copy=True)
     run("ufw", "allow", f"{PORT}/tcp")
     if run("systemctl", "enable", "--now", SERVICE).returncode: raise Mistake(f"The console’s service did not start. See: journalctl -u {SERVICE}")
 
@@ -124,6 +130,7 @@ def rules(values):
         if v and v != policy.RULES[k][1]: clean[k] = v
     for site in policy.sites({"BlockedSites": clean.get("BlockedSites", "")}):
         if not re.fullmatch(policy.HOST, site): raise Mistake(f"“{site}” is not a site name, such as example.com.")
+    if sum(map(len, clean.values())) > 300_000: raise Mistake("The list of blocked sites is too long.")
     return clean
 
 
@@ -138,7 +145,7 @@ def publish(book, key):
         book["serial"] = max(book["serial"] + 1, int(time.time())); computer["mark"], computer["serial"] = mark, book["serial"]
         text = json.dumps({**order, "serial": book["serial"]}); orders[number] = {"text": text, "signature": base64.b64encode(key.sign(b"@OS_ID@ order 1\n" + text.encode())).decode()}
         write(f"{HOME}/orders-{number}.json", json.dumps(orders[number]))
-    write(f"{HOME}/book.json", json.dumps(book)); ask(do="orders", orders=orders)
+    write(f"{HOME}/book.json", json.dumps(book), copy=True); ask(do="orders", orders=orders)
 
 
 def session(j):
@@ -161,12 +168,12 @@ def session(j):
     ids = [i for i in j.get("ids", []) if re.fullmatch(r"[0-9a-f]{16}", i)]; known = [i for i in ids if i in book["computers"]]
     if do == "handled":  # events up to this number were looked at
         for i in known: book["computers"][i]["handled"] = int(j["event"])
-        write(f"{HOME}/book.json", json.dumps(book)); return True
+        write(f"{HOME}/book.json", json.dumps(book), copy=True); return True
     if do == "remove":
         for i in ids:
             ask(do="remove", id=i); book["computers"].pop(i, None)
             if os.path.exists(f"{HOME}/orders-{i}.json"): os.unlink(f"{HOME}/orders-{i}.json")
-        write(f"{HOME}/book.json", json.dumps(book)); return True
+        write(f"{HOME}/book.json", json.dumps(book), copy=True); return True
     key = signer(j["passphrase"])  # everything below changes computers
     match do:
         case "group":

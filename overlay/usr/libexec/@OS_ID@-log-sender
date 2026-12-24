@@ -2,14 +2,14 @@
 """Sends events to a company's log server: syslog over TLS (RFC 5425), which common security monitoring systems accept.
 
 After a lost connection it sends the last minute again: the server may get a line twice, but none go missing."""
-import collections, json, os, select, socket, ssl, subprocess, sys, time
+import collections, json, os, re, select, socket, ssl, subprocess, sys, time
 
 STATE = os.environ.get("STATE_DIRECTORY", "/var/lib/@OS_ID@-log-sender")
 CREDS = os.environ["CREDENTIALS_DIRECTORY"]
 CA = f"{CREDS}/log_ca"
-SECURITY = ["_SYSTEMD_UNIT=@OS_ID@-guard.service", "SYSLOG_IDENTIFIER=@OS_ID@-policy", "_COMM=sudo", "_COMM=su", "_COMM=pkexec", "_COMM=sshd", "_COMM=sshd-session", "_COMM=login",
+SECURITY = ["_SYSTEMD_UNIT=@OS_ID@-guard.service", "SYSLOG_IDENTIFIER=@OS_ID@-policy _UID=0", "_COMM=sudo", "_COMM=su", "_COMM=pkexec", "_COMM=sshd", "_COMM=sshd-session", "_COMM=login",
     "_COMM=sddm-helper", "_COMM=kscreenlocker_g", "_COMM=polkit-agent-he", "_COMM=polkitd", "_COMM=useradd", "_COMM=userdel", "_COMM=usermod", "_COMM=passwd", "_COMM=chpasswd",
-    "_COMM=groupadd", "_COMM=gpasswd", "SYSLOG_IDENTIFIER=systemd-logind", "SYSLOG_IDENTIFIER=ufw", "_AUDIT_TYPE_NAME=AVC", "_TRANSPORT=audit"]
+    "_COMM=groupadd", "_COMM=gpasswd", "SYSLOG_IDENTIFIER=systemd-logind _UID=0", "SYSLOG_IDENTIFIER=ufw _UID=0", "_AUDIT_TYPE_NAME=AVC", "_TRANSPORT=audit"]
 FIELDS = "MESSAGE,PRIORITY,SYSLOG_IDENTIFIER,_PID,_COMM,SYSLOG_FACILITY"
 
 
@@ -17,13 +17,14 @@ def say(level, text): print(f"<{level}>{text}", flush=True)
 
 
 def frame(e):
+    # Any program can write to the journal: a field may be missing, come twice (a list) or hold bytes (a list of numbers).
     message = e.get("MESSAGE")
-    if isinstance(message, list): message = bytes(message).decode(errors="replace")
+    if isinstance(message, list): message = bytes(message).decode(errors="replace") if all(type(x) is int for x in message) else " ".join(map(str, message))
     message = str(message or "").replace("\n", " ")[:6000]
     ms = int(e["__REALTIME_TIMESTAMP"]); when = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(ms // 10**6)) + f".{ms % 10**6:06d}Z"
     word = lambda x, n: "".join(c for c in str(x or "-") if "!" <= c <= "~")[:n] or "-"
     level = str(e.get("PRIORITY", "6")); facility = str(e.get("SYSLOG_FACILITY", "10"))
-    pri = (int(facility) if facility.isdigit() and int(facility) < 24 else 10) * 8 + (int(level) if level in "01234567" else 6)
+    pri = (int(facility) if re.fullmatch("[0-9]{1,2}", facility) and int(facility) < 24 else 10) * 8 + (int(level) if re.fullmatch("[0-7]", level) else 6)
     line = f"<{pri}>1 {when} {word(socket.gethostname(), 255)} {word(e.get('SYSLOG_IDENTIFIER') or e.get('_COMM'), 48)} {word(e.get('_PID'), 128)} - - \ufeff{message}".encode()
     return str(len(line)).encode() + b" " + line
 
@@ -43,16 +44,18 @@ def cursor(value=None):
     path = f"{STATE}/cursor"
     if value is None:
         try:
-            with open(path) as f: return f.read()
+            with open(path, errors="replace") as f: value = f.read()
         except OSError: return ""
+        if re.fullmatch(r"[\w=;-]{20,500}", value): return value
+        say(4, "The note about what was sent is damaged. Sending everything from this start of the computer again."); return "damaged"
     with open(path + ".new", "w") as f: f.write(value); f.flush(); os.fsync(f.fileno())
     os.rename(path + ".new", path)
 
 
 def send(c, link):
     start = cursor()
-    match = [] if c["what"] == "all" else [x for m in SECURITY for x in (m, "+")][:-1]
-    command = ["journalctl", "-f", "-o", "json", "--output-fields=" + FIELDS] + (["--after-cursor=" + start, "--lines=all"] if start else ["-n0"]) + match
+    match = [] if c["what"] == "all" else [x for m in SECURITY for x in (*m.split(), "+")][:-1]
+    command = ["journalctl", "-f", "-a", "-o", "json", "--output-fields=" + FIELDS] + (["-b", "--lines=all"] if start == "damaged" else ["--after-cursor=" + start, "--lines=all"] if start else ["-n0"]) + match
     journal = subprocess.Popen(command, stdout=subprocess.PIPE)
     sent, rest = collections.deque(), b""  # what was sent in the last minute, and when
     try:

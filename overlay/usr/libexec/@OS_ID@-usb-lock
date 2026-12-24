@@ -57,7 +57,9 @@ class Guard:
         return found
 
     def update(self, *_):
-        people = self.sessions()
+        try: people = self.sessions()
+        except GLib.Error as e:
+            print(f"Can’t ask who is logged in: {e.message}. Trying again.", file=sys.stderr, flush=True); GLib.timeout_add_seconds(2, self.again); return
         locked = any(l for _, l in people) and not any(active and not l for active, l in people)
         if locked == self.locked: return
         self.locked = locked
@@ -70,6 +72,9 @@ class Guard:
             still = [text for name, text in self.blocked.items() if read(f"{DEVICES}/{name}/authorized") == "0"]
             if still: write(BLOCKED, "\n".join(still) + "\n")
         print("locked" if locked else "unlocked", flush=True)
+
+    def again(self):
+        self.update(); return False  # once
 
     def device_event(self, *_):
         while True:

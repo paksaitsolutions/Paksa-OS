@@ -33,7 +33,8 @@ TO_PDF = set("doc docx odt rtf txt xls xlsx ods csv ppt pptx odp jpg jpeg png ti
 # ---------- Files that remember things ----------
 def load(path, usual):
     try:
-        with open(path, encoding="utf-8") as f: return json.load(f)
+        with open(path, encoding="utf-8") as f: found = json.load(f)
+        return found if isinstance(found, type(usual)) else usual
     except (OSError, ValueError): return usual
 
 
@@ -46,7 +47,7 @@ def save(path, data):
 
 def settings():
     found = load(CONFIG, {})
-    return {k: ({**v, **found.get(k, {})} if isinstance(v, dict) else found.get(k, v)) for k, v in USUAL.items()}
+    return {k: ({**v, **(found[k] if isinstance(found.get(k), dict) else {})} if isinstance(v, dict) else found.get(k, v)) for k, v in USUAL.items()}
 
 
 @contextlib.contextmanager

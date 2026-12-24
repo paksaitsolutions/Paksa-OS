@@ -258,8 +258,10 @@ def main():
 
 def apply_policy():
     try: before = json.loads(read(STATUS))
-    except ValueError: before = {}
-    if not isinstance(before, dict): before = {}
+    except ValueError: before = None
+    if not isinstance(before, dict) or not isinstance(before.get("settings", {}), dict):
+        # Damaged: what was set is unknown. So these count as set, or nothing would ever take them back.
+        before = {"settings": {"Camera": "off", **({"SecurityLevel": "strict"} if os.path.exists(STRICT) else {})}} if os.path.exists(STATUS) else {}
     try: p = load(FILE)
     except (Mistake, OSError) as e:
         print(f"<3>Company settings were not applied: {e}. The settings from before stay.", flush=True)

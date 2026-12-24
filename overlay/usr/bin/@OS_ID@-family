@@ -14,7 +14,8 @@ WEEKENDS = [("Saturday and Sunday", [5, 6]), ("Friday and Saturday", [4, 5]), ("
 
 def load(path):
     try:
-        with open(path) as f: return json.load(f)
+        with open(path) as f: found = json.load(f)
+        return found if isinstance(found, dict) else {}
     except (OSError, ValueError): return {}
 
 

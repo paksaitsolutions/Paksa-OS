@@ -510,11 +510,20 @@ class Guard:
                     except OSError as e: print(f"<4>Cannot publish Guard alerts for UID {person.pw_uid}: {e}", flush=True)
         self.seen, self.fails, self.told = {}, collections.deque(maxlen=100), {}
         self.decoys = Decoys(self)
-        try: self.before = json.loads(read(f"{STATE}/before.json"))
-        except ValueError: self.before = {}
+        self.before = self.remembered(head["id"] > 0)
         self.journal = subprocess.Popen(["journalctl", "-f", "-n0", "-o", "json", "--output-fields=MESSAGE,_COMM", "_COMM=sshd", "_COMM=sshd-session", "_COMM=sudo", "_COMM=su",
             "_COMM=login", "_COMM=sddm-helper", "_COMM=kcheckpass", "_COMM=kscreenlocker_g", "_COMM=polkit-agent-he"], stdout=subprocess.PIPE)
         os.set_blocking(self.journal.stdout.fileno(), False); self.rest = b""
+
+    def remembered(self, used):
+        """What the watched files looked like last time. Without it, changes from before now can't be seen, so say that."""
+        try:
+            found = json.loads(read(f"{STATE}/before.json"))
+            if isinstance(found, dict) and all(isinstance(files, dict) for files in found.values()): return found
+        except ValueError: pass
+        if used or os.path.exists(f"{STATE}/before.json"):
+            self.log.add("warning", "Guard could not compare with last time", "Its notes about startup programs, administrators and login rules were damaged or missing, so changes since then can’t be shown. This can happen after a power cut. If there was none, check who the administrators are.")
+        return {}
 
     def once(self, key, seconds=3600):
         now = time.monotonic()
@@ -564,8 +573,7 @@ class Guard:
             else: self.log.add(level, title, f"Changed: {names}. If you or an app you installed did this, all is well.", uid)
         self.before = {k: v[2] for k, v in now.items()}
         if self.before != old:
-            with open(f"{STATE}/before.json.new", "w") as f: os.fchmod(f.fileno(), 0o600); json.dump(self.before, f)
-            os.rename(f"{STATE}/before.json.new", f"{STATE}/before.json")
+            atomic_write(f"{STATE}/before.json", json.dumps(self.before).encode())
 
     @staticmethod
     def installing():
