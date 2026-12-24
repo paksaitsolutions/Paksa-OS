@@ -280,6 +280,7 @@ def bluetooth_pairing_guidance(bluetooth_status):
         if not adapters:
             lines.append("  No HCI adapter was exposed in Bluetooth sysfs. This can indicate a disabled adapter, missing driver, firmware initialization failure or unsupported hardware; it is not enough to identify which.")
             lines.append("  Check the physical switch/function key, USB connection, BIOS/UEFI wireless setting and the exact adapter model.")
+            lines.append("  Firmware: not verified because no controller is exposed; this alone does not prove firmware is missing.")
         for adapter in adapters[:8]:
             controller_name = adapter.get("controller", "Bluetooth controller")
             driver = adapter.get("driver")
