@@ -54,9 +54,14 @@ class DeviceDoctorTests(unittest.TestCase):
         result = DOCTOR._bluetooth_device_states(
             {"returncode": 0, "stdout": "Device invalid-address Fake\\n"
              "Device AA:BB:CC:DD:EE:03 Valid Device\\n"},
-            {"returncode": 1, "stdout": "Device AA:BB:CC:DD:EE:03 Valid Device"})
+            {"returncode": 0, "stdout": ""})
         self.assertEqual(result["connected"], [])
         self.assertEqual(result["disconnected"], ["AA:BB:CC:DD:EE:03"])
+        unavailable = DOCTOR._bluetooth_device_states(
+            {"returncode": 0, "stdout": "Device AA:BB:CC:DD:EE:03 Valid Device\\n"},
+            {"returncode": 1, "stdout": ""})
+        self.assertFalse(unavailable["available"])
+        self.assertEqual(unavailable["devices"], [])
         unavailable = DOCTOR._bluetooth_device_states(
             {"returncode": 1, "stdout": ""}, {"returncode": 0, "stdout": ""})
         self.assertFalse(unavailable["available"])
