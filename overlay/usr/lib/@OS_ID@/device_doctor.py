@@ -60,6 +60,27 @@ def _printer_queue_issues(queue_detail):
                 break
     return reports[:40]
 
+def _printer_acceptance(acceptance):
+    """Parse CUPS accepting/rejecting state without echoing untrusted status text."""
+    if not isinstance(acceptance, dict) or acceptance.get("returncode") != 0:
+        return {"available": False, "accepting": [], "rejecting": []}
+    accepting, rejecting = [], []
+    for raw in acceptance.get("stdout", "").splitlines():
+        fields = raw.strip().split()
+        if len(fields) < 2:
+            continue
+        name = fields[0]
+        if not name or len(name) > 127 or not all(char.isalnum() or char in "_.-" for char in name):
+            continue
+        status = " ".join(fields[1:]).lower()
+        if "not accepting requests" in status:
+            rejecting.append(name)
+        elif "accepting requests" in status:
+            accepting.append(name)
+    return {"available": True, "accepting": sorted(set(accepting))[:40],
+            "rejecting": sorted(set(rejecting))[:40]}
+
+
 def _printers():
     service = _service("cups.service")
     scheduler = _run(["lpstat", "-r"], timeout=5)
@@ -68,6 +89,7 @@ def _printers():
     jobs = _run(["lpstat", "-o"], timeout=6)
     devices = _run(["lpinfo", "-v"], timeout=8)
     models = _run(["lpinfo", "-m"], timeout=8)
+    acceptance = _printer_acceptance(_run(["lpstat", "-a"], timeout=6))
     queue_lines = [line.strip()[:240] for line in queues["stdout"].splitlines() if line.strip()][:40]
     job_lines = [line.strip()[:240] for line in jobs["stdout"].splitlines() if line.strip()][:30]
     device_lines = [line.strip()[:240] for line in devices["stdout"].splitlines() if line.strip()][:30]
@@ -87,6 +109,8 @@ def _printers():
     return {"service": service, "scheduler_ready": scheduler_ready, "scheduler_detail":
             (scheduler["stdout"] or scheduler["stderr"] or "CUPS scheduler status unavailable.")[:300],
             "queues": queue_lines, "queue_issues": queue_issues, "disabled_queues": sorted(set(disabled_queues))[:20],
+            "accepting_queues": acceptance["accepting"], "rejecting_queues": acceptance["rejecting"],
+            "acceptance_scan_available": acceptance["available"],
             "driverless_supported": driverless_supported,
             "driverless_scan_available": models["returncode"] == 0,
             "pending_jobs": job_lines, "devices": device_lines,
@@ -333,6 +357,13 @@ def format_device_diagnostics(result):
     if printers.get("disabled_queues"):
         lines.append("  Disabled queues: " + ", ".join(printers["disabled_queues"]))
         lines.append("    Paksa can offer to re-enable a selected queue; this does not clear pending jobs.")
+    if printers.get("acceptance_scan_available"):
+        lines.append("  Accepting print jobs: " + (", ".join(printers.get("accepting_queues", [])) or "none reported"))
+        if printers.get("rejecting_queues"):
+            lines.append("  Rejecting print jobs: " + ", ".join(printers["rejecting_queues"]))
+            lines.append("    These queues will refuse new jobs. Check printer state and queue policy before resuming them.")
+    else:
+        lines.append("  Print-job acceptance state: unavailable; CUPS did not return a complete acceptance report.")
     lines.append("  Pending print jobs: " + str(len(printers.get("pending_jobs", []))))
     lines.extend("    " + item for item in printers.get("pending_jobs", [])[:8])
     if printers.get("repair"): lines.append("  Suggested safe repair: start the CUPS service (does not clear print jobs).")
