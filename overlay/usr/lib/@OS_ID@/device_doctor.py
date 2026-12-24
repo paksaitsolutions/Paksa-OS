@@ -22,15 +22,29 @@ def _printers():
     service = _service("cups.service")
     scheduler = _run(["lpstat", "-r"], timeout=5)
     queues = _run(["lpstat", "-p", "-d"], timeout=6)
+    queue_detail = _run(["lpstat", "-p", "-l"], timeout=6)
     jobs = _run(["lpstat", "-o"], timeout=6)
     devices = _run(["lpinfo", "-v"], timeout=8)
+    models = _run(["lpinfo", "-m"], timeout=8)
     queue_lines = [line.strip()[:240] for line in queues["stdout"].splitlines() if line.strip()][:40]
     job_lines = [line.strip()[:240] for line in jobs["stdout"].splitlines() if line.strip()][:30]
     device_lines = [line.strip()[:240] for line in devices["stdout"].splitlines() if line.strip()][:30]
+    disabled_queues = []
+    for line in queue_detail["stdout"].splitlines():
+        fields = line.split()
+        if len(fields) >= 4 and fields[0] == "printer" and fields[2] == "is" and fields[3] == "disabled":
+            name = fields[1]
+            if len(name) <= 127 and name and all(char.isalnum() or char in "_.-" for char in name):
+                disabled_queues.append(name)
+    driverless_supported = any("everywhere" in line.lower() or "driverless" in line.lower()
+                               for line in models["stdout"].splitlines())
     scheduler_ready = scheduler["returncode"] == 0 and "running" in scheduler["stdout"].lower()
     return {"service": service, "scheduler_ready": scheduler_ready, "scheduler_detail":
             (scheduler["stdout"] or scheduler["stderr"] or "CUPS scheduler status unavailable.")[:300],
-            "queues": queue_lines, "pending_jobs": job_lines, "devices": device_lines,
+            "queues": queue_lines, "disabled_queues": sorted(set(disabled_queues))[:20],
+            "driverless_supported": driverless_supported,
+            "driverless_scan_available": models["returncode"] == 0,
+            "pending_jobs": job_lines, "devices": device_lines,
             "device_scan_available": devices["returncode"] == 0,
             "repair": "device-doctor-cups-start" if service in ("inactive", "failed") else None}
 
@@ -70,6 +84,12 @@ def format_device_diagnostics(result):
     lines.append("  Discovered printer connections:")
     lines.extend("    " + item for item in printers.get("devices", []) if item)
     if not printers.get("devices"): lines.append("    No discovery results. Check printer power, USB cable, Wi-Fi and local network.")
+    lines.append("  Driverless IPP support: " + ("available" if printers.get("driverless_supported") else "not confirmed"))
+    if not printers.get("driverless_supported"):
+        lines.append("    For network printers, check whether the printer supports IPP Everywhere/AirPrint and is on the same network.")
+    if printers.get("disabled_queues"):
+        lines.append("  Disabled queues: " + ", ".join(printers["disabled_queues"]))
+        lines.append("    Paksa can offer to re-enable a selected queue; this does not clear pending jobs.")
     lines.append("  Pending print jobs: " + str(len(printers.get("pending_jobs", []))))
     lines.extend("    " + item for item in printers.get("pending_jobs", [])[:8])
     if printers.get("repair"): lines.append("  Suggested safe repair: start the CUPS service (does not clear print jobs).")

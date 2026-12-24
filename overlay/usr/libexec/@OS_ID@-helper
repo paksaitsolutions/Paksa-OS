@@ -38,6 +38,12 @@ case "${1:-}" in
   camera-on) rm -f "$camera"; modprobe uvcvideo ;;
   device-doctor-cups-start) exec systemctl start cups.service ;;
   device-doctor-bluetooth-start) exec systemctl start bluetooth.service ;;
+  device-doctor-cups-enable)
+    [ "$#" -eq 2 ] || { echo "A printer queue is required" >&2; exit 2; }
+    queue=$2
+    case "$queue" in ""|-*|*[!A-Za-z0-9_.-]*) echo "Invalid printer queue name" >&2; exit 2 ;; esac
+    [ "${#queue}" -le 127 ] || { echo "Invalid printer queue name" >&2; exit 2; }
+    exec cupsenable "$queue" ;;
   guard-on) exec systemctl enable --now @OS_ID@-guard.service @OS_ID@-guard-verify.timer ;;
   guard-stop|guard-continue) exec /usr/libexec/@OS_ID@-guard --resolve "${1#guard-}" "${2:?}" ;;
   network-off) exec nmcli networking off ;;   # stays off after a restart

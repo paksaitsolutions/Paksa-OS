@@ -62,6 +62,29 @@ class DeviceDoctorTests(unittest.TestCase):
             run.side_effect = [{"returncode": 1, "stdout": "", "stderr": ""}] * 4
             result = DOCTOR._bluetooth()
         self.assertIsNone(result["repair"])
+    def test_disabled_printer_queue_is_detected_and_driverless_support_reported(self):
+        with patch.object(DOCTOR, "_service", return_value="active"), patch.object(DOCTOR, "_run") as run:
+            run.side_effect = [
+                {"returncode": 0, "stdout": "scheduler is running\n", "stderr": ""},
+                {"returncode": 0, "stdout": "printer Office_Printer is disabled since today - paused\n", "stderr": ""},
+                {"returncode": 0, "stdout": "printer Office_Printer is disabled since today - paused\n  Reason: paper jam\n", "stderr": ""},
+                {"returncode": 0, "stdout": "", "stderr": ""},
+                {"returncode": 0, "stdout": "direct usb://printer\n", "stderr": ""},
+                {"returncode": 0, "stdout": "everywhere IPP Everywhere\n", "stderr": ""}]
+            result = DOCTOR._printers()
+        self.assertEqual(result["disabled_queues"], ["Office_Printer"])
+        self.assertTrue(result["driverless_supported"])
+        self.assertIsNone(result["repair"])
+
+    def test_device_report_explains_driverless_and_disabled_queue_state(self):
+        report = DOCTOR.format_device_diagnostics({"printers": {"service": "active", "scheduler_ready": True,
+            "scheduler_detail": "running", "queues": [], "disabled_queues": ["Office_Printer"],
+            "driverless_supported": False, "pending_jobs": [], "devices": []},
+            "bluetooth": {"service": "active", "controller_detected": False, "powered": "unknown",
+            "soft_blocked": False, "adapter_detail": "", "paired_devices": []}})
+        self.assertIn("Disabled queues: Office_Printer", report)
+        self.assertIn("IPP Everywhere/AirPrint", report)
+
     def test_subprocess_calls_are_bounded_and_fixed_argument_lists(self):
         with patch.object(DOCTOR.subprocess, "run", side_effect=FileNotFoundError()) as run:
             result = DOCTOR._run(["lpstat", "-r"], timeout=2)

@@ -126,3 +126,6 @@ Paksa OS Center exposes supported actions for phone connectivity, camera control
 ## Device troubleshooting
 
 **Device Doctor** in Paksa Maintenance helps diagnose printers and Bluetooth. It checks the print scheduler, printer queues and discoverable connections, as well as Bluetooth service, adapter, radio and paired-device state. It can offer administrator-approved service startup and verifies the result. It never clears print jobs or removes Bluetooth pairings automatically. See [Device Doctor](Daily-Jobs#device-doctor).
+
+
+Device Doctor can also identify disabled printer queues and offer a user-approved re-enable action without deleting queued documents. It checks whether driverless IPP printing is available and explains the compatibility path for supported network printers.

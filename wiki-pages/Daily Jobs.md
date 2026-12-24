@@ -138,3 +138,8 @@ A missing battery is normal on desktops. Missing temperature sensors, SMART supp
 Device Doctor checks printer and Bluetooth problems from a single tab in Paksa Maintenance. For printing it checks the CUPS service and scheduler, configured printer queues, pending jobs and printer connection discovery. For Bluetooth it checks the system service, adapter visibility, radio power/block state and paired devices.
 
 If the print or Bluetooth service is inactive, Device Doctor offers a narrowly scoped **Start service** repair. The user must approve the action and authenticate as an administrator. It then reruns diagnostics to verify the result. It does not clear print queues, delete jobs, remove pairings, install third-party drivers, unblock radios or change device power automatically. When a printer or Bluetooth adapter is not detected, it provides hardware, cable, radio and desktop-settings checks rather than claiming a software repair will fix it.
+
+
+### Printer queue recovery and driverless detection
+
+Device Doctor identifies CUPS queues explicitly reported as disabled and lets the user choose one to re-enable. The action requires administrator authentication, validates the queue name again in the privileged helper, and preserves pending jobs. It also checks whether CUPS advertises an IPP Everywhere/driverless model. When driverless support is not confirmed, it explains that network printers should be checked for IPP Everywhere/AirPrint support. This is diagnostic guidance, not a claim that every printer model is supported or that a driver has been installed.
