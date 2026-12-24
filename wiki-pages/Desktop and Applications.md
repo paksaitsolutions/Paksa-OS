@@ -29,6 +29,14 @@ The Center explains findings in plain language. It is a diagnostic and guided-co
 
 ![Paksa OS Center](images/center.png)
 
+## Backup
+
+Backup copies your home folder to a USB drive once a day whenever the drive is connected. It keeps older versions for up to two years and encrypts everything with a password that you choose. Nobody can recover that password, so write it down. **Get files back** shows each day as a folder. Unplug the drive when you don't need it.
+
+If most files changed at once, or after a serious Guard alert, old versions are not removed for 60 days. While Guard holds a suspicious program, no backup runs.
+
+Caches, the Trash and installed Flatpak apps are not included. Opened Vaults are only included in their locked form.
+
 ## Daily Jobs
 
 Daily Jobs provides optional, user-session chores. Every job starts disabled. Users can enable sorting of Downloads, moving old files to Trash, converting selected files to PDF in a restricted environment, generating a weekly DOCX report and scheduling reminders.

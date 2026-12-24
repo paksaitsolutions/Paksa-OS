@@ -1,0 +1,13 @@
+[Unit]
+Description=Look now and then if a backup is due and its drive is connected
+ConditionUser=!@system
+ConditionKernelCommandLine=!boot=casper
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Timer]
+OnCalendar=*:0/10
+RandomizedDelaySec=2min
+
+[Install]
+WantedBy=graphical-session.target

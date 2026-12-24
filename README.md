@@ -78,6 +78,19 @@ Paksa OS Center is the desktop's human-readable control and status hub. Its tabs
 
 **Protect me** turns on the protections that are off, with one password. It first shows what each one does, so you can leave some out. “Block dangerous sites” starts unticked, because the Quad9 service then sees the names of the sites you visit. If a scan of Downloads finds harmful files, one button moves them to the Trash.
 
+**First steps** opens at the first login and lists what a new computer needs: protections, a backup, and, if you like, a phone and accounts for children.
+
+### Backup
+
+Connect a USB drive, open **Backup** and choose a password. From then on your files are copied once a day whenever the drive is connected.
+
+- **Older versions are kept** for up to two years, so a mistake or ransomware can't overwrite your only good copy. If most files change at once, Backup warns you and stops removing old versions for 60 days. The same goes after a serious Guard alert, and while Guard holds a suspicious program no backup runs.
+- **The backup is encrypted.** You need the password on another computer, and nobody can recover it. Write it down.
+- **Get files back** opens any day as a folder that you copy from.
+- Unplug the drive when you don't need it. Malware that runs as you could damage a drive that stays connected.
+
+Backup uses [restic](https://restic.net), so your files can also be restored without Paksa OS.
+
 The Center is a diagnostic and guided-control interface. A green status is not proof that a computer is free from compromise.
 
 ### Paksa Guard: local endpoint protection

@@ -32,7 +32,7 @@ This catalogue is the product policy. It does not claim that every listed applic
 | Connectivity | KDE Connect | Core | In package manifest |
 | System settings | KDE System Settings, Info Center, System Monitor | Core | KDE packages in manifest |
 | Calculator | KCalc | Core | In package manifest |
-| Backup and recovery | Timeshift, Kup | Core | In package manifest; recovery must be configured by the user |
+| Backup and recovery | Backup (Paksa platform, uses restic), Timeshift | Core | Backup needs a USB drive and a password chosen by the user; Timeshift must be set up by the user |
 
 Core means the default experience should include the application. Before changing the image, confirm package availability and size for the target Ubuntu release and verify that the application launches correctly in a clean installed system.
 

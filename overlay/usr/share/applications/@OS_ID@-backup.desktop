@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Backup
+Comment=Keep a second copy of your files on a USB drive, and get older versions back
+Exec=@OS_ID@-backup
+Icon=document-save-all
+Categories=Utility;System;
+Keywords=backup;restore;copy;usb;ransomware;recover;older version;

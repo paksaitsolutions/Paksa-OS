@@ -1,0 +1,12 @@
+[Unit]
+Description=Back up the files of this user
+ConditionUser=!@system
+ConditionPathExists=%E/@OS_ID@/backup.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/@OS_ID@-backup --auto
+Nice=15
+IOSchedulingClass=idle
+TimeoutStartSec=infinity
+TimeoutStopSec=60

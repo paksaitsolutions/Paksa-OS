@@ -1,7 +1,7 @@
 #!/usr/bin/python3 -I
 """@OS_NAME@ Center: a welcome page and a plain-language security check."""
-import datetime, glob, json, os, pwd, re, shutil, subprocess, sys
-from PyQt6.QtCore import QFile, QFileSystemWatcher, Qt, QProcess, QThread, QSettings, pyqtSignal
+import datetime, glob, json, os, pwd, re, shutil, subprocess, sys, time
+from PyQt6.QtCore import QEvent, QFile, QFileSystemWatcher, Qt, QProcess, QThread, QSettings, pyqtSignal
 from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QDialog, QDialogButtonBox, QLabel, QListWidget, QMessageBox,
     QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QTabWidget, QToolButton, QVBoxLayout, QWidget)
@@ -255,8 +255,23 @@ def check_restore():
         return INFO, "Restore points", "Available after you install.", None, None
     conf = read("/etc/timeshift/timeshift.json")
     if re.search(r'"schedule_(monthly|weekly|daily|hourly|boot)"\s*:\s*"true"', conf):
-        return GOOD, "Restore points are on", "You can undo system changes if something breaks. Back up personal files separately.", "Open", ["timeshift-launcher"]
+        return GOOD, "Restore points are on", "You can undo system changes if something breaks. They do not contain your own files: use Backup for those.", "Open", ["timeshift-launcher"]
     return INFO, "Restore points are not set up", "They let you undo system changes if an update or app breaks something.", "Set up", ["timeshift-launcher"]
+
+
+def check_backup():
+    """Reads what the Backup app of this person wrote down."""
+    if LIVE: return INFO, "Backup", "Available after you install.", None, None
+    home = os.path.expanduser("~"); window = [f"{OS_ID}-backup"]
+    try: drive = json.loads(read(os.path.join(os.environ.get("XDG_CONFIG_HOME") or f"{home}/.config", OS_ID, "backup.json")))["name"]
+    except (ValueError, KeyError, TypeError): return INFO, "Your files have no backup", "Keep a second copy on a USB drive, so that a broken disk, a mistake or ransomware can’t take your files.", "Set up", window
+    try: known = json.loads(read(os.path.join(os.environ.get("XDG_STATE_HOME") or f"{home}/.local/state", OS_ID, "backup.json")))
+    except ValueError: known = {}
+    last = known.get("last") if type(known.get("last")) in (int, float) else 0; days = int((time.time() - last) / 86400)
+    if not last: return WARN, "The first backup is not finished", f"{known.get('error') or f'Connect “{drive}” and choose “Back up now”.'}", "Open", window
+    if days > 14: return WARN, f"The last backup is {days} days old", f"{known.get('error') or f'Connect “{drive}”, and the backup runs by itself.'}", "Open", window
+    if known.get("error"): return WARN, "The last backup did not work", str(known["error"]), "Open", window
+    return GOOD, "Your files have a backup", "The last one was " + ("today" if days < 1 else f"{days} day{'s' if days > 1 else ''} ago") + f", on “{drive}”. Older versions are kept too.", "Open", window
 
 
 def check_power():
@@ -298,13 +313,13 @@ def check_boot():
     return INFO, f"Last startup took {match.group(1)}", "Time from switching on until the system was ready.", None, None
 
 
-SECURITY = [check_guard, check_firewall, check_updates, check_isolation, check_secure_boot, check_malware, check_safe_dns, check_phone, check_usb, check_camera, check_encryption, check_restore]
+SECURITY = [check_guard, check_firewall, check_updates, check_isolation, check_secure_boot, check_malware, check_safe_dns, check_phone, check_usb, check_camera, check_encryption, check_backup, check_restore]
 if not LIVE and os.path.exists("/boot/grub"): SECURITY.insert(SECURITY.index(check_secure_boot) + 1, check_boot_menu)
 if os.path.exists(LOGIN): SECURITY.insert(0, check_login)
 if os.path.exists(POLICY): SECURITY.insert(0, check_company)
 if os.path.exists(CONSOLE): SECURITY.insert(0, check_console)
 if not any(map(os.path.exists, (LOGIN, POLICY, CONSOLE))) and not LIVE: SECURITY.append(check_family)  # computers at home
-ALERTS = [check_guard, check_firewall, check_updates, check_isolation, check_malware, check_family]  # worth interrupting someone for
+ALERTS = [check_guard, check_firewall, check_updates, check_isolation, check_malware, check_backup, check_family]  # worth interrupting someone for
 SPEED = [check_power, check_memory, check_space, check_startup, check_boot]
 CHECKS = SECURITY + SPEED
 
@@ -359,8 +374,8 @@ class Card(QFrame):
 class Center(QWidget):
     def __init__(self):
         super().__init__()
-        self.settings = QSettings(OS_ID, "center")
-        self.checker = self.scan = None
+        self.settings = QSettings(OS_ID, "center"); self.welcome_new = False
+        self.checker = self.scan = self.steps_window = None; self.step_cards, self.looked = [], 0
         self.setWindowTitle(f"{OS_NAME} Center"); self.resize(860, 660)
         self.tabs = QTabWidget()
         self.tabs.addTab(self.welcome_page(), QIcon.fromTheme("go-home"), "Welcome")
@@ -467,7 +482,8 @@ class Center(QWidget):
         page = QWidget(); box = QVBoxLayout(page); box.setContentsMargins(24, 20, 24, 16); box.setSpacing(14)
         head = QHBoxLayout(); logo = QLabel(); logo.setPixmap(QIcon(f"/usr/share/{OS_ID}/logo.svg").pixmap(56, 56))
         title = QLabel(f"Welcome to {OS_NAME}"); font = title.font(); font.setPointSize(20); font.setBold(True); title.setFont(font)
-        head.addWidget(logo); head.addSpacing(8); head.addWidget(title, 1); box.addLayout(head)
+        steps = QPushButton(QIcon.fromTheme("checkmark"), "First steps"); steps.clicked.connect(self.first_steps); steps.setVisible(not LIVE)
+        head.addWidget(logo); head.addSpacing(8); head.addWidget(title, 1); head.addWidget(steps); box.addLayout(head)
         self.status = Card(self.launch); self.status.setVisible(not LIVE); box.addWidget(self.status)
         tiles = [
             ("firefox", "Browse the web", ["firefox"]), ("evolution", "Email and calendar", ["evolution"]),
@@ -475,7 +491,7 @@ class Center(QWidget):
             ("kdeconnect", "Connect your phone", "phone"), ("printer", "Add a printer", ["systemsettings", "kcm_printer_manager"]),
             ("lock", "Safe banking", [f"{OS_ID}-safe-banking"]),
             ("jockey", "Hardware drivers", ["software-properties-qt", "--open-tab=4"]), ("keepassxc", "Store passwords", ["keepassxc"]),
-            ("document-save-all", "Back up my files", ["systemsettings", "kcm_kup"]),
+            ("document-save-all", "Back up my files", [f"{OS_ID}-backup"]),
             ("wine", "Run Windows apps", ["xdg-open", "appstream://com.usebottles.bottles"]),
             ("internet-web-browser", "Ask Paksa AI", ["/usr/bin/python3", "/usr/lib/paksa-ai/paksa_ai.py"]),
             ("office-calendar", "Daily jobs", [f"{OS_ID}-jobs"]), ("libreoffice-calc", "Make a spreadsheet", ["libreoffice", "--calc"]),
@@ -559,6 +575,9 @@ class Center(QWidget):
     def show_summary(self):
         for n, summary in zip(self.warnings, self.summaries):
             summary.setText("No problems found" if not n else f"{n} item{'s need' if n > 1 else ' needs'} attention")
+        self.looked = time.monotonic(); self.show_steps()
+        if self.welcome_new and not LIVE and not self.settings.value("first_steps", False, bool): self.first_steps()
+        self.welcome_new = False
         cards = self.cards[0].parentWidget().layout()  # what needs attention comes first
         for place, i in enumerate(sorted(self.results, key=lambda i: (self.results[i][0] != WARN, i))): cards.insertWidget(place, self.cards[i])
         able = can_protect(self.results.values()); wrong = self.warnings[0]; self.shield.setVisible(bool(able))
@@ -567,11 +586,43 @@ class Center(QWidget):
         elif able: self.status.show_result(GOOD, "Your protections are on", f"You can add {len(able)} more protection{'s' if len(able) > 1 else ''}.", "Show me", "protect")
         else: self.status.show_result(GOOD, "Your protections are on", "Everything that this computer can turn on is on.", "Details", "security")
 
+    def steps(self):
+        """What a new computer needs: [(name, result of a check)], in the order to do them."""
+        found = {check: self.results.get(i) for i, check in enumerate(SECURITY)}; able = can_protect(self.results.values()); bad = [what for what, wrong in able if wrong]
+        protected = (WARN if bad else INFO, "Turn on your protections", ", ".join(PROTECT[w][0] for w, _ in able) + ".", "Choose", "protect") if able else (GOOD, "Your protections are on", "Firewall, attack detection and updates work by themselves.", None, None)
+        phone = found.get(check_phone)
+        if phone and phone[0] == GOOD: phone = (INFO, "Connect your phone, if you like", "Share files, photos and notifications over your own network. Skip this if you don’t need it.", "Connect", "phone")
+        elif phone: phone = (GOOD, "Your phone can connect", "You approve each phone yourself.", "Open", "phone")
+        return [r for r in (protected if self.results else None, found.get(check_backup), phone, found.get(check_family)) if r]
+
+    def first_steps(self):
+        """One short list for the first day. It follows what is done elsewhere, and can be closed at any time."""
+        if self.steps_window: return self.steps_window.raise_()
+        self.settings.setValue("first_steps", True)
+        w = self.steps_window = QDialog(self); w.setWindowTitle("First steps"); w.setMinimumWidth(620); w.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        box = QVBoxLayout(w); box.setContentsMargins(24, 20, 24, 16); box.setSpacing(10)
+        title = QLabel("Make this computer yours"); font = title.font(); font.setPointSize(16); font.setBold(True); title.setFont(font); box.addWidget(title)
+        box.addWidget(QLabel("A few minutes now keep you and your files safe. You can do these in any order, or later."))
+        self.step_cards = [Card(self.launch) for _ in self.steps()]
+        for card in self.step_cards: box.addWidget(card)
+        done = QPushButton("Done"); done.clicked.connect(w.close); row = QHBoxLayout(); row.addStretch(1); row.addWidget(done); box.addSpacing(6); box.addLayout(row)
+
+        def closed(*_): self.steps_window, self.step_cards = None, []
+        w.finished.connect(closed); self.show_steps(); w.show()
+
+    def show_steps(self):
+        for card, result in zip(self.step_cards, self.steps()): card.show_result(*result)
+
+    def event(self, e):
+        # Something may have been set up in another window, so look again when coming back.
+        if e.type() == QEvent.Type.WindowActivate and self.looked and time.monotonic() - self.looked > 5: self.refresh()
+        return super().event(e)
+
     def protect(self):
         """One window and one password for everything that is off."""
         able = can_protect(self.results.values())
         if not able: return self.tabs.setCurrentIndex(2)
-        ask = QDialog(self); ask.setWindowTitle("Protect me"); ask.setMinimumWidth(560); box = QVBoxLayout(ask); box.setContentsMargins(24, 20, 24, 16); box.setSpacing(6)
+        ask = QDialog(self.steps_window or self); ask.setWindowTitle("Protect me"); ask.setMinimumWidth(560); box = QVBoxLayout(ask); box.setContentsMargins(24, 20, 24, 16); box.setSpacing(6)
         title = QLabel("Turn on these protections?"); font = title.font(); font.setPointSize(16); font.setBold(True); title.setFont(font); box.addWidget(title); box.addSpacing(6); choices = {}
         for what, _ in able:  # all ticked, except what lets someone else see something: that is for the person to choose
             choice = choices[what] = QCheckBox(PROTECT[what][0]); choice.setChecked(what != "safe-dns-on"); font = choice.font(); font.setBold(True); choice.setFont(font); box.addWidget(choice)
@@ -662,7 +713,7 @@ def main():
     app.setApplicationName(f"{OS_ID}-center"); app.setDesktopFileName(f"{OS_ID}-center"); app.setWindowIcon(QIcon(f"/usr/share/{OS_ID}/logo.svg"))
     if "--autostart" in sys.argv and not QSettings(OS_ID, "center").value("autostart", True, bool):
         return 0
-    window = Center()
+    window = Center(); window.welcome_new = "--autostart" in sys.argv
     if "--security" in sys.argv: window.tabs.setCurrentIndex(2)
     if "--attacks" in sys.argv: window.tabs.setCurrentIndex(4)
     window.show()

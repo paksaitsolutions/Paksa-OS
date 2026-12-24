@@ -1,0 +1,452 @@
+#!/usr/bin/python3 -I
+"""Backup for @OS_NAME@: keeps older versions of your files, locked with a password, on a USB drive.
+
+  (no option)             open the window
+  --run                   back up now
+  --auto                  back up if it is time and the drive is connected (used by a timer)
+  --drives                the drives that can be used
+  --folders UUID          backups that are already on a drive
+  --setup UUID [FOLDER]   start a backup, or go on with one that is there. Reads the password from standard input
+  --list                  the versions that can be opened
+  --browse                show all versions as folders until standard input closes
+The window does its work through these options too. restic writes the backup."""
+import contextlib, datetime, fcntl, json, os, pwd, re, signal, subprocess, sys, tempfile, time
+
+OS_NAME, OS_ID = "@OS_NAME@", "@OS_ID@"
+HOME = os.path.expanduser("~")
+CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME") or f"{HOME}/.config", OS_ID)
+STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or f"{HOME}/.local/state", OS_ID)
+KEY = f"{CONFIG}/backup-key"  # readable for this user only, so that backups run by themselves
+EVENTS = f"/var/lib/{OS_ID}-guard/users/{os.getuid()}.json"
+VIEW = f"{os.environ.get('XDG_RUNTIME_DIR') or f'/run/user/{os.getuid()}'}/{OS_ID}-backup"
+FOLDER = f"{OS_NAME} Backup"
+DAY = 86400
+# Not worth keeping, or in the way: Guard freezes programs that touch its decoys.
+SKIP = [f"{HOME}/.cache", f"{HOME}/.var/app/*/cache", f"{HOME}/.local/share/Trash", f"{HOME}/.local/share/flatpak", f"{HOME}/.local/share/containers", f"{HOME}/.local/share/baloo", ".000-accounts.xlsx", ".zzz-payroll.docx"]
+
+
+class Problem(Exception): """Something to tell the user, in plain words."""
+
+
+# ---------- Files that remember things ----------
+def load(path):
+    try:
+        with open(path, encoding="utf-8") as f: found = json.load(f)
+        return found if isinstance(found, dict) else {}
+    except (OSError, ValueError): return {}
+
+
+def write(path, text):
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    fd, new = tempfile.mkstemp(dir=os.path.dirname(path))  # only this user can read it
+    with os.fdopen(fd, "w", encoding="utf-8") as f: f.write(text); f.flush(); os.fsync(f.fileno())
+    os.rename(new, path)
+
+
+def settings():
+    found = load(f"{CONFIG}/backup.json")
+    return found if all(isinstance(found.get(k), str) and found[k] for k in ("uuid", "folder", "name")) and safe_name(found["folder"]) else {}
+
+
+def state(): return load(f"{STATE}/backup.json")
+def remember(**changes): write(f"{STATE}/backup.json", json.dumps({**state(), **changes}))
+def number(value): return value if type(value) in (int, float) else 0
+def safe_name(name): return bool(name) and "/" not in name and name not in (".", "..") and name.isprintable()
+
+
+# ---------- The drive ----------
+def find_drives(tree):
+    """External drives from the answer of lsblk, also those behind a password."""
+    found = []
+
+    def look(part, external):
+        external = external or bool(part.get("hotplug")) or part.get("tran") == "usb"
+        places = [p for p in part.get("mountpoints") or [] if p]
+        for child in part.get("children") or []: look(child, external)
+        if external and not part.get("children") and not part.get("ro") and part.get("uuid") and part.get("fstype") in ("ext4", "ext3", "btrfs", "xfs", "exfat", "vfat", "ntfs", "f2fs") \
+                and all(p.startswith(("/media/", "/run/media/", "/mnt")) for p in places):
+            found.append({"uuid": part["uuid"], "path": part["path"], "at": places[0] if places else None, "size": part.get("size") or 0,
+                          "name": part.get("label") or f"USB drive ({(part.get('size') or 0) / 1e9:.0f} GB)"})
+    for part in tree.get("blockdevices") or []: look(part, False)
+    return found
+
+
+def drives():
+    r = subprocess.run(["lsblk", "-Jbo", "PATH,UUID,LABEL,FSTYPE,SIZE,MOUNTPOINTS,HOTPLUG,TRAN,RO"], capture_output=True, text=True)
+    try: return find_drives(json.loads(r.stdout))
+    except ValueError: return []
+
+
+@contextlib.contextmanager
+def connected(uuid):
+    """Gives the folder of the drive. A drive that was not open is closed again afterwards."""
+    drive = next((d for d in drives() if d["uuid"] == uuid), None)
+    if not drive: raise Problem("The backup drive is not connected.")
+    opened = not drive["at"]
+    if opened:
+        r = subprocess.run(["udisksctl", "mount", "-b", drive["path"], "--no-user-interaction"], capture_output=True, text=True)
+        drive["at"] = next((d["at"] for d in drives() if d["uuid"] == uuid), None)
+        if not drive["at"]: raise Problem("The backup drive could not be opened. " + ("You are not allowed to open it." if "NotAuthorized" in r.stderr else "Open it in Dolphin to see why."))
+    try: yield drive["at"]
+    finally:
+        if opened:
+            for _ in range(5):
+                if not subprocess.run(["udisksctl", "unmount", "-b", drive["path"], "--no-user-interaction"], capture_output=True).returncode: break
+                time.sleep(1)
+
+
+# ---------- restic ----------
+WORDS = [("no space left", "The backup drive is full. Use a larger drive."), ("wrong password", "This is not the password of that backup."),
+         ("no key found", "This is not the password of that backup."), ("read-only file system", "The backup drive can’t be written to. Check it for errors in Dolphin."),
+         ("input/output error", "The backup drive has errors. Use another drive."), ("already locked", "The backup is in use. Try again later.")]
+
+
+def explain(text):
+    return next((words for sign, words in WORDS if sign in text.lower()), "The backup could not be finished. Check that the drive stays connected, then try again.")
+
+
+def restic(place, key=KEY):
+    """The start of every restic command, and its surroundings."""
+    return ["nice", "-n", "15", "restic", "--retry-lock", "20s"], {**os.environ, "RESTIC_REPOSITORY": place, "RESTIC_PASSWORD_FILE": key, "RESTIC_CACHE_DIR": f"{HOME}/.cache/{OS_ID}/backup", "LC_ALL": "C.UTF-8"}
+
+
+def ask(place, *what, key=KEY):
+    start, env = restic(place, key); r = subprocess.run([*start, *what], env=env, capture_output=True, text=True, errors="replace")
+    if r.returncode: print(r.stderr.strip()[-2000:], file=sys.stderr); raise Problem(explain(r.stderr))
+    return r.stdout
+
+
+def place_of(s, drive):
+    path = f"{drive}/{FOLDER}/{s['folder']}"
+    if not os.path.isfile(f"{path}/config"): raise Problem("The backup is no longer on this drive. Choose the drive again to start a new one.")
+    return path
+
+
+def folders(drive):
+    try: return sorted(n for n in os.listdir(f"{drive}/{FOLDER}") if safe_name(n) and os.path.isfile(f"{drive}/{FOLDER}/{n}/config"))
+    except OSError: return []
+
+
+def set_up(uuid, folder, password):
+    if len(password) < 8: raise Problem("Use at least 8 characters for the password.")
+    if folder and not safe_name(folder): raise Problem("That is not a backup folder.")
+    name = next((d["name"] for d in drives() if d["uuid"] == uuid), "")
+    with connected(uuid) as drive:
+        new = not folder
+        if new:
+            base = folder = f"{pwd.getpwuid(os.getuid()).pw_name}-{os.uname().nodename}"; n = 1
+            while os.path.lexists(f"{drive}/{FOLDER}/{folder}"): n += 1; folder = f"{base}-{n}"
+        trial = f"{CONFIG}/backup-key.new"; write(trial, password + "\n")
+        try:
+            if new:
+                try: os.makedirs(f"{drive}/{FOLDER}", exist_ok=True)
+                except OSError as e: raise Problem(explain(str(e)) if e.errno in (28, 30, 5) else "You can’t write to this drive. Choose another one, or format it in Partition Manager.")
+            ask(f"{drive}/{FOLDER}/{folder}", *(["init"] if new else ["cat", "config"]), key=trial)
+            os.rename(trial, KEY)
+        finally:
+            with contextlib.suppress(FileNotFoundError): os.unlink(trial)
+        write(f"{CONFIG}/backup.json", json.dumps({"uuid": uuid, "folder": folder, "name": name}))
+        write(f"{STATE}/backup.json", "{}")
+
+
+# ---------- Backing up ----------
+def guard_events():
+    try:
+        with open(EVENTS, encoding="utf-8") as f: found = json.load(f)
+        return [e for e in found if isinstance(e, dict)] if isinstance(found, list) else []
+    except (OSError, ValueError): return []
+
+
+def strange(before, summary):
+    """Most files changed or disappeared at once: what ransomware does, but also a big clean-up."""
+    return before >= 200 and number(summary.get("files_unmodified")) < before / 2
+
+
+def may_clean(remembered, events, now):
+    """Old versions go only when nothing looked like an attack for a long time."""
+    return now - number(remembered.get("cleaned")) > 7 * DAY and now - number(remembered.get("strange")) > 60 * DAY \
+        and not any(e.get("level") == "critical" and now - number(e.get("time")) < 60 * DAY for e in events)
+
+
+def back_up(say=lambda text: None):
+    s = settings()
+    if not s: raise Problem("Choose a drive for your backup first.")
+    os.makedirs(STATE, mode=0o700, exist_ok=True)
+    with open(f"{STATE}/backup.lock", "w") as lock:
+        try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError: raise Problem("A backup is already running.") from None
+        try:
+            if any(e.get("frozen") and not e.get("decided") for e in guard_events()):
+                raise Problem("Guard stopped a program that may be ransomware. Decide in the Center under Attacks what to do with it, then back up.")
+            with connected(s["uuid"]) as drive: copy(place_of(s, drive), say)
+        except Problem as e: remember(error=str(e), error_time=time.time()); raise
+
+
+def copy(place, say):
+    ask(place, "unlock")  # only locks that nobody uses any more, such as after a drive was pulled out
+    start, env = restic(place); summary, now = {}, time.time()
+    with tempfile.TemporaryFile("w+", errors="replace") as errors:
+        p = subprocess.Popen([*start, "backup", "--json", "--one-file-system", "--exclude-caches", "--host", os.uname().nodename, *(f"--exclude={x}" for x in SKIP), HOME], env=env, stdout=subprocess.PIPE, stderr=errors, text=True, errors="replace")
+        for line in p.stdout:
+            try: m = json.loads(line)
+            except ValueError: continue
+            if m.get("message_type") == "status": say(f"{100 * number(m.get('percent_done')):.0f}")
+            elif m.get("message_type") == "summary": summary = m
+        code = p.wait(); p.stdout.close(); errors.seek(0); wrong = errors.read()[-4000:]
+    if code not in (0, 3) or not summary.get("snapshot_id"): print(wrong, file=sys.stderr); raise Problem(explain(wrong))  # 3: done, but some files could not be read
+    old = state(); total = number(summary.get("total_files_processed"))
+    remember(last=now, files=total, error="", unread=code == 3)
+    if strange(number(old.get("files")), summary):
+        remember(strange=now); tell("Most of your files changed since the last backup", "If you did not do this yourself, something may be locking or deleting them. Older versions are safe in your backup: unplug the drive now and open Backup later to get them back.")
+    say("clean")
+    if not may_clean(state(), guard_events(), now): return
+    try:
+        ask(place, "check")  # first, so that nothing is removed from a damaged backup
+        ask(place, "forget", "--keep-within", "14d", "--keep-within-weekly", "3m", "--keep-within-monthly", "2y", "--prune", "--max-unused", "10%")
+        remember(cleaned=now)
+    except Problem as e:  # the new version is stored already
+        if "in use" not in str(e): raise Problem("Your files were copied, but the backup on the drive may be damaged. Start a new backup, on another drive if you can.") from None
+
+
+def due(remembered, now): return not 0 <= now - number(remembered.get("last")) < 20 * 3600 and not 0 <= now - number(remembered.get("error_time")) < 3600
+
+
+def tell(title, text):
+    subprocess.run(["notify-send", "-a", "Backup", "-i", "document-save-all", "-u", "critical", title, text], capture_output=True, timeout=20)
+
+
+def versions(place):
+    found = json.loads(ask(place, "snapshots", "--json") or "[]") or []
+    return [{"id": v["short_id"], "time": re.sub(r"\.\d+", "", v["time"]), "computer": v.get("hostname", ""), "home": (v.get("paths") or [HOME])[0]} for v in reversed(found)]
+
+
+def browse():
+    """Shows the versions as read-only folders, until the window that asked for it closes."""
+    s = settings()
+    if not s: raise Problem("Choose a drive for your backup first.")
+    subprocess.run(["fusermount3", "-uz", VIEW], capture_output=True)  # left by a crash
+    os.makedirs(VIEW, mode=0o700, exist_ok=True)
+    with connected(s["uuid"]) as drive:
+        place = place_of(s, drive); found = versions(place); start, env = restic(place)
+        p = subprocess.Popen([*start, "mount", "--path-template", "ids/%i", VIEW], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors="replace")
+        try:
+            for _ in range(150):
+                if os.path.ismount(VIEW): break
+                if p.poll() is not None: raise Problem(explain(p.stderr.read()))
+                time.sleep(.2)
+            else: raise Problem("The backup could not be opened.")
+            print(json.dumps(found), flush=True); sys.stdin.read()
+        finally:
+            subprocess.run(["fusermount3", "-uz", VIEW], capture_output=True); p.send_signal(signal.SIGINT)
+            try: p.wait(10)
+            except subprocess.TimeoutExpired: p.kill()
+
+
+# ---------- Window ----------
+def when(seconds):
+    day = datetime.datetime.fromtimestamp(seconds); back = (datetime.date.today() - day.date()).days
+    return ("today" if back == 0 else "yesterday" if back == 1 else f"on {day:%d %B %Y}") + f" at {day:%H:%M}"
+
+
+def window():
+    from PyQt6.QtCore import QProcess, Qt
+    from PyQt6.QtGui import QIcon
+    from PyQt6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QProgressBar, QPushButton, QStackedWidget, QVBoxLayout, QWidget)
+    app = QApplication(sys.argv[:1]); app.setApplicationName(f"{OS_ID}-backup"); app.setDesktopFileName(f"{OS_ID}-backup"); app.setWindowIcon(QIcon.fromTheme("document-save-all"))
+    pages = QStackedWidget(); pages.setWindowTitle("Backup"); pages.resize(640, 460); work = []
+
+    def page(title):
+        w = QWidget(); box = QVBoxLayout(w); box.setContentsMargins(28, 24, 28, 20); box.setSpacing(12)
+        head = QLabel(title); font = head.font(); font.setPointSize(16); font.setBold(True); head.setFont(font); head.setWordWrap(True); box.addWidget(head); pages.addWidget(w); return w, box, head
+
+    def text(words=""):
+        t = QLabel(words); t.setWordWrap(True); t.setTextFormat(Qt.TextFormat.PlainText); return t
+
+    def start(options, done, lines=None, typed=None):
+        """Runs this program itself, so that the window never stands still."""
+        p = QProcess(pages); work.append(p); out = []
+
+        def read():
+            while p.canReadLine():
+                line = bytes(p.readLine()).decode(errors="replace").strip(); out.append(line)
+                if lines: lines(line)
+
+        def ended(code, _status):
+            read(); work.remove(p); problem = next((l[9:] for l in reversed(bytes(p.readAllStandardError()).decode(errors="replace").split("\n")) if l.startswith("Problem: ")), "")
+            done(out, problem or ("Something went wrong. Try again." if code else ""))
+        p.readyReadStandardOutput.connect(read); p.finished.connect(ended); p.start(f"/usr/bin/{OS_ID}-backup", options)
+        if typed is not None: p.write(typed.encode()); p.closeWriteChannel()
+        return p
+
+    # Choosing a drive
+    first, box, _ = page("Keep a second copy of your files")
+    box.addWidget(text("If this computer breaks, gets lost or is attacked by ransomware, you can get your files back. Older versions are kept too, for up to two years."))
+    pick = QComboBox(); pick.setAccessibleName("Drive"); again = QPushButton(QIcon.fromTheme("view-refresh"), "Look again"); row = QHBoxLayout(); row.addWidget(pick, 1); row.addWidget(again)
+    what = QComboBox(); what.setAccessibleName("Which backup")
+    one, two = QLineEdit(), QLineEdit(); see = QCheckBox("Show the password")
+    for f in (one, two): f.setEchoMode(QLineEdit.EchoMode.Password); f.setMaxLength(200)
+    see.toggled.connect(lambda on: [f.setEchoMode(QLineEdit.EchoMode.Normal if on else QLineEdit.EchoMode.Password) for f in (one, two)])
+    form = QFormLayout(); form.addRow("USB drive", row); form.addRow("Backup", what); form.addRow("Backup password", one); form.addRow("Password again", two); form.addRow("", see); box.addLayout(form)
+    advice = text(); box.addWidget(advice); trouble = text(); trouble.setStyleSheet("font-weight: bold"); box.addWidget(trouble); box.addStretch(1)
+    begin = QPushButton("Start backup"); begin.setDefault(True); cancel = QPushButton("Cancel"); row = QHBoxLayout(); row.addStretch(1); row.addWidget(cancel); row.addWidget(begin); box.addLayout(row)
+
+    def show_drives(*_):
+        def got(out, problem):
+            found = json.loads(out[-1]) if out and not problem else []; pick.clear()
+            for d in found: pick.addItem(f"{d['name']}, {d['size'] / 1e9:.0f} GB", d["uuid"])
+            pick.setEnabled(bool(found)); trouble.setText("" if found else "Connect a USB drive, then choose “Look again”. Your files on it stay as they are.")
+            if not found: pick.addItem("No USB drive found")
+            ready()
+        begin.setEnabled(False); start(["--drives"], got)
+
+    def show_folders(*_):
+        def got(out, problem):
+            what.clear(); what.addItem("Start a new backup", ""); found = json.loads(out[-1]) if out and not problem else []
+            for name in found: what.addItem(f"Go on with “{name}”", name)
+            form.setRowVisible(what, bool(found)); ready()
+        what.clear(); form.setRowVisible(what, False)
+        if pick.currentData(): start(["--folders", pick.currentData()], got)
+
+    def ready(*_):
+        new = not what.currentData(); form.setRowVisible(two, new)
+        advice.setText("Choose a password and write it down on paper. You need it to get your files back on another computer, and nobody can recover it for you. Without it, whoever finds the drive can’t read your files." if new else "Type the password that was chosen when this backup was started.")
+        begin.setEnabled(bool(pick.currentData()) and len(one.text()) >= 8 and (not new or one.text() == two.text()))
+
+    def set_it_up():
+        begin.setEnabled(False); begin.setText("One moment…"); trouble.setText("")
+
+        def got(_out, problem):
+            begin.setText("Start backup"); ready()
+            if problem: return trouble.setText(problem)
+            one.clear(); two.clear(); show_status(); run_now()
+        start(["--setup", pick.currentData()] + ([what.currentData()] if what.currentData() else []), got, typed=one.text())
+    again.clicked.connect(show_drives); pick.currentIndexChanged.connect(show_folders); what.currentIndexChanged.connect(ready); begin.clicked.connect(set_it_up)
+    for f in (one, two): f.textChanged.connect(ready)
+    cancel.clicked.connect(lambda: show_status())
+
+    # How it is going
+    second, box, title = page(""); about = text(); box.addWidget(about); bar = QProgressBar(); bar.setAccessibleName("Progress"); bar.hide(); box.addWidget(bar)
+    note = text(); note.setStyleSheet("font-weight: bold"); box.addWidget(note); box.addStretch(1)
+    now, back, other = QPushButton(QIcon.fromTheme("document-save-all"), "Back up now"), QPushButton(QIcon.fromTheme("edit-undo"), "Get files back"), QPushButton("Use another drive")
+    row = QHBoxLayout(); [row.addWidget(b) for b in (now, back)]; row.addStretch(1); row.addWidget(other); box.addLayout(row)
+
+    def show_status(problem=""):
+        s, st = settings(), state(); cancel.setVisible(bool(s))
+        if not s: pages.setCurrentWidget(first); return show_drives()
+        last = number(st.get("last")); title.setText(f"Last backup {when(last)}" if last else "No backup yet"); pages.setCurrentWidget(second)
+        about.setText(f"Your files go to “{s['name']}” once a day when it is connected. You don’t have to do anything.\n\nUnplug the drive when you don’t need it, so that nothing on this computer can reach it."
+                      + ("\n\nSome files could not be read and are not in the backup." if st.get("unread") else ""))
+        note.setText(problem or (st.get("error") if isinstance(st.get("error"), str) else "") or "")
+
+    def run_now():
+        for b in (now, back, other): b.setEnabled(False)
+        bar.setRange(0, 0); bar.show(); note.setText("Backing up. You can close this window or keep working.")
+
+        def progress(line):
+            if line.isdigit(): bar.setRange(0, 100); bar.setValue(int(line))
+            elif line == "clean": bar.setRange(0, 0); note.setText("Your files are copied. Checking the backup…")
+
+        def ended(_out, problem):
+            bar.hide(); [b.setEnabled(True) for b in (now, back, other)]; show_status(problem)
+        # In a service of its own, so that it goes on when the window closes
+        start(["--follow"], ended, progress)
+
+    def new_drive():
+        if QMessageBox.question(pages, "Backup", "Use another drive? The backup on the old drive stays there, and you can go on with it later.") == QMessageBox.StandardButton.Yes:
+            pages.setCurrentWidget(first); cancel.setVisible(True); show_drives()
+    now.clicked.connect(run_now); other.clicked.connect(new_drive)
+
+    # Getting files back
+    third, box, _ = page("Get files back"); box.addWidget(text("Choose a day. A folder opens with your files as they were then. Copy what you need from it to where you want it."))
+    days = QListWidget(); days.setAccessibleName("Days"); box.addWidget(days, 1); wait = text(); box.addWidget(wait)
+    look, leave = QPushButton(QIcon.fromTheme("folder-open"), "Open"), QPushButton("Done"); row = QHBoxLayout(); row.addWidget(text("Keep this window open while you copy."), 1); row.addWidget(look); row.addWidget(leave); box.addLayout(row); showing = []
+
+    def show_days():
+        days.clear(); look.setEnabled(False); wait.setText("Opening the backup…"); pages.setCurrentWidget(third)
+
+        def listed(line):
+            wait.setText("")
+            for v in json.loads(line):
+                moment = datetime.datetime.fromisoformat(v["time"]); item = QListWidgetItem(f"{moment:%A %d %B %Y, %H:%M}" + ("" if v["computer"] == os.uname().nodename else f" (computer {v['computer']})"))
+                item.setData(Qt.ItemDataRole.UserRole, f"{VIEW}/ids/{v['id']}{v['home']}"); days.addItem(item)
+            if days.count(): days.setCurrentRow(0); look.setEnabled(True)
+            else: wait.setText("There is no backup yet.")
+
+        def closed(_out, problem):
+            showing.clear()
+            if pages.currentWidget() is third: show_status(problem)
+        showing[:] = [start(["--browse"], closed, listed)]
+
+    def open_day(*_):
+        if days.currentItem(): subprocess.Popen(["dolphin", "--new-window", days.currentItem().data(Qt.ItemDataRole.UserRole)], start_new_session=True)
+
+    def finish():
+        if showing: showing[0].closeWriteChannel()
+        show_status()
+    back.clicked.connect(show_days); look.clicked.connect(open_day); days.itemActivated.connect(open_day); leave.clicked.connect(finish)
+
+    show_status()
+    if subprocess.run(["systemctl", "--user", "is-active", "-q", f"{OS_ID}-backup.service"]).returncode == 0 and settings(): run_now()
+    pages.show(); code = app.exec()
+    if showing: showing[0].closeWriteChannel(); showing[0].waitForFinished(15000)
+    os._exit(code)
+
+
+def follow():
+    """Starts the backup service and passes on its progress."""
+    unit, path = f"{OS_ID}-backup.service", f"{STATE}/backup-progress"
+    began = time.time(); active = lambda: subprocess.run(["systemctl", "--user", "is-active", unit], capture_output=True, text=True).stdout.strip() in ("active", "activating")
+    if not active():
+        with contextlib.suppress(FileNotFoundError): os.unlink(path)
+        write(f"{STATE}/backup-now", "")
+        if subprocess.run(["systemctl", "--user", "start", "--no-block", unit]).returncode: raise Problem("The backup could not be started.")
+        time.sleep(1)
+    last = ""
+    while active():
+        try:
+            with open(path) as f: text = f.read()
+        except OSError: text = ""
+        if text != last: last = text; print(text, flush=True)
+        time.sleep(1)
+    st = state()
+    if number(st.get("error_time")) >= began and st.get("error"): raise Problem(st["error"])
+
+
+def auto():
+    """For the timer, and for “Back up now”."""
+    try: os.unlink(f"{STATE}/backup-now"); asked = True
+    except FileNotFoundError: asked = False
+    s = settings()
+    if not s or not asked and (not due(state(), time.time()) or not any(d["uuid"] == s["uuid"] for d in drives())): return
+    said = [""]
+
+    def say(text):
+        if text != said[0]: said[0] = text; write(f"{STATE}/backup-progress", text)
+    try: back_up(say)
+    finally:
+        with contextlib.suppress(FileNotFoundError): os.unlink(f"{STATE}/backup-progress")
+
+
+def main():
+    if not sys.argv[1:]: return window()
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))  # so that the drive is closed
+    what, rest = sys.argv[1], sys.argv[2:]
+    try:
+        if what == "--run": back_up(lambda text: print(text, flush=True))
+        elif what == "--auto": auto()
+        elif what == "--follow": follow()
+        elif what == "--drives": print(json.dumps(drives()))
+        elif what == "--folders" and rest:
+            with connected(rest[0]) as drive: print(json.dumps(folders(drive)))
+        elif what == "--setup" and rest: set_up(rest[0], rest[1] if rest[1:] else "", sys.stdin.read().rstrip("\n"))
+        elif what == "--list":
+            s = settings()
+            if not s: raise Problem("Choose a drive for your backup first.")
+            with connected(s["uuid"]) as drive: print(json.dumps(versions(place_of(s, drive))))
+        elif what == "--browse": browse()
+        else: print(__doc__); return 2
+    except Problem as e: print(f"Problem: {e}", file=sys.stderr); return 1
+    return 0
+
+
+if __name__ == "__main__": sys.exit(main())

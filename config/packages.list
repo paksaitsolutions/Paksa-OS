@@ -247,7 +247,7 @@ keepassxc
 plasma-vault
 gocryptfs
 timeshift
-kup-backup
+restic                    # writes the backups of our own Backup app
 libpam-pwquality
 cracklib-runtime
 wamerican

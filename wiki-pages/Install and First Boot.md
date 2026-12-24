@@ -38,12 +38,12 @@ The project README describes full-disk encryption as an installer option. The ac
 
 ## First login checklist
 
-- Open Paksa OS Center. Choose **Protect me** (or **Show me**) on the first page to turn on what is off, then review Security, Speed and Attacks.
+- Open Paksa OS Center. The **First steps** window helps with protections, a backup, a phone and accounts for children. Then review Security, Speed and Attacks.
 - Confirm firewall, AppArmor and automatic update status.
 - Connect to Wi-Fi or Ethernet and test audio, Bluetooth and display.
 - Open Daily Jobs and enable only the chores you want.
 - Open Paksa AI and test local commands before configuring cloud access.
-- Configure backups and test that you can restore files.
+- Open **Backup**, choose a USB drive and a password, and write the password down. Then try **Get files back** once.
 - Install available updates from trusted repositories.
 
 ## Fingerprint authentication
