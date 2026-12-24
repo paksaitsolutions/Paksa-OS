@@ -76,6 +76,7 @@ class AudioDiagnosticsTests(unittest.TestCase):
         result = self.healthy()
         result["sinks"]["devices"].append({"name": "bluez_output.headset", "state": "RUNNING"})
         result["default_sink"] = "bluez_output.headset"
+        result["sinks"]["devices"].append({"name": "bluez_output.headset", "state": "RUNNING"})
         self.assertEqual(AUDIO.diagnose_audio(result)["cause"], "bluetooth_audio_output")
         result = self.healthy()
         result["sources"]["devices"].append({"name": "bluez_input.headset", "state": "RUNNING"})
@@ -90,7 +91,19 @@ class AudioDiagnosticsTests(unittest.TestCase):
         result = self.healthy()
         result["sources"]["devices"].append({"name": "bluez_input.headset", "state": "RUNNING"})
         result["default_source"] = "bluez_input.headset"
+        result["sources"]["devices"].append({"name": "bluez_input.headset", "state": "RUNNING"})
         self.assertEqual(AUDIO.diagnose_audio(result)["cause"], "bluetooth_audio_input")
+
+    def test_speaker_monitor_is_not_a_microphone(self):
+        listing = {"returncode": 0, "stdout": "2\talsa_output.test.monitor\tPipeWire\ts16le\tIDLE\n", "stderr": ""}
+        with patch.object(AUDIO, "_run", return_value=listing):
+            self.assertEqual(AUDIO._device_list("sources")["devices"], [])
+
+    def test_muted_speaker_is_reported_also_without_a_microphone(self):
+        result = self.healthy()
+        result["sources"]["devices"] = []
+        result["sink_volume"]["muted"] = True
+        self.assertEqual(AUDIO.diagnose_audio(result)["cause"], "output_muted")
 
     def test_healthy_audio_reports_application_specific_next_step(self):
         result = self.healthy()

@@ -888,7 +888,7 @@ def window():
         def finish_audio_restart():
             if not outcome: return
             poll.stop()
-            audio_result.setPlainText(outcome[0]["detail"] + "\\n\\nRun diagnostics again to verify the audio session.")
+            audio_result.setPlainText(outcome[0]["detail"] + "\n\nRun diagnostics again to verify the audio session.")
             audio_diagnose_button.setEnabled(True); poll.deleteLater()
         poll.timeout.connect(finish_audio_restart); poll.start()
     audio_diagnose_button.clicked.connect(run_audio_diagnosis)

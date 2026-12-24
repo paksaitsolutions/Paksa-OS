@@ -118,7 +118,7 @@ def address_status(devices=None):
         if not isinstance(name, str) or not name or len(name) > 32 or not all(c.isalnum() or c in "_.-" for c in name):
             continue
         try:
-            result = subprocess.run(["ip", "-j", "address", "show", "dev", name],
+            result = _run(["ip", "-j", "address", "show", "dev", name],
                                     capture_output=True, text=True, timeout=3, check=False)
             if result.returncode != 0:
                 interfaces.append({"device": name, "status": "unavailable"})
@@ -164,13 +164,13 @@ def diagnose_network_path(result):
         return {"cause": "software_radio_block", "title": "Wi-Fi software block detected",
                 "detail": "The Wi-Fi radio is blocked by software.",
                 "next_step": "Use the approved Unblock Wi-Fi radio action, then run diagnostics again."}
-    active = any("connected" in str(item.get("state", "")).lower() for item in devices)
+    active = any(is_connected(item) for item in devices)
     if not active:
         return {"cause": "link_not_connected", "title": "No network link is connected",
                 "detail": "NetworkManager does not report a connected Wi-Fi or Ethernet interface.",
                 "next_step": "Check the Wi-Fi association or Ethernet cable, then select the network in KDE Network Settings."}
     address_entries = addresses.get("interfaces", []) if isinstance(addresses, dict) else []
-    connected_names = {item.get("device") for item in devices if "connected" in str(item.get("state", "")).lower()}
+    connected_names = {item.get("device") for item in devices if is_connected(item)}
     address_rows = [item for item in address_entries if item.get("device") in connected_names]
     if address_rows and all(item.get("status") == "no_global_address" for item in address_rows):
         return {"cause": "no_global_address", "title": "Connected link has no global IP address",
@@ -342,8 +342,8 @@ def run_diagnostics():
 
 
 def is_connected(device):
-    """NetworkManager also says "disconnected" and "connected (externally)"."""
-    return device.get("state", "").lower().startswith("connected")
+    """NetworkManager also says "disconnected", and it always lists the computer's own loopback as connected."""
+    return str(device.get("state", "")).lower().startswith("connected") and device.get("type") != "loopback"
 
 
 def format_diagnostics(result):

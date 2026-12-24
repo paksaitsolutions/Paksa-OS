@@ -260,6 +260,11 @@ class NetworkDiagnosticsTests(unittest.TestCase):
         for state in ("connected", "connected (externally)"):
             self.assertNotIn("Wi-Fi is not reported as connected", report(state))
 
+    def test_only_loopback_and_a_disconnected_card_is_no_link(self):
+        devices = [{"device": "lo", "type": "loopback", "state": "connected (externally)"},
+                   {"device": "wlan0", "type": "wifi", "state": "disconnected"}]
+        self.assertEqual(NETWORK.diagnose_network_path({"network_manager": {"status": "ok", "devices": devices}})["cause"], "link_not_connected")
+
     def test_programs_are_asked_in_english(self):
         completed = NETWORK.subprocess.CompletedProcess([], 0, "disabled\n", "")
         with patch.object(NETWORK.subprocess, "run", return_value=completed) as run:

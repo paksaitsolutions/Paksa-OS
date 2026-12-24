@@ -95,6 +95,7 @@ kde-config-flatpak
 # --- Sound and graphics ---
 pipewire-audio
 wireplumber
+pulseaudio-utils
 alsa-utils
 libspa-0.2-bluetooth
 xserver-xorg

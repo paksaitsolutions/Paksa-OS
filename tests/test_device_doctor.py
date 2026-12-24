@@ -164,6 +164,14 @@ class DeviceDoctorTests(unittest.TestCase):
                          ["print_pipeline", "toner", "ink"])
         self.assertIn("trusted distribution", result[0]["guidance"])
 
+    def test_printer_queue_issues_in_the_words_of_the_real_lpstat(self):
+        result = DOCTOR._printer_queue_issues({"returncode": 0, "stdout":
+            "printer Office is idle.  enabled since Thu 24 Dec 2026\n"
+            "\tForm mounted:\n\tDescription: Paper jam corner\n\tAlerts: media-empty-error\n"
+            "printer Label disabled since Thu 24 Dec 2026 -\n\tThe printer is not responding.\n"
+            "printer Fine is idle.  enabled since Thu 24 Dec 2026\n\tDescription: Paused room\n\tAlerts: none\n"})
+        self.assertEqual([item["issue"] for item in result], ["paper_empty", "printer_unreachable", None])
+
     def test_printer_queue_issue_parser_does_not_echo_untrusted_reason_text(self):
         result = DOCTOR._printer_queue_issues({"returncode": 0, "stdout":
             "printer Office is idle. enabled since today\n"

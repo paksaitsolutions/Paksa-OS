@@ -39,17 +39,18 @@ def _printer_queue_issues(queue_detail):
             current = {"queue": name, "state": state, "issue": None, "guidance": None}
             reports.append(current)
             continue
-        if current is None or not line.lower().startswith("reason:"):
+        # lpstat puts the printer's message on a line of its own, and codes like media-jam-error after "Alerts:"
+        if current is None or current["issue"] or line.lower().startswith(("description:", "location:", "connection:", "interface:", "on fault:", "after fault:")):
             continue
-        reason = line.split(":", 1)[1].strip().lower()
+        reason = line.lower().replace("-", " ")
         rules = (
-            (("paper jam", "jammed"), "paper_jam", "Clear the paper jam using the printer manufacturer's instructions, then retry the queued job."),
-            (("out of paper", "paper empty", "no paper"), "paper_empty", "Load the correct paper size and type, then retry the queued job."),
-            (("cover open", "door open"), "cover_open", "Close the printer cover or access door, then check the printer panel."),
+            (("paper jam", "media jam", "jammed"), "paper_jam", "Clear the paper jam using the printer manufacturer's instructions, then retry the queued job."),
+            (("out of paper", "paper empty", "no paper", "media empty", "media needed"), "paper_empty", "Load the correct paper size and type, then retry the queued job."),
+            (("cover open", "cover is open", "door open", "door is open"), "cover_open", "Close the printer cover or access door, then check the printer panel."),
             (("toner low", "toner empty", "replace toner"), "toner", "Check the toner cartridge and replace it if the printer requires it."),
             (("ink low", "ink empty", "replace ink"), "ink", "Check the ink cartridges and replace/refill them as required by the printer."),
             (("offline", "not connected", "unreachable", "unable to connect", "not responding", "connection refused"), "printer_unreachable", "Check printer power, cable or same-network connectivity; verify the selected printer address."),
-            (("filter failed", "filter error", "backend failed"), "print_pipeline", "Check the selected driver/backend and CUPS journal. Use a trusted distribution or manufacturer driver only."),
+            (("filter failed", "cups missing filter", "filter error", "backend failed"), "print_pipeline", "Check the selected driver/backend and CUPS journal. Use a trusted distribution or manufacturer driver only."),
             (("paused", "stopped", "disabled"), "queue_paused", "Review the printer panel and queue. Re-enable the queue only after correcting the reported condition."),
         )
         for needles, issue, guidance in rules:

@@ -33,6 +33,8 @@ def _device_list(kind):
         name = fields[1].strip()
         if not name or len(name) > 160 or any(ord(char) < 32 for char in name):
             continue
+        if kind == "sources" and name.endswith(".monitor"):
+            continue  # the sound of a speaker, listed next to the microphones
         state = fields[4].strip()[:32] if len(fields) > 4 else "unknown"
         devices.append({"name": name, "state": state})
     return {"available": True, "devices": devices}
@@ -100,25 +102,25 @@ def diagnose_audio(result):
         return {"cause": "no_output_device", "title": "No audio output device detected",
                 "detail": "The audio server is responding but reports no output sinks.",
                 "next_step": "Check speakers/headphones, USB or HDMI connections, hardware mute and the selected audio profile in Sound Settings."}
-    if not result.get("sources", {}).get("devices"):
-        return {"cause": "no_input_device", "title": "No microphone or input device detected",
-                "detail": "The audio server is responding but reports no input sources.",
-                "next_step": "Check microphone connection, physical mute switch, privacy controls and input profile in Sound Settings."}
     sinks = [item.get("name", "") for item in result["sinks"]["devices"]]
-    sources = [item.get("name", "") for item in result["sources"]["devices"]]
     if result.get("default_sink") not in sinks:
         return {"cause": "default_output_missing", "title": "Default output device is missing",
                 "detail": "The configured default output is not present in the current device list.",
                 "next_step": "Choose a connected output device in Sound Settings and set it as default."}
-    if result.get("default_source") not in sources:
-        return {"cause": "default_input_missing", "title": "Default input device is missing",
-                "detail": "The configured default microphone is not present in the current device list.",
-                "next_step": "Choose a connected microphone in Sound Settings and set it as default."}
     volume = result.get("sink_volume", {})
     if volume.get("muted") is True or volume.get("level_percent") == 0:
         return {"cause": "output_muted", "title": "Audio output is muted or at zero volume",
                 "detail": "The default output is muted or its reported volume is zero.",
                 "next_step": "Unmute the output and raise its volume in KDE Sound Settings or the desktop audio control."}
+    if not result.get("sources", {}).get("devices"):
+        return {"cause": "no_input_device", "title": "No microphone or input device detected",
+                "detail": "The audio server is responding but reports no input sources.",
+                "next_step": "Check microphone connection, physical mute switch, privacy controls and input profile in Sound Settings."}
+    sources = [item.get("name", "") for item in result["sources"]["devices"]]
+    if result.get("default_source") not in sources:
+        return {"cause": "default_input_missing", "title": "Default input device is missing",
+                "detail": "The configured default microphone is not present in the current device list.",
+                "next_step": "Choose a connected microphone in Sound Settings and set it as default."}
     if result.get("default_sink", "").startswith("bluez_output"):
         return {"cause": "bluetooth_audio_output", "title": "Bluetooth audio output is selected",
                 "detail": "The default output is a Bluetooth audio endpoint.",
