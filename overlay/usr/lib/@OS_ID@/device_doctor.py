@@ -75,6 +75,7 @@ def _bluetooth():
             "adapter_detail": (details or listed["stdout"] or show["stderr"] or "No Bluetooth controller information returned.")[:500],
             "paired_devices": paired_lines, "connected_devices": sorted(paired_ids & connected_ids),
             "service_repair": "device-doctor-bluetooth-start" if service in ("inactive", "failed") else None,
+            "repair": "device-doctor-bluetooth-start" if service in ("inactive", "failed") else None,
             "radio_repair": ("device-doctor-bluetooth-unblock" if soft_state == "yes" else
                              "device-doctor-bluetooth-power" if controller and powered == "no" and soft_state == "no" else None)}
 

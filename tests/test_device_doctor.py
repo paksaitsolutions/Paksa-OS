@@ -29,7 +29,7 @@ class DeviceDoctorTests(unittest.TestCase):
                 {"returncode": 0, "stdout": "Controller AA:BB:CC:DD:EE:FF test\nPowered: yes\n", "stderr": ""},
                 {"returncode": 0, "stdout": "Controller AA:BB:CC:DD:EE:FF test\n", "stderr": ""},
                 {"returncode": 0, "stdout": "hci0: Bluetooth\n Soft blocked: no\n", "stderr": ""},
-                {"returncode": 0, "stdout": "Device AA:BB:CC:DD:EE:FF Headphones\n", "stderr": ""}]
+                {"returncode": 0, "stdout": "Device AA:BB:CC:DD:EE:FF Headphones\n", "stderr": ""}                {"returncode": 0, "stdout": "", "stderr": ""}]
             result = DOCTOR._bluetooth()
         self.assertTrue(result["controller_detected"])
         self.assertEqual(result["powered"], "yes")
