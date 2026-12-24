@@ -564,7 +564,7 @@ class DeviceDoctorTests(unittest.TestCase):
             library = Path(directory) / "libsane-airscan.so.1"
             library.touch()
             config = Path(directory) / "dll.conf"
-            config.write_text("# comment\\nairscan\\npixma # local\\nairscan\\ninvalid backend\\n", encoding="utf-8")
+            config.write_text("# comment\nairscan\npixma # local\nairscan\ninvalid backend\n", encoding="utf-8")
             with patch.object(DOCTOR.glob, "glob", return_value=[str(library)]):
                 result = DOCTOR._sane_backend_inventory(str(config))
         self.assertTrue(result["config_available"])
