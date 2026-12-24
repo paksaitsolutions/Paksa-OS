@@ -80,6 +80,16 @@ class AudioDiagnosticsTests(unittest.TestCase):
         result["default_source"] = "bluez_input.headset"
         self.assertEqual(AUDIO.diagnose_audio(result)["cause"], "bluetooth_audio_input")
 
+    def test_bluetooth_audio_classification_requires_present_endpoint(self):
+        result = self.healthy()
+        result["sinks"]["devices"].append({"name": "bluez_output.headset", "state": "RUNNING"})
+        result["default_sink"] = "bluez_output.headset"
+        self.assertEqual(AUDIO.diagnose_audio(result)["cause"], "bluetooth_audio_output")
+        result = self.healthy()
+        result["sources"]["devices"].append({"name": "bluez_input.headset", "state": "RUNNING"})
+        result["default_source"] = "bluez_input.headset"
+        self.assertEqual(AUDIO.diagnose_audio(result)["cause"], "bluetooth_audio_input")
+
     def test_healthy_audio_reports_application_specific_next_step(self):
         result = self.healthy()
         self.assertEqual(AUDIO.diagnose_audio(result)["cause"], "audio_devices_available")

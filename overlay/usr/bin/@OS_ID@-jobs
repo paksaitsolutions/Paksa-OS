@@ -15,6 +15,7 @@ from storage_tools import scan_storage
 from network_diagnostics import run_diagnostics, format_diagnostics
 from hardware_diagnostics import collect_hardware, format_hardware
 from audio_diagnostics import collect_audio, format_audio, open_sound_settings, restart_audio_services
+from display_diagnostics import collect_display, format_display, open_display_settings
 from device_doctor import (diagnose_devices, format_device_diagnostics,
                            printer_setup_guidance, launch_printer_setup,
                            scanner_setup_guidance, launch_scanner_app,
@@ -893,6 +894,36 @@ def window():
     audio_diagnose_button.clicked.connect(run_audio_diagnosis)
     audio_settings_button.clicked.connect(open_audio_settings)
     audio_restart_button.clicked.connect(restart_audio)
+
+
+    page11 = QWidget(); box11 = QVBoxLayout(page11); box11.setContentsMargins(20, 16, 20, 16); box11.setSpacing(10)
+    display_title = QLabel("Display and Graphics Diagnostics"); display_font = display_title.font(); display_font.setPointSize(16); display_font.setBold(True); display_title.setFont(display_font); box11.addWidget(display_title)
+    display_note = QLabel("Check connected monitors, HDMI/DisplayPort outputs, active resolution and refresh rate, display enablement and graphics-driver binding. Diagnostics are read-only; Paksa never changes display settings or GPU drivers automatically."); display_note.setWordWrap(True); box11.addWidget(display_note)
+    display_diagnose_button = QPushButton("Diagnose displays and graphics"); box11.addWidget(display_diagnose_button)
+    display_settings_button = QPushButton("Open Display Configuration"); box11.addWidget(display_settings_button)
+    display_result = QTextEdit(); display_result.setReadOnly(True); display_result.setAccessibleName("Display and graphics diagnostic results"); display_result.setPlaceholderText("Run diagnostics to check internal and external displays."); box11.addWidget(display_result, 1)
+    tabs.addTab(page11, QIcon.fromTheme("video-display"), "Display Diagnostics")
+    def run_display_diagnosis():
+        display_diagnose_button.setEnabled(False); display_diagnose_button.setText("Checking displays…")
+        display_result.setPlainText("Checking KDE monitor layout, X11 outputs and graphics-controller driver state…")
+        outcome = []
+        def worker():
+            try: outcome.append((True, collect_display()))
+            except Exception as exc: outcome.append((False, type(exc).__name__))
+        threading.Thread(target=worker, name="paksa-display-diagnostics", daemon=True).start()
+        poll = QTimer(tabs); poll.setInterval(100)
+        def finish_display_check():
+            if not outcome: return
+            poll.stop(); ok, result = outcome[0]
+            display_result.setPlainText(format_display(result) if ok else "Display diagnostics could not complete: " + result)
+            display_diagnose_button.setEnabled(True); display_diagnose_button.setText("Diagnose displays and graphics"); poll.deleteLater()
+        poll.timeout.connect(finish_display_check); poll.start()
+    def open_display_configuration():
+        result = open_display_settings()
+        if not result["started"]:
+            QMessageBox.information(tabs, "Display Configuration", result["reason"])
+    display_diagnose_button.clicked.connect(run_display_diagnosis)
+    display_settings_button.clicked.connect(open_display_configuration)
 
     tabs.show(); return app.exec()
 

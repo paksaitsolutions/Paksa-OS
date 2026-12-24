@@ -164,3 +164,8 @@ Network Diagnostics reports global IP assignment (without displaying assigned ad
 ### Audio Diagnostics
 
 Paksa checks PipeWire, PipeWire Pulse and WirePlumber user services, output/input device detection, default routes, mute/volume state and Bluetooth audio endpoint selection. It can open KDE Sound Settings and offers an explicit, user-confirmed restart of only the current user's audio services. It never captures microphone or playback content.
+
+
+### Display and Graphics Diagnostics
+
+Paksa checks KDE/X11 monitor detection, connected and disabled outputs, active geometry/resolution/refresh rate, and PCI graphics-controller driver binding. Users can open KDE Display Configuration. All checks are read-only; no automatic resolution, refresh-rate, GPU-driver or Secure Boot changes are made.

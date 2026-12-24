@@ -417,3 +417,8 @@ Device Doctor classifies common CUPS queue reasons (paper jam, paper/cover/consu
 ### Audio troubleshooting
 
 Audio Diagnostics isolates common PipeWire/WirePlumber, missing output/input, default-device, mute/volume and Bluetooth audio-routing issues. The optional service restart is user-confirmed and scoped to the current user session; no audio content is captured.
+
+
+### Display and graphics troubleshooting
+
+Display Diagnostics identifies connected/disabled monitor outputs, current resolution and refresh rate, and graphics-controller driver binding through KDE/X11 and PCI metadata. It provides targeted cable, dock, monitor and signed-driver guidance without changing display or driver settings.

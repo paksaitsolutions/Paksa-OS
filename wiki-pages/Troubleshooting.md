@@ -190,3 +190,16 @@ Open **Paksa OS Center → Audio Diagnostics** and run the check. It inspects Pi
 - **Audio services unavailable:** save active work, then use Restart Audio Services. This restarts only your user-session PipeWire/WirePlumber services and may interrupt calls, recordings and playback. Run diagnostics again afterwards.
 
 If only one application is affected, check its own output device, volume, browser-tab mute and audio permissions.
+
+
+## Black screen, external monitor or incorrect resolution
+
+Open **Paksa OS Center → Display Diagnostics**. Paksa checks the KDE monitor layout (or X11 outputs when available), connected/disabled displays, active resolution and refresh rate, and PCI graphics-driver binding.
+
+- **Monitor not detected:** check monitor power/input, reseat HDMI/DisplayPort/USB-C, reconnect the dock and try another port or cable.
+- **Connected but disabled:** open Display Configuration and enable the intended display.
+- **Black screen or flicker:** verify the monitor input and cable, then select a supported resolution and refresh rate in KDE Display Configuration.
+- **GPU driver not bound:** check Ubuntu-supported signed drivers for the exact GPU and Secure Boot state. Do not run third-party driver scripts.
+- **Only one application is affected:** check that application's graphics and rendering settings.
+
+A missing display-query utility is reported as unavailable, not as proof of hardware failure. Paksa does not change resolution, refresh rate, drivers, Secure Boot or boot parameters automatically.
