@@ -70,7 +70,7 @@ def _bluetooth():
                      if len(line.split()) >= 2 and len(line.split()[1]) == 17}
     paired_ids = {line.split()[1].upper() for line in paired_lines if len(line.split()) >= 2 and len(line.split()[1]) == 17}
     return {"service": service, "controller_detected": controller, "powered": powered,
-            "soft_blocked": soft_blocked if rfkill["returncode"] == 0 else None,
+            "soft_blocked": soft_state == "yes" if soft_state in ("yes", "no") and rfkill["returncode"] == 0 else None,
             "rfkill_available": rfkill["returncode"] == 0,
             "adapter_detail": (details or listed["stdout"] or show["stderr"] or "No Bluetooth controller information returned.")[:500],
             "paired_devices": paired_lines, "connected_devices": sorted(paired_ids & connected_ids),
