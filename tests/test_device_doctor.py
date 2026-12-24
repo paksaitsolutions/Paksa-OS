@@ -16,7 +16,8 @@ class DeviceDoctorTests(unittest.TestCase):
                 {"returncode": 1, "stdout": "", "stderr": "scheduler unavailable"},
                 {"returncode": 1, "stdout": "", "stderr": ""},
                 {"returncode": 0, "stdout": "", "stderr": ""},
-                {"returncode": 0, "stdout": "direct usb://printer", "stderr": ""}]
+                {"returncode": 0, "stdout": "direct usb://printer", "stderr": ""},
+                {"returncode": 0, "stdout": "everywhere IPP Everywhere", "stderr": ""}]
             result = DOCTOR._printers()
         self.assertEqual(result["repair"], "device-doctor-cups-start")
         self.assertEqual(result["pending_jobs"], [])
@@ -55,7 +56,7 @@ class DeviceDoctorTests(unittest.TestCase):
 
     def test_unknown_service_state_never_offers_privileged_repair(self):
         with patch.object(DOCTOR, "_service", return_value="unknown"), patch.object(DOCTOR, "_run") as run:
-            run.side_effect = [{"returncode": 1, "stdout": "", "stderr": ""}] * 4
+            run.side_effect = [{"returncode": 1, "stdout": "", "stderr": ""}] * 6
             result = DOCTOR._printers()
         self.assertIsNone(result["repair"])
         with patch.object(DOCTOR, "_service", return_value="unknown"), patch.object(DOCTOR, "_run") as run:
