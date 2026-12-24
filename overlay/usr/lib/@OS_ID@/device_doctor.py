@@ -32,7 +32,7 @@ def _printers():
             (scheduler["stdout"] or scheduler["stderr"] or "CUPS scheduler status unavailable.")[:300],
             "queues": queue_lines, "pending_jobs": job_lines, "devices": device_lines,
             "device_scan_available": devices["returncode"] == 0,
-            "repair": "device-doctor-cups-start" if service != "active" else None}
+            "repair": "device-doctor-cups-start" if service in ("inactive", "failed") else None}
 
 
 def _bluetooth():
@@ -50,7 +50,7 @@ def _bluetooth():
     return {"service": service, "controller_detected": controller, "powered": powered,
             "soft_blocked": soft_blocked, "adapter_detail": (details or listed["stdout"] or show["stderr"] or "No Bluetooth controller information returned.")[:500],
             "paired_devices": paired_lines,
-            "repair": "device-doctor-bluetooth-start" if service != "active" else None}
+            "repair": "device-doctor-bluetooth-start" if service in ("inactive", "failed") else None}
 
 
 def diagnose_devices():

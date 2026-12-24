@@ -53,6 +53,15 @@ class DeviceDoctorTests(unittest.TestCase):
         self.assertFalse(result["controller_detected"])
         self.assertIsNone(result["repair"])
 
+    def test_unknown_service_state_never_offers_privileged_repair(self):
+        with patch.object(DOCTOR, "_service", return_value="unknown"), patch.object(DOCTOR, "_run") as run:
+            run.side_effect = [{"returncode": 1, "stdout": "", "stderr": ""}] * 4
+            result = DOCTOR._printers()
+        self.assertIsNone(result["repair"])
+        with patch.object(DOCTOR, "_service", return_value="unknown"), patch.object(DOCTOR, "_run") as run:
+            run.side_effect = [{"returncode": 1, "stdout": "", "stderr": ""}] * 4
+            result = DOCTOR._bluetooth()
+        self.assertIsNone(result["repair"])
     def test_subprocess_calls_are_bounded_and_fixed_argument_lists(self):
         with patch.object(DOCTOR.subprocess, "run", side_effect=FileNotFoundError()) as run:
             result = DOCTOR._run(["lpstat", "-r"], timeout=2)
