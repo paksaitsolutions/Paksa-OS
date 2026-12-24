@@ -60,7 +60,9 @@ def _bluetooth():
     controller = any(line.strip().startswith("Controller ") for line in listed["stdout"].splitlines())
     powered = next((line.split(":", 1)[1].strip().lower() for line in details.splitlines()
                     if line.strip().startswith("Powered:") and ":" in line), "unknown")
-    soft_blocked = any("soft blocked: yes" in line.lower() for line in rfkill["stdout"].splitlines())
+    soft_state = next((line.split(":", 1)[1].strip().lower() for line in rfkill["stdout"].splitlines()
+                       if line.strip().lower().startswith("soft blocked:") and ":" in line), "unknown")
+    soft_blocked = soft_state == "yes"
     paired = _run(["bluetoothctl", "devices", "Paired"], timeout=5)
     connected = _run(["bluetoothctl", "devices", "Connected"], timeout=5)
     paired_lines = [line.strip()[:200] for line in paired["stdout"].splitlines() if line.strip()][:30]
@@ -73,8 +75,8 @@ def _bluetooth():
             "adapter_detail": (details or listed["stdout"] or show["stderr"] or "No Bluetooth controller information returned.")[:500],
             "paired_devices": paired_lines, "connected_devices": sorted(paired_ids & connected_ids),
             "service_repair": "device-doctor-bluetooth-start" if service in ("inactive", "failed") else None,
-            "radio_repair": ("device-doctor-bluetooth-unblock" if soft_blocked else
-                             "device-doctor-bluetooth-power" if controller and powered == "no" and rfkill["returncode"] == 0 else None)}
+            "radio_repair": ("device-doctor-bluetooth-unblock" if soft_state == "yes" else
+                             "device-doctor-bluetooth-power" if controller and powered == "no" and soft_state == "no" else None)}
 
 
 def diagnose_devices():

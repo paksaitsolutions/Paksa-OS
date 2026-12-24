@@ -76,6 +76,7 @@ class DeviceDoctorTests(unittest.TestCase):
                 {"returncode": 0, "stdout": "Powered: no\n", "stderr": ""},
                 {"returncode": 0, "stdout": "", "stderr": ""},
                 {"returncode": 0, "stdout": "", "stderr": ""},
+                {"returncode": 0, "stdout": "", "stderr": ""},
                 {"returncode": 0, "stdout": "", "stderr": ""}]
             result = DOCTOR._bluetooth()
         self.assertFalse(result["controller_detected"])
@@ -87,7 +88,7 @@ class DeviceDoctorTests(unittest.TestCase):
             result = DOCTOR._printers()
         self.assertIsNone(result["repair"])
         with patch.object(DOCTOR, "_service", return_value="unknown"), patch.object(DOCTOR, "_run") as run:
-            run.side_effect = [{"returncode": 1, "stdout": "", "stderr": ""}] * 4
+            run.side_effect = [{"returncode": 1, "stdout": "", "stderr": ""}] * 5
             result = DOCTOR._bluetooth()
         self.assertIsNone(result["repair"])
     def test_disabled_printer_queue_is_detected_and_driverless_support_reported(self):
