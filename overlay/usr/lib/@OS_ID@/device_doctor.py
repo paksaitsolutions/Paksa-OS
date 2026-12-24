@@ -274,6 +274,33 @@ def bluetooth_pairing_guidance(bluetooth_status):
         lines.append("1. The adapter is powered off. Use Restore Bluetooth radio with administrator approval, then run diagnostics again.")
     else:
         lines.append("1. The Bluetooth service and adapter appear available.")
+    adapters = status.get("adapters", []) if isinstance(status.get("adapters", []), list) else []
+    if status.get("adapter_inventory_available"):
+        lines += ["", "ADAPTER / DRIVER TROUBLESHOOTING"]
+        if not adapters:
+            lines.append("  No HCI adapter was exposed in Bluetooth sysfs. This can indicate a disabled adapter, missing driver, firmware initialization failure or unsupported hardware; it is not enough to identify which.")
+            lines.append("  Check the physical switch/function key, USB connection, BIOS/UEFI wireless setting and the exact adapter model.")
+        for adapter in adapters[:8]:
+            controller_name = adapter.get("controller", "Bluetooth controller")
+            driver = adapter.get("driver")
+            module = adapter.get("module")
+            if not driver:
+                lines.append("  {} has no kernel driver bound.".format(controller_name))
+                lines.append("  Record its hardware IDs and check the distribution's signed driver packages and hardware support list. Do not install a random driver or download firmware from an untrusted site.")
+            else:
+                lines.append("  {} is bound to driver {}.".format(controller_name, driver))
+                if module and adapter.get("module_loaded") is False:
+                    lines.append("  Its module {} is not confirmed loaded; re-run diagnostics and review kernel messages for the exact adapter.".format(module))
+                elif module:
+                    lines.append("  Kernel module {} is reported loaded.".format(module))
+            if adapter.get("vendor_id") or adapter.get("device_id"):
+                lines.append("  Hardware IDs: {}:{}".format(adapter.get("vendor_id") or "unknown", adapter.get("device_id") or "unknown"))
+            lines.append("  Firmware: not verified by this check. Review kernel logs for a specific firmware filename/error before installing any firmware package.")
+    elif status.get("controller_detected"):
+        lines += ["", "ADAPTER / DRIVER TROUBLESHOOTING",
+                  "  BlueZ sees a controller, but the kernel adapter inventory is unavailable. Driver and firmware status cannot be confirmed; check system diagnostics and kernel messages."]
+    lines.append("  Use only signed packages from the configured distribution repositories or the adapter manufacturer's official support channel.")
+    lines.append("  Paksa does not unload/load drivers, change kernel settings, install firmware or override hardware blocks.")
     lines += ["", "2. Put the accessory into its manufacturer-defined pairing mode. Keep it close to the computer and disconnect it from other hosts if it refuses a new pairing.",
               "3. Open Bluetooth Settings, select the exact device name, and review any displayed PIN/passkey on both devices. Accept only a pairing request you initiated for a device you recognize.",
               "4. After pairing, select Connect in Bluetooth Settings. If it was already paired, remove the stale pairing only after confirming the device identity, then retry pairing.",
