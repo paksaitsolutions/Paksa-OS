@@ -144,6 +144,47 @@ class DeviceDoctorTests(unittest.TestCase):
 
 
 
+    def test_usb_printer_interface_inventory_detects_standard_class_and_bound_driver(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            interface = root / "1-2:1.0"
+            interface.mkdir()
+            (interface / "bInterfaceClass").write_text("07")
+            driver = root / "drivers" / "usblp"
+            driver.mkdir(parents=True)
+            (interface / "driver").symlink_to(driver, target_is_directory=True)
+            result = DOCTOR._usb_printer_interfaces(directory)
+        self.assertTrue(result["available"])
+        self.assertEqual(result["interfaces"], [{"interface": "1-2:1.0", "driver": "usblp"}])
+
+    def test_usb_printer_interface_inventory_does_not_flag_vendor_class_as_missing_driver(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            interface = root / "2-1:1.0"
+            interface.mkdir()
+            (interface / "bInterfaceClass").write_text("ff")
+            result = DOCTOR._usb_printer_interfaces(directory)
+        self.assertTrue(result["available"])
+        self.assertEqual(result["interfaces"], [])
+
+    def test_usb_printer_interface_inventory_handles_unavailable_sysfs(self):
+        result = DOCTOR._usb_printer_interfaces("/path/that/does/not/exist")
+        self.assertFalse(result["available"])
+        self.assertEqual(result["interfaces"], [])
+
+    def test_device_report_caveats_when_usb_uri_has_no_standard_class_interface(self):
+        report = DOCTOR.format_device_diagnostics({"printers": {
+            "service": "active", "scheduler_ready": True, "devices": ["direct usb://HP/DeskJet"],
+            "usb_uri_detected": True, "usb_printer_scan_available": True,
+            "usb_printer_interfaces": [], "queues": [], "pending_jobs": []}, "bluetooth": {}})
+        self.assertIn("no standard USB printer-class interface was found", report)
+        self.assertIn("not conclusive", report)
+        self.assertIn("proprietary USB interface", report)
+
     def test_printer_acceptance_parser_detects_rejecting_queues_safely(self):
         result = DOCTOR._printer_acceptance({"returncode": 0, "stdout":
             "Office_Printer accepting requests since Thu Dec 24 21:27:45 2026\n"
