@@ -13,6 +13,7 @@ rm -r "${FS:?}${debs:?}"
 printf 'export USERNAME="live"\nexport USERFULLNAME="Live session"\nexport HOST="%s"\nexport BUILD_SYSTEM="Ubuntu"\nexport FLAVOUR="%s"\n' "$OS_ID" "$OS_ID" > "$FS/etc/casper.conf"
 
 say "Opening every app of ours once"
+in_fs python3 -c "import pypdf, openpyxl, docx"   # only loaded when Paksa AI reads a document
 install -m755 "$ROOT/scripts/try-apps.sh" "$FS/root/try-apps.sh"; in_fs /root/try-apps.sh "$OS_ID"; rm "$FS/root/try-apps.sh"
 
 say "System identity"
