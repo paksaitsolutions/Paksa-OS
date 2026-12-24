@@ -212,7 +212,7 @@ def format_usb_inventory(result):
               "If a device does not work, check its exact model against Ubuntu's signed driver packages and manufacturer support.",
               "Paksa only reports module candidates. It does not load/unload drivers, change permissions or install firmware."]
     return "\n".join(lines)
-\n
+
 def camera_inventory(root="/sys/class/video4linux", dev_root="/dev"):
     """Inventory V4L2 camera nodes and driver/permission visibility without opening a stream."""
     try:
