@@ -86,6 +86,33 @@ def _printer_acceptance(acceptance):
             "rejecting": sorted(set(rejecting))[:40]}
 
 
+def _usb_printer_interfaces(root="/sys/bus/usb/devices"):
+    """Find standard USB printer-class interfaces without changing device state."""
+    try:
+        names = sorted(os.listdir(root))
+    except OSError:
+        return {"available": False, "interfaces": []}
+    found = []
+    for name in names:
+        if ":" not in name:
+            continue
+        class_code = _read_sysfs(os.path.join(root, name, "bInterfaceClass"))
+        if class_code.lower() != "07":
+            continue
+        driver_link = os.path.join(root, name, "driver")
+        driver = os.path.basename(os.path.realpath(driver_link)) if os.path.islink(driver_link) else None
+        found.append({"interface": name, "driver": driver})
+    return {"available": True, "interfaces": found[:20]}
+
+
+def _read_sysfs(path):
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as stream:
+            return stream.read(32).strip()
+    except OSError:
+        return ""
+
+
 def _printers():
     service = _service("cups.service")
     scheduler = _run(["lpstat", "-r"], timeout=5)
@@ -111,11 +138,17 @@ def _printers():
                                for line in models["stdout"].splitlines())
     scheduler_ready = scheduler["returncode"] == 0 and "running" in scheduler["stdout"].lower()
     acceptance = _printer_acceptance(_run(["lpstat", "-a"], timeout=6) if scheduler_ready else {"returncode": None, "stdout": ""})
+    usb_printer = _usb_printer_interfaces()
+    usb_uri_detected = any(line.strip().split()[-1].lower().startswith("usb://")
+                           for line in device_lines if line.strip())
     return {"service": service, "scheduler_ready": scheduler_ready, "scheduler_detail":
             (scheduler["stdout"] or scheduler["stderr"] or "CUPS scheduler status unavailable.")[:300],
             "queues": queue_lines, "queue_issues": queue_issues, "disabled_queues": sorted(set(disabled_queues))[:20],
             "accepting_queues": acceptance["accepting"], "rejecting_queues": acceptance["rejecting"],
             "acceptance_scan_available": acceptance["available"],
+            "usb_uri_detected": usb_uri_detected,
+            "usb_printer_scan_available": usb_printer["available"],
+            "usb_printer_interfaces": usb_printer["interfaces"],
             "driverless_supported": driverless_supported,
             "driverless_scan_available": models["returncode"] == 0,
             "pending_jobs": job_lines, "devices": device_lines,
@@ -352,6 +385,16 @@ def format_device_diagnostics(result):
     lines.append("  Discovered printer connections:")
     lines.extend("    " + item for item in printers.get("devices", []) if item)
     if not printers.get("devices"): lines.append("    No discovery results. Check printer power, USB cable, Wi-Fi and local network.")
+    if printers.get("usb_uri_detected"):
+        if printers.get("usb_printer_scan_available") and printers.get("usb_printer_interfaces"):
+            lines.append("  USB printer-class interfaces: " + str(len(printers["usb_printer_interfaces"])) + " detected")
+            for item in printers["usb_printer_interfaces"][:8]:
+                lines.append("    {} · driver: {}".format(item["interface"], item.get("driver") or "not bound"))
+        elif printers.get("usb_printer_scan_available"):
+            lines.append("  USB printer connection advertised by CUPS, but no standard USB printer-class interface was found.")
+            lines.append("    This is not conclusive: some vendor printers use a proprietary USB interface or user-space backend.")
+        else:
+            lines.append("  USB printer interface scan unavailable; physical USB presence could not be checked.")
     lines.append("  Driverless IPP support: " + ("available" if printers.get("driverless_supported") else "not confirmed"))
     if not printers.get("driverless_supported"):
         lines.append("    For network printers, check whether the printer supports IPP Everywhere/AirPrint and is on the same network.")
