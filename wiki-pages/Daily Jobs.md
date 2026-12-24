@@ -60,6 +60,23 @@ System temporary directories remain under systemd-tmpfiles policy. Package archi
 
 Paksa AI can open this app with the explicit command **open maintenance**. The AI does not directly delete cache files or run the cleanup job; the user reviews and controls it in the Maintenance interface.
 
+
+## Performance monitor
+
+The **Performance** tab provides read-only live telemetry from Linux procfs and filesystem metadata:
+
+- Overall CPU utilization, sampled every two seconds.
+- Physical memory use, available memory and swap use.
+- Home filesystem capacity and available space.
+- Aggregate disk read/write throughput (loop, RAM and zram devices are excluded).
+- A short list of processes ranked by sampled CPU use, with resident memory and PID.
+- Enabled desktop autostart entries from system and user XDG autostart directories.
+- Running system and user systemd services, fetched only when the user requests a refresh.
+
+The monitor does not terminate, signal, reprioritize or disable processes, applications or services. It does not inspect process arguments for decision-making, execute desktop autostart entries, or require root privileges. Process CPU values are approximate interval samples and may be zero during the first sample. Service lists can be unavailable when systemd is not running or the relevant user session is not accessible.
+
+Use the readings to identify resource pressure before deciding what to change. High memory use can be normal because Linux uses spare RAM for cache; available memory and swap activity provide more useful context than memory percentage alone. High disk I/O or CPU usage is a measurement, not proof that a process is unnecessary or malicious.
+
 ## History and undo
 
 The History tab displays recent job activity. The history is bounded to the latest 300 entries. Sorting records file moves and supports undo. Undo may be incomplete if a file was moved, renamed or a conflicting path was created after the original job.

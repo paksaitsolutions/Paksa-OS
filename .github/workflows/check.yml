@@ -21,6 +21,7 @@ jobs:
       - run: python3 tests/test_application_package_policy.py
       - run: python3 tests/test_center.py
       - run: python3 tests/test_maintenance.py
+      - run: python3 tests/test_performance.py
       - run: python3 tests/test_paksa_ai_actions.py
       - run: python3 services/paksa-log-collector/tests/test_collector.py
       - run: python3 services/paksa-log-collector/tests/test_endpoint_sender.py
