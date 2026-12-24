@@ -70,7 +70,7 @@ class DeviceDoctorTests(unittest.TestCase):
             "pairable": "no", "discoverable": "no", "paired_devices": []})
         self.assertIn("KDE Bluetooth Settings", guidance)
         self.assertIn("Pairable: no", guidance)
-        self.assertIn("accept only a pairing request you initiated", guidance)
+        self.assertIn("Accept only a pairing request you initiated", guidance)
         self.assertIn("does not", guidance)
         self.assertIn("does not scan continuously", guidance)
 
