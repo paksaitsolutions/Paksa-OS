@@ -11,6 +11,7 @@ sys.path.insert(0, "/usr/lib/@OS_ID@")
 import documents
 from documents import ending, free_name, move
 from maintenance import CACHE_DAYS, cache_plan, clean_cache, format_bytes
+from storage_tools import scan_storage
 from performance import snapshot as performance_snapshot, cpu_percent, process_usage, io_rates, startup_entries, running_services, performance_advice
 
 OS_NAME, OS_ID = "@OS_NAME@", "@OS_ID@"
@@ -313,7 +314,7 @@ def service():
 def window():
     from PyQt6.QtCore import QDate, QTimer, Qt, QTime
     from PyQt6.QtGui import QIcon
-    from PyQt6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDateEdit, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
+    from PyQt6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDateEdit, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QFileDialog,
                                  QMessageBox, QPushButton, QScrollArea, QTabWidget, QTimeEdit, QVBoxLayout, QWidget)
     app = QApplication(sys.argv[:1]); app.setApplicationName(f"{OS_ID}-jobs"); app.setDesktopFileName(f"{OS_ID}-jobs"); app.setWindowIcon(QIcon(f"/usr/share/{OS_ID}/logo.svg"))
     s = settings(); tabs = QTabWidget(); tabs.setWindowTitle("Paksa Maintenance & Daily Jobs"); tabs.resize(780, 600)
@@ -481,6 +482,50 @@ def window():
     monitor_status = QLabel("CPU usage is measured between refreshes. Process percentages are approximate and may vary with sampling interval."); monitor_status.setWordWrap(True); box5.addWidget(monitor_status)
     box5.addStretch(1)
     tabs.addTab(page5, QIcon.fromTheme("utilities-system-monitor"), "Performance")
+
+    page6 = QWidget(); box6 = QVBoxLayout(page6); box6.setContentsMargins(20, 16, 20, 16); box6.setSpacing(10)
+    storage_title = QLabel("Find large files and exact duplicates"); storage_font = storage_title.font(); storage_font.setPointSize(16); storage_font.setBold(True); storage_title.setFont(storage_font); box6.addWidget(storage_title)
+    storage_note = QLabel("Scans a folder you choose. It never deletes, moves or modifies files. Symbolic links are skipped; duplicate detection hashes files up to 64 MiB.")
+    storage_note.setWordWrap(True); box6.addWidget(storage_note)
+    storage_button = QPushButton("Choose folder and scan"); box6.addWidget(storage_button)
+    storage_summary = QLabel("Choose a folder to find large files and exact duplicate candidates."); storage_summary.setWordWrap(True); box6.addWidget(storage_summary)
+    largest_title = QLabel("Largest files"); largest_title.setStyleSheet("font-weight: bold"); box6.addWidget(largest_title)
+    largest_list = QListWidget(); largest_list.setAccessibleName("Largest files"); box6.addWidget(largest_list, 1)
+    duplicates_title = QLabel("Exact duplicate files"); duplicates_title.setStyleSheet("font-weight: bold"); box6.addWidget(duplicates_title)
+    duplicates_list = QListWidget(); duplicates_list.setAccessibleName("Exact duplicate files"); box6.addWidget(duplicates_list, 1)
+    tabs.addTab(page6, QIcon.fromTheme("folder-search"), "Storage Analyzer")
+
+    def scan_storage_folder():
+        folder = QFileDialog.getExistingDirectory(tabs, "Choose a folder to analyze", HOME)
+        if not folder:
+            return
+        storage_button.setEnabled(False)
+        storage_button.setText("Scanning…")
+        try:
+            result = scan_storage(folder)
+            largest_list.clear()
+            for item in result["largest"]:
+                largest_list.addItem("{} — {}".format(format_bytes(item["size"]), item["path"]))
+            if not result["largest"]:
+                largest_list.addItem("No regular files found.")
+            duplicates_list.clear()
+            for group in result["duplicates"]:
+                duplicates_list.addItem("{} · {} copies · {}".format(format_bytes(group["size"]), len(group["paths"]), " | ".join(group["paths"][:3])))
+            if not result["duplicates"]:
+                duplicates_list.addItem("No exact duplicates found within the scan limits.")
+            storage_summary.setText(
+                "Scanned: {} regular files · {} total size · {} exact duplicate groups · {} files skipped or unreadable{}".format(
+                    result["files_scanned"], format_bytes(result["total_bytes"]), len(result["duplicates"]),
+                    result["skipped"], " · scan limit reached" if result["truncated"] else ""
+                )
+            )
+        except (OSError, ValueError) as exc:
+            say("The folder could not be scanned: {}".format(type(exc).__name__))
+        finally:
+            storage_button.setEnabled(True)
+            storage_button.setText("Choose folder and scan")
+
+    storage_button.clicked.connect(scan_storage_folder)
 
     previous_sample = [None]
     def refresh_performance():

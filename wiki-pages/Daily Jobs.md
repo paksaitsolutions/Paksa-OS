@@ -78,6 +78,13 @@ The monitor does not terminate, signal, reprioritize or disable processes, appli
 Use the readings to identify resource pressure before deciding what to change. High memory use can be normal because Linux uses spare RAM for cache; available memory and swap activity provide more useful context than memory percentage alone. High disk I/O or CPU usage is a measurement, not proof that a process is unnecessary or malicious.
 
 
+
+## Storage Analyzer
+
+The Storage Analyzer lets the user choose a folder and performs a read-only scan for the largest regular files and exact duplicate files. Duplicate candidates are verified using SHA-256 rather than file names alone. It skips symbolic links, limits scans to 10,000 files and 12 directory levels, and hashes only files up to 64 MiB to keep the scan bounded. The scan is started manually and does not run in the background.
+
+It does not delete, move, rename or modify files. Review each path yourself before freeing space. Files with the same content may still be intentionally stored in different locations, and large files may be important backups or project assets.
+
 ## Performance Advisor
 
 The Performance Advisor translates the current sample into conservative suggestions:
