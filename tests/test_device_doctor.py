@@ -151,6 +151,13 @@ class DeviceDoctorTests(unittest.TestCase):
         self.assertEqual(result["accepting"], ["Office_Printer"])
         self.assertEqual(result["rejecting"], ["Label_Printer"])
 
+    def test_printer_acceptance_parser_handles_lpstat_printer_prefix(self):
+        result = DOCTOR._printer_acceptance({"returncode": 0, "stdout":
+            "printer Office_Printer accepting requests since today\\n"
+            "printer Label_Printer not accepting requests since today\\n"})
+        self.assertEqual(result["accepting"], ["Office_Printer"])
+        self.assertEqual(result["rejecting"], ["Label_Printer"])
+
     def test_printer_acceptance_parser_fails_closed_when_unavailable(self):
         result = DOCTOR._printer_acceptance({"returncode": 1, "stdout": "Office not accepting requests"})
         self.assertFalse(result["available"])
