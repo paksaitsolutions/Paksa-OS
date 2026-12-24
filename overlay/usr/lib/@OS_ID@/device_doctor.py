@@ -69,10 +69,15 @@ def _printer_acceptance(acceptance):
         fields = raw.strip().split()
         if len(fields) < 2:
             continue
-        name = fields[0]
+        if fields[0].lower() == "printer":
+            if len(fields) < 3:
+                continue
+            name, status_fields = fields[1], fields[2:]
+        else:
+            name, status_fields = fields[0], fields[1:]
         if not name or len(name) > 127 or not all(char.isalnum() or char in "_.-" for char in name):
             continue
-        status = " ".join(fields[1:]).lower()
+        status = " ".join(status_fields).lower()
         if "not accepting requests" in status:
             rejecting.append(name)
         elif "accepting requests" in status:
