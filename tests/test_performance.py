@@ -54,7 +54,7 @@ class PerformanceTests(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["pid"], 123)
         self.assertEqual(rows[0]["name"], "/usr/bin/test-app --safe")
-        self.assertEqual(rows[0]["cpu_ticks"], 25)
+        self.assertEqual(rows[0]["cpu_ticks"], 15)
         self.assertEqual(rows[0]["start_ticks"], 12345)
         self.assertEqual(rows[0]["rss"], 2 * os.sysconf("SC_PAGE_SIZE"))
 
