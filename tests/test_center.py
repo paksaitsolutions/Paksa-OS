@@ -25,6 +25,7 @@ class ApplicationCatalogue(unittest.TestCase):
         self.packages.write_text((Path(__file__).resolve().parents[1] / "config/optional-applications.list").read_text())
         self.addCleanup(self.catalogue.unlink); self.addCleanup(self.packages.unlink)
         self.module = {"os": os, "json": json, "re": re, "subprocess": subprocess,
+                       "CATALOGUE_FILE": str(self.catalogue), "OPTIONAL_PACKAGES_FILE": str(self.packages),
                        "CATALOGUE_FIELDS": set("id name summary category package_id delivery source publisher license architecture permissions support_status".split())}
         start = TEXT.index("def load_application_catalogue")
         end = TEXT.index("class Checker")
