@@ -124,3 +124,10 @@ Daily Jobs is intentionally a small, transparent automation tool. It does not ov
 Network Diagnostics runs bounded, user-triggered, read-only checks of active NetworkManager devices, the IPv4 default gateway, DNS resolution for example.com, and a verified TLS handshake to Cloudflare's public DNS endpoint at 1.1.1.1:443. It distinguishes gateway, DNS and external TLS failures and provides cautious troubleshooting guidance. A successful probe confirms only that specific path; it does not guarantee that every website, VPN or application is reachable. Firewalls, proxies, captive portals and network policy can affect results.
 
 The tool does not change network configuration, restart NetworkManager, scan ports, collect credentials or send application data. It is not a continuous monitor. The DNS query and external TLS handshake occur only after the user selects Run network diagnostics.
+
+
+## Hardware Diagnostics
+
+Hardware Diagnostics is a manual, read-only check in Paksa Maintenance. It reports CPU model and logical core count, memory capacity and availability, battery charge and estimated wear when firmware exposes design/full-capacity values, hardware temperature sensors, and disk SMART overall-health status when smartmontools and device permissions permit. SMART queries use health-only read operations; no self-tests or stress tests are started.
+
+A missing battery is normal on desktops. Missing temperature sensors, SMART support or permissions are reported as unavailable, not as a hardware failure. Generic temperature and battery-wear thresholds are advisory; consult the device manufacturer for model-specific limits. This utility does not write to disks, change firmware settings, or modify power/thermal policies.

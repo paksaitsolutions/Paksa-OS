@@ -1,0 +1,71 @@
+"""Tests for read-only Paksa hardware diagnostics."""
+import importlib.util
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+SOURCE = Path(__file__).resolve().parents[1] / "overlay/usr/lib/@OS_ID@/hardware_diagnostics.py"
+SPEC = importlib.util.spec_from_file_location("paksa_hardware_diagnostics", SOURCE)
+HARDWARE = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(HARDWARE)
+
+class HardwareDiagnosticsTests(unittest.TestCase):
+    def test_cpu_and_memory_parsing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cpu = Path(directory) / "cpuinfo"
+            cpu.write_text("processor : 0\nmodel name : Test CPU\nprocessor : 1\n")
+            mem = Path(directory) / "meminfo"
+            mem.write_text("MemTotal: 1000 kB\nMemAvailable: 250 kB\n")
+            self.assertEqual(HARDWARE.cpu_info(str(cpu)), {"model": "Test CPU", "logical_cores": 2})
+            result = HARDWARE.memory_info(str(mem))
+            self.assertEqual(result["total_bytes"], 1024000)
+            self.assertEqual(result["used_percent"], 75.0)
+
+    def test_battery_wear_is_estimated_from_full_and_design_capacity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory) / "BAT0"; base.mkdir()
+            (base / "type").write_text("Battery")
+            (base / "capacity").write_text("70")
+            (base / "status").write_text("Discharging")
+            (base / "energy_full").write_text("700")
+            (base / "energy_full_design").write_text("1000")
+            result = HARDWARE.battery_info(directory)
+            self.assertEqual(result[0]["wear_percent"], 30.0)
+            self.assertEqual(result[0]["health"], "warning")
+
+    def test_temperature_sensor_thresholds(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory) / "hwmon0"; base.mkdir()
+            (base / "name").write_text("testchip")
+            (base / "temp1_input").write_text("91000")
+            (base / "temp1_label").write_text("CPU")
+            result = HARDWARE.temperatures(directory)
+            self.assertEqual(result[0]["celsius"], 91.0)
+            self.assertEqual(result[0]["health"], "warning")
+
+    def test_no_battery_is_not_a_fault(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.assertEqual(HARDWARE.battery_info(directory), [])
+
+    def test_smart_scan_unavailable_is_handled(self):
+        with patch.object(HARDWARE.subprocess, "run", side_effect=FileNotFoundError()):
+            result = HARDWARE.disk_health()
+        self.assertEqual(result["status"], "unavailable")
+
+    def test_smart_health_status_is_parsed(self):
+        scan = type("Result", (), {"stdout": "/dev/sda -d sat # drive\n", "returncode": 0})()
+        check = type("Result", (), {"stdout": '{ "smart_status": {"passed": true} }', "returncode": 0})()
+        with patch.object(HARDWARE.subprocess, "run", side_effect=[scan, check]):
+            result = HARDWARE.disk_health()
+        self.assertEqual(result["devices"][0]["status"], "healthy")
+
+    def test_report_marks_missing_sensors_as_unavailable(self):
+        report = HARDWARE.format_hardware({"cpu": {"model": "Test CPU", "logical_cores": 4},
+            "memory": {"total_bytes": 1073741824, "available_bytes": 536870912, "used_percent": 50.0},
+            "batteries": [], "temperatures": [], "disks": []})
+        self.assertIn("No battery detected", report)
+        self.assertIn("No readable temperature sensors", report)
+        self.assertIn("SMART data unavailable", report)
+
+if __name__ == "__main__": unittest.main()

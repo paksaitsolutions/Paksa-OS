@@ -13,6 +13,7 @@ from documents import ending, free_name, move
 from maintenance import CACHE_DAYS, cache_plan, clean_cache, format_bytes
 from storage_tools import scan_storage
 from network_diagnostics import run_diagnostics, format_diagnostics
+from hardware_diagnostics import collect_hardware, format_hardware
 from performance import snapshot as performance_snapshot, cpu_percent, process_usage, io_rates, startup_entries, running_services, performance_advice
 
 OS_NAME, OS_ID = "@OS_NAME@", "@OS_ID@"
@@ -524,6 +525,31 @@ def window():
             poll.deleteLater()
         poll.timeout.connect(finish_network_check); poll.start()
     network_button.clicked.connect(diagnose_network)
+
+    page8 = QWidget(); box8 = QVBoxLayout(page8); box8.setContentsMargins(20, 16, 20, 16); box8.setSpacing(10)
+    hardware_title = QLabel("Hardware Diagnostics"); hardware_font = hardware_title.font(); hardware_font.setPointSize(16); hardware_font.setBold(True); hardware_title.setFont(hardware_font); box8.addWidget(hardware_title)
+    hardware_note = QLabel("Read-only checks of battery condition, CPU, memory, temperature sensors and disk health. SMART details depend on available tools and permissions. No hardware settings are changed."); hardware_note.setWordWrap(True); box8.addWidget(hardware_note)
+    hardware_button = QPushButton("Run hardware diagnostics"); box8.addWidget(hardware_button)
+    hardware_result = QTextEdit(); hardware_result.setReadOnly(True); hardware_result.setAccessibleName("Hardware diagnostic results"); hardware_result.setPlaceholderText("Select Run hardware diagnostics to begin."); box8.addWidget(hardware_result, 1)
+    tabs.addTab(page8, QIcon.fromTheme("computer"), "Hardware Diagnostics")
+    def diagnose_hardware():
+        hardware_button.setEnabled(False); hardware_button.setText("Checking hardware…")
+        hardware_result.setPlainText("Reading hardware information and health indicators…")
+        outcome = []
+        def worker():
+            try:
+                outcome.append((True, collect_hardware()))
+            except Exception as exc:
+                outcome.append((False, type(exc).__name__))
+        threading.Thread(target=worker, name="paksa-hardware-diagnostics", daemon=True).start()
+        poll = QTimer(tabs); poll.setInterval(100)
+        def finish_hardware_check():
+            if not outcome: return
+            poll.stop()
+            hardware_result.setPlainText(format_hardware(outcome[0][1]) if outcome[0][0] else "Diagnostics could not complete: {}".format(outcome[0][1]))
+            hardware_button.setEnabled(True); hardware_button.setText("Run hardware diagnostics"); poll.deleteLater()
+        poll.timeout.connect(finish_hardware_check); poll.start()
+    hardware_button.clicked.connect(diagnose_hardware)
 
     def scan_storage_folder():
         folder = QFileDialog.getExistingDirectory(tabs, "Choose a folder to analyze", HOME)
