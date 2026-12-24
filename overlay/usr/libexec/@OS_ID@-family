@@ -4,7 +4,7 @@
   (no option)  the service: applies the settings, counts screen time and locks the screen when it is over
   --change     used by the Family window through polkit: reads one change as JSON
 Settings: /etc/@OS_ID@/family.json. The service only runs while there are children in it."""
-import datetime, fcntl, grp, json, os, pwd, re, subprocess, sys, time
+import datetime, fcntl, grp, json, os, pwd, re, socket, subprocess, sys, time
 
 SETTINGS, STATE = "/etc/@OS_ID@/family.json", "/var/lib/@OS_ID@/family.json"
 RUN = "/run/@OS_ID@-family"
@@ -35,8 +35,11 @@ class Mistake(Exception): pass
 
 
 def run(*cmd, text=None, check=False):
-    r = subprocess.run(cmd, capture_output=True, text=True, input=text, env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"})
-    if r.returncode and check: raise Mistake((r.stderr or r.stdout).strip().split("\n")[-1][:200])
+    try: r = subprocess.run(cmd, capture_output=True, text=True, input=text, timeout=210, env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"})
+    except (OSError, subprocess.TimeoutExpired) as e:
+        if check: raise Mistake(f"{cmd[0]} could not complete: {e}") from e
+        return ""
+    if r.returncode and check: raise Mistake(f"{cmd[0]} failed: " + (r.stderr or r.stdout).strip().split("\n")[-1][:200])
     return r.stdout
 
 
@@ -103,8 +106,15 @@ def tell(name, title, text, urgency="critical"):
     if shown.isdigit() and len(shown) < 12: MESSAGE[name] = shown
 
 
+def ready():
+    address = os.environ.get("NOTIFY_SOCKET")
+    if address:
+        if address.startswith("@"): address = "\0" + address[1:]
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock: sock.sendto(b"READY=1", address)
+
+
 def watch():
-    apply(); told, over, seen, last, changed = {}, {}, set(), time.monotonic(), None
+    apply(); ready(); told, over, seen, last, changed = {}, {}, set(), time.monotonic(), None
     while True:
         family = load(SETTINGS)
         if not family: apply(); return
@@ -146,7 +156,10 @@ def within(name, sites): return any(name == s or name.endswith("." + s) for s in
 
 
 def dns_config(rules, port):
-    lines = [f"port={port}", "listen-address=127.0.0.1" + (",::1" if os.path.exists("/proc/sys/net/ipv6/conf/lo") and open("/proc/sys/net/ipv6/conf/lo/disable_ipv6").read().strip() == "0" else ""), "bind-interfaces", "no-resolv", "no-hosts", "no-poll", "cache-size=2000", "domain-needed", "bogus-priv", "log-facility=-"]
+    try:
+        with open("/proc/sys/net/ipv6/conf/lo/disable_ipv6") as f: ipv6 = f.read().strip() == "0"
+    except OSError: ipv6 = False
+    lines = [f"port={port}", "listen-address=127.0.0.1" + (",::1" if ipv6 else ""), "bind-interfaces", "no-resolv", "no-hosts", "no-poll", "cache-size=2000", "domain-needed", "bogus-priv", "log-facility=-"]
     no = lambda name: f"address=/{name}/"
     lines += [no(n) for n in ["use-application-dns.net", *OTHER_DNS, *rules["blocked"]]]
     if rules["web"] == "only": lines += ["address=/#/"] + [f"server=/{s}/{d}" for s in rules["allowed"] for d in FAMILY_DNS]
@@ -189,35 +202,54 @@ def apply():
         except KeyError: continue  # the account was deleted
         if rules["web"] != "open" or rules["blocked"]: ports[user.pw_uid] = PORT + n; want[str(user.pw_uid)] = dns_config(rules, PORT + n)
     before = {f[:-5] for f in os.listdir(f"{RUN}/dns") if f.endswith(".conf")}
-    for uid in before - want.keys(): run("systemctl", "stop", f"@OS_ID@-family-dns@{uid}"); os.unlink(f"{RUN}/dns/{uid}.conf")
+    for uid in before - want.keys(): run("systemctl", "stop", f"@OS_ID@-family-dns@{uid}", check=True); os.unlink(f"{RUN}/dns/{uid}.conf")
     for uid, text in want.items():
         try: same = open(f"{RUN}/dns/{uid}.conf").read() == text
         except OSError: same = False
         if not same: write(f"{RUN}/dns/{uid}.conf", text)
-        run("systemctl", "start" if same else "restart", f"@OS_ID@-family-dns@{uid}")
-    try: run("nft", "-f", "-", text=firewall(ports), check=True)
-    except Mistake as e: print(f"<3>The web filter could not be set: {e}", flush=True)
+        run("systemctl", "start" if same else "restart", f"@OS_ID@-family-dns@{uid}", check=True)
+        run("systemctl", "is-active", f"@OS_ID@-family-dns@{uid}", check=True)
+    run("nft", "-f", "-", text=firewall(ports), check=True)
     lock_folders({pwd.getpwnam(n) for n, r in family.items() if r["ask_apps"] and any(p.pw_name == n for p in pwd.getpwall())})
 
 
 def lock_folders(children):
-    """Programs that a child downloads or copies do not start, from any folder that a child can write to. Installed apps do."""
+    """Block direct execution from selected writable folders, not general app allowlisting."""
     want = {p for c in children for p in (c.pw_dir, f"/run/user/{c.pw_uid}")} | (set(SHARED) if children else set())
     try: done = json.load(open(f"{RUN}/folders"))
     except (OSError, ValueError): done = {}
-    new = {p: how for p, how in done.items() if "noexec" in (mounted(p) or [])}  # a folder may be gone, or mounted again
-    for p in want - new.keys():
-        if not os.path.isdir(p) or os.path.realpath(p) != p or "noexec" in (options := mounted(p) or []): continue
-        if not options: run("mount", "--bind", p, p)
-        new[p] = "remount" if options else "bind"; run("mount", "-o", "remount,bind,nosuid,nodev,noexec" + (",relatime" if "relatime" in options else ""), p)
-    for p in new.keys() - want:
-        run(*(["umount", "-l", p] if new[p] == "bind" else ["mount", "-o", "remount,bind,nosuid,nodev,exec", p])); del new[p]
-    if new != done: write(f"{RUN}/folders", json.dumps(new))
+    new = {p: how for p, how in done.items() if "noexec" in (mounted(p) or [])}
+    def persist(): write(f"{RUN}/folders", json.dumps(new))
+    for p in sorted(want - new.keys()):
+        if not os.path.isdir(p) or os.path.realpath(p) != p: continue
+        options = mounted(p) or []
+        if "noexec" in options: continue
+        bound = not options
+        if bound: run("mount", "--bind", p, p, check=True)
+        try:
+            run("mount", "-o", "remount,bind,nosuid,nodev,noexec" + (",relatime" if "relatime" in options else ""), p, check=True)
+            if "noexec" not in (mounted(p) or []): raise Mistake(f"Direct execution restriction was not applied to {p}")
+        except Mistake:
+            if bound: run("umount", p, check=True)
+            raise
+        new[p] = {"kind": "bind" if bound else "remount", "options": options}; persist()
+    for p in sorted(new.keys() - want):
+        previous = new[p]
+        kind = previous.get("kind") if isinstance(previous, dict) else previous
+        if kind == "bind": run("umount", p, check=True)
+        else:
+            options = previous.get("options", []) if isinstance(previous, dict) else []
+            # Preserve original suid/device/exec flags; be conservative for legacy state.
+            flags = [("nosuid" if "nosuid" in options or not options else "suid"),
+                     ("nodev" if "nodev" in options or not options else "dev"), "exec"]
+            run("mount", "-o", "remount,bind," + ",".join(flags), p, check=True)
+        del new[p]; persist()
 
 
 # ---------- Changes from the window ----------
 def change(c):
-    family = load(SETTINGS); name = c.get("name", "")
+    family = load(SETTINGS); previous = dict(family); name = c.get("name", ""); created = False
+    if c.get("do") in ("create", "set"): checked(c.get("rules", {}))
     if not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9_-]{0,30}", name): raise Mistake("The user name needs to start with a letter and have only small letters a-z, digits, - and _.")
     if c["do"] == "create":
         full, word = str(c.get("full", "")).strip(), str(c.get("password", ""))
@@ -226,8 +258,7 @@ def change(c):
         try: pwd.getpwnam(name); raise Mistake(f"There already is an account “{name}”.")
         except KeyError: pass
         run("useradd", "--create-home", "--shell", "/bin/bash", "--comment", full, name, check=True)
-        try: run("chpasswd", text=f"{name}:{word}\n", check=True)
-        except Mistake: run("userdel", "--remove", name); raise
+        created = True  # useradd starts with a locked password; unlock only after policy succeeds
         c = {**c, "do": "set"}
     if c["do"] == "set":
         try: admin = is_admin(name)
@@ -243,16 +274,39 @@ def change(c):
             write(BLOCKED, "".join(line for line in open(BLOCKED) if line.strip() != name) if os.path.exists(BLOCKED) else "")
         return
     else: raise Mistake("Unknown change.")
-    if family: write(SETTINGS, json.dumps(family, indent=1)); run("systemctl", "enable", SERVICE); run("systemctl", "restart", SERVICE)
-    else:
-        if os.path.exists(SETTINGS): os.unlink(SETTINGS)
-        run("systemctl", "disable", "--now", SERVICE); apply(); write(BLOCKED, "")
+    try:
+        if family:
+            write(SETTINGS, json.dumps(family, indent=1))
+            run("systemctl", "enable", SERVICE, check=True)
+            run("systemctl", "restart", SERVICE, check=True)
+        else:
+            if os.path.exists(SETTINGS): os.unlink(SETTINGS)
+            run("systemctl", "disable", "--now", SERVICE, check=True)
+            apply(); write(BLOCKED, "")
+        if created: run("chpasswd", text=f"{name}:{word}\n", check=True)
+    except (Mistake, OSError) as e:
+        try:
+            if created: run("userdel", "--remove", name, check=True)
+            if previous:
+                write(SETTINGS, json.dumps(previous, indent=1))
+                run("systemctl", "enable", SERVICE, check=True)
+                run("systemctl", "restart", SERVICE, check=True)
+            else:
+                if os.path.exists(SETTINGS): os.unlink(SETTINGS)
+                run("systemctl", "disable", "--now", SERVICE, check=True)
+                apply(); write(BLOCKED, "")
+        except (Mistake, OSError) as rollback:
+            raise Mistake(f"Family settings failed: {e}. Previous settings may not be restored: {rollback}") from e
+        raise Mistake(f"Family settings failed: {e}. Previous settings restored.") from e
+
 
 
 if __name__ == "__main__":
     os.umask(0o022)
     if os.getuid() != 0 or sys.argv[1:] not in ([], ["--change"]): sys.exit(__doc__)
-    if not sys.argv[1:]: watch()
+    if not sys.argv[1:]:
+        try: watch()
+        except (Mistake, OSError) as e: sys.exit(f"Family restrictions could not be applied: {e}")
     else:
         try: change(json.loads(sys.stdin.read(200_000)))
         except Mistake as e: sys.exit(str(e))

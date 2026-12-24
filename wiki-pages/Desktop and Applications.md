@@ -88,7 +88,7 @@ Open **Family**, choose **Add a child** and set the rules. Each change needs a p
 
 - **Screen time:** hours a day, other hours on weekends, and a bedtime. Only time with the screen unlocked counts. The child is warned at 10 and 2 minutes, then the screen locks. **More time** adds 15, 30 or 60 minutes, also after bedtime.
 - **Web:** blocks adult and harmful sites and turns on the safe mode of Google, Bing and YouTube; or allows only the sites you choose. Other search engines are blocked, because they have no safe mode that can be enforced this way.
-- **Apps:** new apps need a parent's password. Programs that a child downloads or copies don't start. While a child has this rule, programs can't be started from shared temporary folders by anyone on the computer.
+- **Apps:** system app installation needs administrator approval. The optional restriction blocks direct execution from selected writable folders, including shared temporary folders for everyone on the computer. It is not complete application allowlisting and does not prevent all other ways of running code.
 
 The rules hold for every browser, and using another name server does not get around them. A VPN inside a browser add-on, or another device, can. Visited sites are not recorded.
 

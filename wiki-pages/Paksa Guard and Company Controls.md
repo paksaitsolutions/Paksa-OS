@@ -35,13 +35,23 @@ A process can exit before it is frozen. Some process families cannot be identifi
 
 ## Local event records
 
-Guard writes events to `/var/lib/@OS_ID@-guard/events.jsonl` with restricted permissions. Each line contains a checksum of the preceding line. The checker can report a changed or missing line:
+Guard writes events to `/var/lib/@OS_ID@-guard/events.jsonl` with restricted permissions. Each line contains a checksum of the preceding line. The checker verifies the retained chain and its durable local head checkpoint, including loss of the tail after checkpointing:
 
 ```bash
 sudo /usr/libexec/paksa-guard --check-log
 ```
 
-The service also emits events to the system journal. The chain is tamper-evident against ordinary later edits, but it is not a digital signature or remote immutable archive. An attacker with sufficient privilege may be able to alter local evidence. Central forwarding is recommended for managed environments.
+The service also emits events to the system journal. The active file rotates at approximately 4 MiB; up to three sealed archives are retained under normal conditions. Retention is deferred when older evidence is needed for an unresolved containment decision in the current boot. The pruning boundary and the last durable head are recorded separately in root-owned checkpoint files. A legacy log has no historical head until the first upgraded monitoring start or append. While a company collector (remote anchoring) still has to receive events, up to 16 archives are kept.
+
+If the log is damaged or was changed, Guard keeps the old files in a `damaged-…` folder next to it, records a critical event and goes on with a new log. Event numbers continue.
+
+Keep the printed `event-id:SHA-256` checkpoint in an independently secured system. Before the checkpoint is pruned, pass it back to verify the retained chain against that independently stored value:
+
+```bash
+sudo /usr/libexec/paksa-guard --check-log --expect EVENT_ID:HASH
+```
+
+The local chain and checkpoints are tamper-evident against ordinary edits but cannot protect against a privileged attacker rewriting all local evidence. A crash between writing an event and updating its head can leave an uncheckpointed suffix. Central forwarding and externally retained checkpoints are recommended. A freeze decision can only signal a matching process from the same recorded boot; older pre-upgrade records without boot identity require administrative review.
 
 Run a package integrity check:
 
@@ -92,7 +102,7 @@ sudo /usr/libexec/paksa-policy --check /etc/paksa/policy.conf
 sudo systemctl restart paksa-policy.service
 ```
 
-If the policy contains an error, it is rejected and the previously applied settings remain. The policy validator also refuses USB storage blocking if the OS is running from USB storage or a memory card.
+If validation fails, the previously applied settings remain. If an application step fails, the service reports failure and attempts to restore the previous configuration, including the strict rules. A camera that is in use does not count as a failure: it is blocked after a restart. An incomplete rollback is reported explicitly; administrators must confirm effective settings. Log-sender service activity does not prove that a remote collector received the events. The policy validator also refuses USB storage blocking if the OS is running from USB storage or a memory card.
 
 ## Security rules after the CIS Benchmark
 
@@ -211,6 +221,6 @@ Pilot Guard and policy settings on representative hardware first. Define who rev
 
 Paksa Guard's `--check-log` command validates event structure and the previous-record hash links. The desktop package schedules this check shortly after boot and approximately hourly. Its result is published as `/var/lib/@OS_ID@-guard/log-integrity.json`, a root-owned read-only status file that Paksa AI can inspect without privileged execution. A mismatch is an integrity warning; missing or stale results are not passes.
 
-The current event format does not keep an independently protected checksum of the final record. A clean check therefore confirms internal link consistency only; it cannot rule out a final-record edit or tail truncation. Local event logs are not immutable against a privileged attacker. Use an independently administered log collector for stronger evidence retention.
+A checkpoint of the last record is kept next to the log, so a changed or missing end shows too. Nobody else keeps that checkpoint: a clean check cannot rule out that someone with full control rewrote the log and the checkpoint together. Local event logs are not immutable against a privileged attacker. Use an independently administered log collector for stronger evidence retention.
 
 The independent anchoring protocol is documented in [Guard remote log anchoring](https://github.com/paksaitsolutions/Paksa-OS/blob/main/docs/GUARD-REMOTE-ANCHORING.md). The preview collector under `services/paksa-log-collector/` accepts bounded ordered batches over mutual TLS, validates sequence/hash continuity, stores them in SQLite and signs receipts using an Ed25519 key. Paksa OS also includes an optional endpoint sender and a separate offline receipt verifier. The verifier checks the pinned receipt signature and identity, validates the local Guard chain through the receipt event, and publishes `/var/lib/paksa-guard/remote-anchor-integrity.json` for Paksa AI's read-only security review. Sender and verifier timers are administrator-enabled only; they are not enabled by default. The status distinguishes anchored-through-receipt, pending newer events, stale, mismatch, error and unavailable. End-to-end testing against a separately deployed collector, key rotation/revocation procedures and operational alerting remain outstanding. The existing TLS syslog sender is unchanged and does not provide signed checkpoints.

@@ -2,3 +2,4 @@ build/
 output/
 branding/out/
 __pycache__/
+*.py[cod]

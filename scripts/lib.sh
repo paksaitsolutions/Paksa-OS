@@ -21,6 +21,8 @@ mount_fs() {
   mountpoint -q "$FS/dev/pts" || mount --bind /dev/pts "$FS/dev/pts"
   mountpoint -q "$FS/run" || mount -t tmpfs tmpfs "$FS/run"
   trap unmount_fs EXIT
+  # systemd-resolved turns this into a link to a service that does not run here, and then no name can be looked up. 40-iso.sh puts the link back.
+  rm -f "$FS/etc/resolv.conf"; cp -L /etc/resolv.conf "$FS/etc/resolv.conf"
 }
 in_fs() { chroot "$FS" /usr/bin/env -i HOME=/root PATH=/usr/sbin:/usr/bin:/sbin:/bin \
   DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8 ${https_proxy:+https_proxy=$https_proxy} "$@"; }

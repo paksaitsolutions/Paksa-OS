@@ -29,12 +29,13 @@ P
 while IFS= read -r f; do sh -n "$f" || fail "$f"; done < <(grep -rlE '^#! ?/bin/sh' overlay packaging)
 ! grep -rl --exclude-dir={.git,build,output} -e "BEGIN PGP PRIVATE KEY" . | grep -v "^./scripts/check.sh$" || fail "a private key is in the source. Remove it and make a new one"
 if python3 -c "import markdown" 2>/dev/null; then t=$(mktemp -d); scripts/build-site.py "$t" >"$t/log" || { cat "$t/log"; fail website; }; rm -r "${t:?}"; else echo "python3-markdown is not installed: website skipped"; fi
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v || fail "regression tests"
 if [ "${1:-}" = --packages ]; then
   source config/os.conf
   list=$(sed 's/#.*//' config/packages.list | awk 'NF{print $1}' | sort -u)
-  found=$(for part in "$SUITE"{,-updates}/{main,restricted,universe,multiverse}; do
-    curl -fsSL --retry 3 "$MIRROR/dists/$part/binary-amd64/Packages.gz" | gzip -dc | awk '/^Package: /{print $2}'
-  done | sort -u)
+  found=$(set -o pipefail; for part in "$SUITE"{,-updates}/{main,restricted,universe,multiverse}; do
+    curl -fsSL --retry 3 --connect-timeout 20 "$MIRROR/dists/$part/binary-amd64/Packages.gz" | gzip -dc | awk '/^Package: /{print $2}' || exit 1
+  done | sort -u) || fail "one or more package indexes could not be downloaded or parsed"
   [ -n "$found" ] || fail "could not download the package list for $SUITE"
   for p in $(comm -23 <(echo "$list") <(echo "$found")); do fail "package $p does not exist"; done
 fi

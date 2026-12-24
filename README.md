@@ -37,7 +37,7 @@ Most desktop distributions focus on the desktop environment, package selection a
 | **Cross-application help without surveillance** | Users can review copied text, attach supported documents, or explicitly select and approve a screenshot/window context. Paksa AI does not continuously watch or control other applications. |
 | **Safe banking** | Opens a bank in a locked browser window of its own, and refuses while a remote-control program or screen sharing is active, as in phone scams. |
 | **Startup menu lock** | A password stops people at the keyboard from changing how the computer starts, which would make them administrator. |
-| **Family** | Parents can give a child an account with screen time, a filter for adult websites, and no new apps without a parent. |
+| **Family** | Parents can give a child an account with screen time, a filter for adult websites, and optional restrictions on directly launching downloaded programs. |
 | **Company logins** | A computer can join Active Directory, so staff log in with their company account, also without a connection for a set number of days. |
 | **Company console** | IT staff see the state of all their computers in one window, choose settings for each group, and can cut a computer off from the network when it is attacked. Every order is signed with a key that the network-facing service never holds. |
 | **Company policy controls** | Administrators can configure supported device, camera, screen-lock, site and cloud-AI restrictions and forward selected journal events to a company log server over TLS. |
@@ -91,7 +91,7 @@ Paksa Guard is a system service implemented in `overlay/usr/libexec/@OS_ID@-guar
 
 For selected high-confidence events, Guard freezes the related process group using a stop signal. The user can review the event in Paksa OS Center and choose to stop the frozen process or allow it to continue. Guard does not claim to classify every malicious program, inspect every file, or automatically remediate every threat.
 
-Events are written locally to a restricted event log with a per-line hash chain so later changes or removal can be detected by the log check. Events are also emitted to the system journal. The hash chain is tamper-evident, not a remote immutable archive or a cryptographic signature.
+Events are written locally to a restricted event log with a per-line hash chain so later changes or removal can be detected by the log check. Events are also emitted to the system journal. The hash chain and local head checkpoint detect retained-chain changes and tail loss after checkpointing; they are not a remote immutable archive or a cryptographic signature. See the Guard documentation for retention and independently stored checkpoint checks.
 
 Run the packaged verifier/checker as root when troubleshooting:
 
@@ -169,7 +169,7 @@ Open **Family** and choose **Add a child**. A parent's password is needed for ev
 |---|---|
 | Screen time | Hours a day, other hours on weekends, and a bedtime. The child is warned at 10 and 2 minutes, then the screen locks and programs stay open. A parent can give 15, 30 or 60 minutes more |
 | Web | Blocks adult and harmful sites, or allows only the sites you choose. Google, Bing and YouTube use their safe mode |
-| Apps | New apps need a parent's password, and downloaded programs don't start |
+| Apps | System app installation requires administrator approval; optional mount restrictions block direct execution from selected writable folders, not all ways of running code |
 
 The child can always see their own rules. Nothing is reported to anyone, and sites that were visited are not recorded. The filter blocks most unsuitable sites, not all, and works only on this computer. Site names are looked up at Cloudflare's family service. A child who starts the computer from a USB stick gets around everything, so set a firmware password and encrypt the disk.
 

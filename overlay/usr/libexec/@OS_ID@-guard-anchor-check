@@ -1,5 +1,6 @@
 #!/usr/bin/python3 -I
 """Verify a signed remote Guard checkpoint against the current local event log."""
+import fcntl
 import hashlib
 import json
 import os
@@ -70,22 +71,59 @@ def valid_event(event, number, previous):
                     for item in frozen)
             and (event.get("uid") is None or (type(event.get("uid")) is int and event["uid"] >= 0))
             and event.get("decided") in (None, "stop", "continue")
-            and event.get("previous") == hashlib.sha256(previous).hexdigest())
+            and event.get("previous") == previous)
+
+
+def open_log(expected_owner):
+    """Open the retained log: sealed parts first, then the active file. Guard waits only while the files are opened,
+    not while they are read, and an open file stays readable when Guard rotates or removes it."""
+    state, parts = os.path.dirname(LOG), []
+    lock = os.open(f"{state}/events.lock", os.O_CREAT | os.O_RDWR | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            base = json.loads(read_secure_file(f"{state}/base.json", 4096, expected_owner))
+        except FileNotFoundError:
+            base = {"id": 0, "hash": hashlib.sha256(b"").hexdigest()}
+        except ValueError as error:
+            raise VerificationError("Guard's retention boundary is malformed") from error
+        if (not isinstance(base, dict) or type(base.get("id")) is not int or base["id"] < 0
+                or not isinstance(base.get("hash"), str) or not HEX64.fullmatch(base["hash"])):
+            raise VerificationError("Guard's retention boundary is malformed")
+        sealed = sorted((int(m[1]), int(m[2]), m[0]) for m in
+                        (re.fullmatch(r"events-(\d+)-(\d+)\.jsonl", name) for name in os.listdir(state)) if m)
+        paths = [f"{state}/{name}" for _, last, name in sealed if last > base["id"]]
+        if os.path.lexists(LOG) or not paths:  # right after a rotation there is no active file yet
+            paths.append(LOG)
+        for path in paths:
+            try:
+                fd = os.open(path, os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0))
+            except FileNotFoundError as error:
+                raise VerificationError("local Guard event log is missing") from error
+            parts.append(os.fdopen(fd, "rb"))
+            info = os.fstat(fd)
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != expected_owner
+                    or info.st_mode & 0o077 or info.st_size > MAX_LOG):
+                raise VerificationError("local Guard event log failed ownership, permissions, type or size checks")
+        return base, [(source, os.fstat(source.fileno()).st_size) for source in parts]
+    except BaseException:
+        for source in parts:
+            source.close()
+        raise
+    finally:
+        os.close(lock)
 
 
 def verify_local(receipt_fields, expected_owner=0):
+    base, parts = open_log(expected_owner)
+    # Guard keeps events until the collector has confirmed them, so a receipt from before the boundary is suspicious.
+    number, previous = base["id"], base["hash"]
+    checkpoint_digest = previous if number == receipt_fields["event_id"] else ""
     try:
-        fd = os.open(LOG, os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0))
-    except FileNotFoundError as error:
-        raise VerificationError("local Guard event log is missing") from error
-    try:
-        info = os.fstat(fd)
-        if (not stat.S_ISREG(info.st_mode) or info.st_uid != expected_owner
-                or info.st_mode & 0o077 or info.st_size > MAX_LOG):
-            raise VerificationError("local Guard event log failed ownership, permissions, type or size checks")
-        number, previous, checkpoint_digest, consumed = 0, b"", "", 0
-        snapshot_size = info.st_size
-        with os.fdopen(fd, "rb", closefd=False) as source:
+        if receipt_fields["event_id"] < number:
+            raise VerificationError("the event of the signed remote checkpoint is no longer in the local Guard log")
+        for source, snapshot_size in parts:
+            consumed = 0
             while consumed < snapshot_size:
                 raw = source.readline(MAX_LINE + 1)
                 if not raw or consumed + len(raw) > snapshot_size:
@@ -93,23 +131,24 @@ def verify_local(receipt_fields, expected_owner=0):
                 consumed += len(raw)
                 number += 1
                 if len(raw) > MAX_LINE or not raw.endswith(b"\n"):
-                    raise VerificationError(f"malformed local Guard event at line {number}")
+                    raise VerificationError(f"malformed local Guard event {number}")
                 try:
                     event = json.loads(raw)
                 except (ValueError, UnicodeDecodeError) as error:
-                    raise VerificationError(f"invalid local Guard JSON at line {number}") from error
+                    raise VerificationError(f"invalid local Guard JSON at event {number}") from error
                 if not valid_event(event, number, previous):
-                    raise VerificationError(f"local Guard chain mismatch at line {number}")
-                previous = raw
+                    raise VerificationError(f"local Guard chain mismatch at event {number}")
+                previous = hashlib.sha256(raw).hexdigest()
                 if number == receipt_fields["event_id"]:
-                    checkpoint_digest = hashlib.sha256(raw).hexdigest()
+                    checkpoint_digest = previous
         if number < receipt_fields["event_id"]:
             raise VerificationError("local Guard log is shorter than the signed remote checkpoint")
         if checkpoint_digest != receipt_fields["event_digest"]:
             raise VerificationError("local Guard history conflicts with the signed remote checkpoint")
         return number
     finally:
-        os.close(fd)
+        for source, _ in parts:
+            source.close()
 
 
 def read_secure_file(path, max_size, owner=0):

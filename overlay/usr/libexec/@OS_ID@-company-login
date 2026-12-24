@@ -83,8 +83,8 @@ def administrators(domain, group):
     write(POLKIT, "polkit.addAdminRule(function(action, subject) {\n    return " + json.dumps(["unix-group:sudo", "unix-group:admin", f"unix-group:{who}"]) + ";\n});\n", 0o644)
 
 
-def apply(domain):
-    rules = load(POLICY).get("settings", {})
+def apply(domain, rules=None):
+    if rules is None: rules = load(POLICY).get("settings", {})
     administrators(domain, rules.get("AdminGroup", "").strip()); new = config(domain, rules)
     try:
         with open(SSSD) as f: same = f.read() == new
@@ -189,6 +189,11 @@ if __name__ == "__main__":
             case ["--leave"]: leave()
             case ["--apply"]:
                 if load(STATUS): apply(load(STATUS)["domain"])
+            case ["--apply-settings"]:
+                if load(STATUS):
+                    rules = json.loads(sys.stdin.read(100_000))
+                    if not isinstance(rules, dict): raise Mistake("Invalid policy settings.")
+                    apply(load(STATUS)["domain"], rules)
             case _: sys.exit(__doc__)
     except Mistake as e: sys.exit(str(e))
     except (ValueError, AttributeError): sys.exit("The request could not be read.")

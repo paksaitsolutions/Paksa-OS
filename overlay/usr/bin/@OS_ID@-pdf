@@ -157,8 +157,12 @@ def check(path):
     for part in parts:
         get = lambda label: (re.search(rf"- {label}: (.*)", part) or [None, ""])[1].strip()
         name, when = get("Signer Certificate Common Name") or "someone without a name", get("Signing Time")
-        good, whole = "Signature is Valid" in part, "Total document signed" in part
-        trusted = "Certificate is Trusted" in part
+        def status(label, expected):
+            values = re.findall(rf"(?m)^\s*- {label}: ([^\r\n]+)$", part)
+            return len(values) == 1 and values[0].strip().rstrip(".") == expected
+        good = status("Signature Validation", "Signature is Valid")
+        whole = len(re.findall(r"(?m)^\s*- Total document signed\.?\s*$", part)) == 1
+        trusted = status("Certificate Validation", "Certificate is Trusted")
         said.append(f"Signed by “{name}”" + (f" on {when}" if when else "") + ".\n" + (
             "✗ The document was changed after signing, or the signature is broken. Don’t trust it." if not good else
             "✓ The signed part was not changed." + ("" if whole else "\n⚠ Something was added after this signature. Check what is new.") +

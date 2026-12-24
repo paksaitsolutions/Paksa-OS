@@ -31,7 +31,7 @@ def rules_in_words(r):
     if r["web"] != "only" and r["blocked"]: web += f", and {len(r['blocked'])} more blocked"
     lines = [f"Web: {web}"]
     lines.append(f"Screen time: {amount(r['minutes'])} a day, {amount(r['weekend_minutes'])} on weekends, from {r['start']} to {r['end']}" if r["limit"] else "Screen time: no limit")
-    lines.append("New apps: a parent approves them" if r["ask_apps"] else "New apps: downloaded programs can start")
+    lines.append("Apps: restrict direct execution from selected folders" if r["ask_apps"] else "Apps: direct-execution restriction off")
     return "\n".join(lines)
 
 
@@ -65,8 +65,8 @@ class Form(QDialog):
         self.weekend.setCurrentIndex(max(0, [d for _, d in WEEKENDS].index(rules["weekend"]) if rules["weekend"] in [d for _, d in WEEKENDS] else 0))
         self.start, self.end = (QTimeEdit(QTime.fromString(rules[k], "HH:mm")) for k in ("start", "end")); between = QHBoxLayout(); between.addWidget(self.start); between.addWidget(QLabel("and")); between.addWidget(self.end); between.addStretch(1)
         for label, w in (("Each day", self.minutes), ("On weekends", self.weekend_minutes), ("Weekend is", self.weekend), ("Only between", between)): form.addRow(label, w)
-        box.addWidget(group); group = QGroupBox("Apps"); v = QVBoxLayout(group); self.apps = QCheckBox("A parent approves new apps"); self.apps.setChecked(rules["ask_apps"]); v.addWidget(self.apps)
-        hint = QLabel("New apps need a parent’s password. Programs that were downloaded from the web don’t start."); hint.setWordWrap(True); hint.setIndent(24); hint.setEnabled(False); v.addWidget(hint); box.addWidget(group); box.addStretch(1)
+        box.addWidget(group); group = QGroupBox("Apps"); v = QVBoxLayout(group); self.apps = QCheckBox("Restrict directly launching downloaded programs"); self.apps.setChecked(rules["ask_apps"]); v.addWidget(self.apps)
+        hint = QLabel("System app installation requires administrator approval. This blocks direct execution from selected writable folders, including shared temporary folders; it is not complete application allowlisting."); hint.setWordWrap(True); hint.setIndent(24); hint.setEnabled(False); v.addWidget(hint); box.addWidget(group); box.addStretch(1)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel); buttons.accepted.connect(self.check); buttons.rejected.connect(self.reject); outer.addWidget(buttons)
         self.web.buttonToggled.connect(lambda *_: self.fit()); self.fit()
 

@@ -3,10 +3,11 @@
 
   (no option)             watch continuously, as a system service
   --verify                compare installed programs with their packages, once
-  --check-log             tell whether the log was changed afterwards
+  --check-log             verify the retained log and print its checkpoint
+  --check-log --expect ID:HASH   check a separately retained checkpoint
   --resolve stop|continue ID   decide about programs that were frozen
 Everything stays on this computer. Events also go to the system journal, where a company's log collector can read them."""
-import collections, ctypes, fcntl, glob, hashlib, json, os, pwd, re, select, signal, stat, struct, subprocess, sys, time
+import collections, contextlib, ctypes, fcntl, glob, hashlib, json, os, pwd, re, select, signal, stat, struct, subprocess, sys, tempfile, time
 
 STATE = "/var/lib/@OS_ID@-guard"
 LOG = f"{STATE}/events.jsonl"
@@ -37,37 +38,217 @@ def people():
     return [p for p in pwd.getpwall() if 1000 <= p.pw_uid < 60000 and os.path.isdir(p.pw_dir)]
 
 
-# ---------- Log: each line holds a checksum of the one before, so removing or changing lines shows ----------
+# ---------- Authoritative event log and disposable, per-user projections ----------
+EMPTY_HASH = hashlib.sha256(b"").hexdigest()
+LOG_LIMIT = 4 * 1024 * 1024
+KEEP_ARCHIVES = 3
+ANCHOR_ARCHIVES = 16  # when a company collector still has to receive them
+ANCHOR = "/etc/paksa-guard/remote-anchor.json"
+FIELDS = ("id", "time", "level", "title", "text", "frozen", "decided")
+
+
+class LogError(RuntimeError):
+    def __init__(self, message, line=None): super().__init__(message); self.line = line  # the event where it shows
+
+
+def sync_directory(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try: os.fsync(fd)
+    finally: os.close(fd)
+
+
+def atomic_write(path, data, owner=None):
+    """Write private data before exposing it; no predictable temporary filenames."""
+    directory = os.path.dirname(path)
+    fd, tmp = tempfile.mkstemp(dir=directory)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data); f.flush(); os.fsync(f.fileno())
+            if owner is not None:
+                os.fchmod(f.fileno(), 0o400)
+                os.fchown(f.fileno(), *owner)
+        os.replace(tmp, path); sync_directory(directory)
+    finally:
+        if os.path.exists(tmp): os.unlink(tmp)
+
+
+def checkpoint(name, default=None):
+    try:
+        with open(f"{STATE}/{name}.json") as f: value = json.load(f)
+    except FileNotFoundError: return default
+    except ValueError as e: raise LogError(f"Cannot read {name} checkpoint: {e}") from e
+    if (not isinstance(value, dict) or type(value.get("id")) is not int or value["id"] < 0
+            or not isinstance(value.get("hash"), str) or not re.fullmatch(r"[0-9a-f]{64}", value["hash"])):
+        raise LogError(f"Invalid {name} checkpoint.")
+    return value
+
+
+def save_checkpoint(name, value):
+    atomic_write(f"{STATE}/{name}.json", json.dumps(value).encode())
+
+
+@contextlib.contextmanager
+def log_lock():
+    os.makedirs(STATE, exist_ok=True)
+    fd = os.open(f"{STATE}/events.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+
+
+def archives():
+    result = []
+    for path in glob.glob(f"{STATE}/events-*.jsonl"):
+        match = re.fullmatch(r"events-(\d+)-(\d+)\.jsonl", os.path.basename(path))
+        if match: result.append((int(match[1]), int(match[2]), path))
+    return sorted(result)
+
+
+def received():
+    """The last event that a company's collector has confirmed. Everything counts as received when there is no collector."""
+    if not os.path.exists(ANCHOR): return sys.maxsize
+    try: number = json.loads(read(f"{STATE}/remote-anchor-receipt.json"))["event_id"]
+    except (ValueError, KeyError, TypeError): return 0
+    return number if type(number) is int else 0
+
+
+def decision_for(event):
+    # Preserve resolution records written before the structured decision format.
+    if event.get("decision") in ("stop", "continue") and type(event.get("resolved_id")) is int:
+        return event["resolved_id"], event["decision"]
+    match = re.fullmatch(r"This was decided for event (\d+)\.", event.get("text", ""))
+    if match and event.get("title") in ("The frozen program was closed", "The frozen program was allowed to continue"):
+        return int(match[1]), "stop" if event["title"].endswith("closed") else "continue"
+    return None
+
+
+def scan_log(expected=None):
+    """Verify the retained chain against the pruning boundary and last durable head.
+    Caller holds log_lock. A separately stored expected checkpoint is optional.
+    """
+    base = checkpoint("base", {"id": 0, "hash": EMPTY_HASH})
+    saved = checkpoint("head")
+    if saved and saved["id"] < base["id"]: raise LogError("Head precedes the retention boundary.")
+    wanted = [v for v in (saved, expected) if v]
+    head = dict(base); matched = {head["id"]: head["hash"]}
+    records, decisions = [], {}
+    for first, last, path in archives() + [(None, None, LOG)]:
+        if last is not None and last <= base["id"]: continue  # interrupted pruning
+        if first is not None and first != head["id"] + 1: raise LogError("An event archive is missing or out of order.")
+        try: f = open(path, "rb")
+        except FileNotFoundError:
+            if path == LOG: continue
+            raise LogError("An event archive is missing.")
+        with f:
+            for line in f:
+                try: e = json.loads(line)
+                except (ValueError, UnicodeError) as exc: raise LogError(f"Malformed event line after event {head['id']}.", head["id"] + 1) from exc
+                if (not isinstance(e, dict) or not line.endswith(b"\n") or e.get("id") != head["id"] + 1
+                        or e.get("previous") != head["hash"] or type(e.get("time")) is not int or e["time"] < 0
+                        or not isinstance(e.get("level"), str) or e["level"] not in LEVELS or not isinstance(e.get("title"), str)
+                        or not isinstance(e.get("text"), str) or not isinstance(e.get("frozen"), list)
+                        or any(not isinstance(entry, list) or len(entry) != 2 or type(entry[0]) is not int
+                               or entry[0] <= 1 or not isinstance(entry[1], str) for entry in e["frozen"])):
+                    raise LogError(f"The log was changed at or before event {head['id'] + 1}.", head["id"] + 1)
+                head = {"id": e["id"], "hash": hashlib.sha256(line).hexdigest()}
+                if last is not None and head["id"] > last: raise LogError("Archive range mismatch.")
+                if any(w["id"] == head["id"] for w in wanted) or head["id"] == last:
+                    matched[head["id"]] = head["hash"]
+                records.append(e)
+                if (d := decision_for(e)): decisions[d[0]] = d[1]
+        if last is not None and head["id"] != last: raise LogError("Event archive is truncated.")
+    for w in wanted:
+        if matched.get(w["id"]) != w["hash"]:
+            raise LogError(f"Expected checkpoint {w['id']} is not present or does not match.")
+    return head, records, decisions, matched
+
+
 class Log:
     def __init__(self):
         os.makedirs(f"{STATE}/users", exist_ok=True)
 
-    def add(self, level, title, text, uid=None, frozen=()):
-        """uid: the person it concerns. Without one, everyone who uses the computer is told."""
-        with open(LOG, "a+b") as f:
-            fcntl.flock(f, fcntl.LOCK_EX)
-            f.seek(0); last = None
-            for last in f: pass
-            event = {"id": (json.loads(last)["id"] + 1) if last else 1, "time": int(time.time()), "level": level, "title": title,
-                     "text": text, "uid": uid, "frozen": list(frozen), "previous": hashlib.sha256(last or b"").hexdigest()}
-            f.write(json.dumps(event).encode() + b"\n"); f.flush(); os.fsync(f.fileno())
-        os.chmod(LOG, 0o600)
+    def add(self, level, title, text, uid=None, frozen=(), **extra):
+        with log_lock():
+            try: return self._append(level, title, text, uid, frozen, **extra)
+            except LogError as e: self.set_aside(e)  # it reads the log before it writes anything
+            return self._append(level, title, text, uid, frozen, **extra)
+
+    def set_aside(self, problem):
+        """A damaged log, also after a power cut, must not stop Guard: keep it as evidence and go on with a new one."""
+        last = 0
+        for path in [p for _, _, p in archives()] + [LOG, f"{STATE}/head.json", f"{STATE}/base.json"]:
+            for line in read(path, 64 * 1024 * 1024).splitlines():
+                try: number = json.loads(line)["id"]
+                except (ValueError, KeyError, TypeError): continue
+                if type(number) is int and last < number < 10**12: last = number  # numbers are never used twice
+        folder = tempfile.mkdtemp(prefix=f"damaged-{int(time.time())}-", dir=STATE)
+        for path in [p for _, _, p in archives()] + [LOG, f"{STATE}/head.json", f"{STATE}/base.json"]:
+            if os.path.lexists(path): os.rename(path, f"{folder}/{os.path.basename(path)}")
+        save_checkpoint("base", {"id": last, "hash": EMPTY_HASH}); sync_directory(STATE)
+        self._append("critical", "Guard’s own records were damaged or changed", f"{clean(str(problem), 200)} They are kept in {folder}, and Guard goes on with new ones. This can happen after a power cut. If there was none, someone may have tried to hide something.")
+
+    def _append(self, level, title, text, uid=None, frozen=(), **extra):
+        head, records, decisions, _ = scan_log()
+        title, text, frozen = title[:160], text[:700], list(frozen)[:1000]
+        event = {"id": head["id"] + 1, "time": int(time.time()), "level": level, "title": title,
+                 "text": text, "uid": uid, "frozen": list(frozen), "previous": head["hash"], **extra}
+        line = json.dumps(event).encode() + b"\n"
+        fd = os.open(LOG, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "ab") as f:
+            os.fchmod(f.fileno(), 0o600); f.write(line); f.flush(); os.fsync(f.fileno())
+        new_head = {"id": event["id"], "hash": hashlib.sha256(line).hexdigest()}
+        save_checkpoint("head", new_head)
+        records.append(event)
+        if (d := decision_for(event)): decisions[d[0]] = d[1]
         print(f"<{LEVELS[level]}>event={event['id']} level={level} title={json.dumps(title)} text={json.dumps(text)}", flush=True)
-        for p in people():
-            if uid in (None, p.pw_uid): self.show(p, event)
+        for person in people():
+            if uid in (None, person.pw_uid):
+                try: self.show(person, records, decisions)
+                except OSError as e:
+                    # UI publication must never stop authoritative event collection.
+                    print(f"<4>Cannot publish Guard alerts for UID {person.pw_uid}: {e}", flush=True)
+        try: self.rotate(new_head, records, decisions)
+        except (OSError, LogError) as e: print(f"<4>Guard log retention deferred: {e}", flush=True)
         return event["id"]
 
     @staticmethod
-    def show(person, event):
-        """The part of the log this person may see, for @OS_NAME@ Center."""
-        path = f"{STATE}/users/{person.pw_uid}.json"
-        try: events = json.loads(read(path))
-        except ValueError: events = []
-        events = [e for e in events if e["id"] != event["id"]] + [{k: event.get(k) for k in ("id", "time", "level", "title", "text", "frozen", "decided")}]
-        with open(path + ".new", "w") as f:
-            os.fchmod(f.fileno(), 0o600); json.dump(sorted(events, key=lambda e: e["id"])[-50:], f)
-        os.chown(path + ".new", person.pw_uid, person.pw_gid)
-        os.rename(path + ".new", path)
+    def show(person, records, decisions):
+        """Rebuild from trusted evidence, never parse the user-writable projection."""
+        mine = []
+        for e in records:
+            if e.get("uid") not in (None, person.pw_uid): continue
+            item = {k: e.get(k) for k in FIELDS}
+            item["decided"] = decisions.get(e["id"], e.get("decided"))
+            mine.append(item)
+        # Pending decisions must stay visible even after many ordinary notices.
+        pending = [e for e in mine if e["frozen"] and not e["decided"]][-50:]
+        others = [e for e in mine if e not in pending]
+        slots = 50 - len(pending)
+        newest = sorted(pending + (others[-slots:] if slots else []), key=lambda e: e["id"])
+        atomic_write(f"{STATE}/users/{person.pw_uid}.json", json.dumps(newest).encode(), (person.pw_uid, person.pw_gid))
+
+    @staticmethod
+    def rotate(head, records, decisions):
+        """Keep three sealed segments; never prune evidence for an unresolved freeze."""
+        if os.path.getsize(LOG) >= LOG_LIMIT:
+            with open(LOG, "rb") as f: first = json.loads(f.readline())["id"]
+            os.replace(LOG, f"{STATE}/events-{first}-{head['id']}.jsonl"); sync_directory(STATE)
+        base = checkpoint("base", {"id": 0, "hash": EMPTY_HASH})
+        segments = archives()
+        for first, last, path in segments:
+            if last <= base["id"]: os.unlink(path)
+        segments = [s for s in segments if s[1] > base["id"]]
+        pending = [e["id"] for e in records if e["frozen"] and e["id"] not in decisions and e.get("boot") == boot_id()]
+        while len(segments) > KEEP_ARCHIVES:
+            first, last, path = segments.pop(0)
+            # Decisions for records prior to this archive aren't required after pruning.
+            if any(i <= last for i in pending): break
+            if len(segments) < ANCHOR_ARCHIVES and last > received(): break
+            with open(path, "rb") as f:
+                final = b""
+                for final in f: pass
+            save_checkpoint("base", {"id": last, "hash": hashlib.sha256(final).hexdigest()})
+            os.unlink(path); sync_directory(STATE)
 
 
 def write_check_status(result, events=0, checksum="", failure_line=None, detail=""):
@@ -96,64 +277,32 @@ def write_check_status(result, events=0, checksum="", failure_line=None, detail=
         if fd >= 0: os.close(fd)
 
 
-def check_log():
-    """Check internal hash links; report honestly that the final record has no external anchor."""
-    before, n, failure_line = b"", 0, None
-    mismatch, read_error = "", False
+def check_log(expected=None):
+    """Check the retained chain, and publish the result for programs without administrator rights.
+    The local head shows a missing end, but nobody else keeps it: someone with full control can rewrite both."""
+    head, records, anchored, failure_line, detail = None, [], False, None, ""
     try:
-        with open(LOG, "rb") as source:
-            for n, line in enumerate(source, 1):
-                try:
-                    event = json.loads(line)
-                except (ValueError, UnicodeDecodeError):
-                    event = {}
-                frozen = event.get("frozen", []) if isinstance(event, dict) else None
-                previous = event.get("previous") if isinstance(event, dict) else None
-                valid = (isinstance(event, dict)
-                         and type(event.get("id")) is int and event["id"] == n
-                         and type(event.get("time")) is int and event["time"] >= 0
-                         and isinstance(event.get("level"), str) and event["level"] in LEVELS
-                         and isinstance(event.get("title"), str) and len(event["title"]) <= 160
-                         and isinstance(event.get("text"), str) and len(event["text"]) <= 700
-                         and isinstance(frozen, list) and len(frozen) <= 1000
-                         and all(isinstance(item, list) and len(item) == 2
-                                 and type(item[0]) is int and item[0] > 0
-                                 and isinstance(item[1], str) for item in frozen)
-                         and (event.get("uid") is None or (type(event.get("uid")) is int and event["uid"] >= 0))
-                         and event.get("decided") in (None, "stop", "continue")
-                         and isinstance(previous, str)
-                         and previous == hashlib.sha256(before).hexdigest())
-                if not valid:
-                    failure_line, mismatch = n, f"invalid event or hash link at line {n}"
-                    break
-                before = line
-    except FileNotFoundError:
-        n = 0
-    except OSError as error:
-        mismatch, read_error = f"could not read the event log: {error}", True
-    checksum = hashlib.sha256(before).hexdigest() if n and not mismatch else ""
-    if read_error:
-        result = "error"
-        print(f"Guard log integrity check could not complete: {mismatch}.")
-        code = 2
-    elif mismatch:
-        result = "mismatch"
-        print(f"Guard log integrity check failed: {mismatch}.")
-        code = 1
-    elif n == 0:
-        result = "empty_log"
-        print("No Guard events are recorded; there is no event chain to verify.")
-        code = 0
+        with log_lock():
+            head, records, _, _ = scan_log(expected)
+            anchored = checkpoint("head") is not None
+        if long := next((e for e in records if len(e["title"]) > 160 or len(e["text"]) > 700 or len(e["frozen"]) > 1000), None):
+            raise LogError(f"Event {long['id']} is larger than Guard writes them.", long["id"])
+    except LogError as e:
+        result, code, failure_line, detail = "mismatch", 1, e.line, str(e)
+        print(f"Guard log verification failed: {e}")
+    except OSError as e:
+        result, code, detail = "error", 2, f"could not read the event log: {e}"
+        print(f"Guard log integrity check could not complete: {detail}")
     else:
-        result = "consistent_unanchored"
-        print(f"{n} events; internal hash links are consistent. Last checksum: {checksum}")
-        print("LIMITATION: the final record has no independent trusted checksum; a tail edit or truncation cannot be ruled out.")
-        code = 0
-    try:
-        write_check_status(result, n, checksum, failure_line, mismatch)
-    except OSError as error:
-        print(f"Could not publish the read-only verification status: {error}.")
-        return 2
+        result, code = "consistent_unanchored" if records else "empty_log", 0
+        if records: print(f"{len(records)} retained events, chain verified. Checkpoint: {head['id']}:{head['hash']}")
+        else: print("No Guard events are recorded; there is no event chain to verify.")
+        if records and not anchored and expected is None: print("No prior checkpoint was available; historical tail loss cannot be determined.")
+        if records and expected is None: print("LIMITATION: this checkpoint is kept on the same computer. Compare with one kept elsewhere (--expect) to rule out that all of it was rewritten.")
+    if expected is not None: return code  # a mistyped value must not look like an attack to everyone
+    try: write_check_status(result, len(records), head["hash"] if records and not code else "", failure_line, detail)
+    except OSError as e:
+        print(f"Could not publish the read-only verification status: {e}."); return 2
     return code
 
 
@@ -186,28 +335,61 @@ def members(who):
     return {int(p) for p in found} - {0, 1, os.getpid()}
 
 
-def freeze(who):
-    frozen = {}
-    for _ in range(5):  # again, in case it was just starting another program
-        new = members(who) - set(frozen)
+def boot_id():
+    return read("/proc/sys/kernel/random/boot_id").strip()
+
+
+def signal_identity(pid, start, sig):
+    """Signal a pinned process identity, never a recycled numeric PID."""
+    if not start or pid <= 1 or not hasattr(os, "pidfd_open") or not hasattr(signal, "pidfd_send_signal"): return False
+    try:
+        fd = os.pidfd_open(pid)
+        try:
+            if started(pid) != start: return False
+            signal.pidfd_send_signal(fd, sig)
+            return True
+        finally: os.close(fd)
+    except (ProcessLookupError, PermissionError, OSError): return False
+
+
+def freeze(who, anchor=None):
+    if anchor is not None:
+        pid, start = anchor
+        if not start or started(pid) != start or family(pid) != who: return []
+    frozen, seen = {}, set()
+    for _ in range(5):
+        new = members(who) - seen
         if not new: break
         for pid in new:
-            frozen[pid] = started(pid)
-            try: os.kill(pid, signal.SIGSTOP)
-            except ProcessLookupError: frozen[pid] = ""
-    return [[pid, start] for pid, start in frozen.items() if start]
+            seen.add(pid)
+            start = started(pid)
+            if signal_identity(pid, start, signal.SIGSTOP): frozen[pid] = start
+    return [[pid, start] for pid, start in frozen.items()]
+
+
+def containment(log, title, text, uid, frozen):
+    try: return log.add("critical", title, text, uid, frozen, boot=boot_id())
+    except (OSError, LogError):
+        # Never leave processes frozen if no actionable event could be recorded.
+        for pid, start in frozen: signal_identity(pid, start, signal.SIGCONT)
+        raise
 
 
 def resolve(decision, number):
-    with open(LOG, "rb") as f: event = next((e for e in map(json.loads, f) if e["id"] == number), None)
-    if not event or not event["frozen"]: sys.exit("Nothing was frozen in that event.")
-    for pid, start in event["frozen"]:
-        if started(pid) == start:
-            os.kill(pid, signal.SIGKILL if decision == "stop" else signal.SIGCONT)
-    event["decided"] = decision
-    for p in people():
-        if event["uid"] in (None, p.pw_uid): Log.show(p, event)
-    Log().add("notice", "The frozen program was " + ("closed" if decision == "stop" else "allowed to continue"), f"This was decided for event {number}.", event["uid"])
+    log = Log()
+    with log_lock():
+        _, records, decisions, _ = scan_log()
+        event = next((e for e in records if e["id"] == number), None)
+        if not event or not event["frozen"]: raise LogError("Nothing was frozen in that event.")
+        if number in decisions: raise LogError("This event was already resolved.")
+        # Older records without a boot ID cannot safely identify a live process.
+        if event.get("boot") and event["boot"] == boot_id():
+            for pid, start in event["frozen"]:
+                signal_identity(pid, start, signal.SIGKILL if decision == "stop" else signal.SIGCONT)
+        else:
+            print("The event is from another or unknown boot; no process was signalled.")
+        log._append("notice", "The frozen program was " + ("closed" if decision == "stop" else "allowed to continue"),
+                    f"This was decided for event {number}.", event.get("uid"), resolved_id=number, decision=decision)
 
 
 # ---------- Ransomware: decoy files that nobody has a reason to change ----------
@@ -241,7 +423,7 @@ class Decoys:
             if fd < 0: continue
             path, uid = link(f"/proc/self/fd/{fd}"), os.fstat(fd).st_uid
             if mask & self.OPEN_PERM:
-                self.readers.append((time.monotonic(), family(pid), self.name(pid), path))
+                self.readers.append((time.monotonic(), family(pid), self.name(pid), path, (pid, started(pid))))
                 os.write(self.fan, struct.pack("=iI", fd, 1))
             if mask & (self.MODIFY | self.CLOSE_WRITE) and pid != os.getpid():
                 # The program may have ended already; then the note from when it opened the file still tells which app it was.
@@ -249,8 +431,9 @@ class Decoys:
             os.close(fd)
 
     def who(self, path, pid):
-        if started(pid): return family(pid), self.name(pid)
-        return next(((who, name) for _t, who, name, p in reversed(self.readers) if p == path), (None, "A program"))
+        start = started(pid)
+        if start: return family(pid), self.name(pid), (pid, start)
+        return next(((who, name, anchor) for _t, who, name, p, anchor in reversed(self.readers) if p == path), (None, "A program", None))
 
     def gone_event(self):
         data, at = os.read(self.ino, 8192), 0
@@ -260,7 +443,7 @@ class Decoys:
             if not path: continue
             self.watched.pop(path, None); now = time.monotonic()
             # Copying files in locked form and deleting the originals: read first, deleted right after. Deleting a folder yourself looks different.
-            reader = next(((who, name) for t, who, name, p in reversed(self.readers) if p == path and now - t < 15), None)
+            reader = next(((who, name, anchor) for t, who, name, p, anchor in reversed(self.readers) if p == path and now - t < 15), None)
             if not reader: continue
             self.gone.append((now, reader[0]))
             if sum(who == reader[0] and now - t < 60 for t, who in self.gone) >= 2: self.attack(*reader, uid)
@@ -269,13 +452,13 @@ class Decoys:
     def name(pid):
         return clean(os.path.basename(link(f"/proc/{pid}/exe")) or read(f"/proc/{pid}/comm").strip() or "A program", 40)
 
-    def attack(self, who, name, uid):
+    def attack(self, who, name, anchor, uid):
         if who and time.monotonic() - self.done.get(who, -60) < 60: return
         self.done[who] = time.monotonic()
-        frozen = freeze(who) if who else []
+        frozen = freeze(who, anchor) if who and anchor else []
         text = f"“{name}” started changing decoy files that nobody should touch, as ransomware does when it locks files. "
-        text += "It is frozen. If you don’t know it, choose Stop it." if frozen else "It had already ended. Disconnect from the network and check your files."
-        self.guard.log.add("critical", "Possible ransomware stopped" if frozen else "Possible ransomware", text, uid, frozen)
+        text += "It is frozen. If you don’t know it, choose Stop it." if frozen else "It could not be safely frozen. Disconnect from the network and check your files."
+        containment(self.guard.log, "Possible ransomware stopped" if frozen else "Possible ransomware", text, uid, frozen)
 
 
 # ---------- Changes that attackers make to stay in control ----------
@@ -316,6 +499,15 @@ def snapshot(paths):
 class Guard:
     def __init__(self):
         self.log = Log()
+        with log_lock():
+            try: scan_log()
+            except LogError as e: self.log.set_aside(e)
+            head, records, decisions, _ = scan_log()
+            if records or checkpoint("head"):
+                save_checkpoint("head", head)
+                for person in people():
+                    try: self.log.show(person, records, decisions)
+                    except OSError as e: print(f"<4>Cannot publish Guard alerts for UID {person.pw_uid}: {e}", flush=True)
         self.seen, self.fails, self.told = {}, collections.deque(maxlen=100), {}
         self.decoys = Decoys(self)
         try: self.before = json.loads(read(f"{STATE}/before.json"))
@@ -401,18 +593,22 @@ class Guard:
         remote = {}
         for table in ("tcp", "tcp6"):
             for line in read(f"/proc/net/{table}").splitlines()[1:]:
-                f = line.split(); address = f[2].split(":")[0]
+                f = line.split()
+                if len(f) < 10: continue
+                address = f[2].split(":")[0]
                 local = address.endswith("7F") if table == "tcp" else address in ("0" * 31 + "1", "00000000000000000000000001000000") or address.startswith("0000000000000000FFFF0000") and address.endswith("7F")
                 if f[3] == "01" and not local: remote[f"socket:[{f[9]}]"] = True
         for pid in filter(str.isdigit, os.listdir("/proc")):
             exe = link(f"/proc/{pid}/exe")
             if not exe: continue
             name = os.path.basename(exe.removesuffix(" (deleted)"))
-            if name in SHELLS and remote and link(f"/proc/{pid}/fd/0") in remote and link(f"/proc/{pid}/fd/1") in remote and self.once(("remote", pid, started(pid)), 10**9):
-                who, uid = family(pid), os.stat(f"/proc/{pid}").st_uid
-                frozen = freeze(who)
+            start = started(pid)
+            if start and name in SHELLS and remote and link(f"/proc/{pid}/fd/0") in remote and link(f"/proc/{pid}/fd/1") in remote and self.once(("remote", pid, start), 10**9):
+                try: who, uid = family(pid), os.stat(f"/proc/{pid}").st_uid
+                except OSError: continue
+                frozen = freeze(who, (pid, start))
                 if frozen:
-                    self.log.add("critical", "Someone was controlling this computer from the network", f"A command line ({clean(name)}) was connected directly to another computer, as attackers do after a break-in. It is frozen. "
+                    containment(self.log, "Someone was controlling this computer from the network", f"A command line ({clean(name)}) was connected directly to another computer, as attackers do after a break-in. It is frozen. "
                         "If you don’t know why it was there, choose Stop it and disconnect from the network.", uid if uid >= 1000 else None, frozen)
             hidden = exe.startswith("/memfd:") or exe.startswith(("/dev/shm/", "/run/shm/")) or exe.startswith(("/tmp/", "/var/tmp/")) and "/.mount_" not in exe
             if hidden and self.once(("hidden", pid, started(pid)), 10**9) and self.once(("hidden", exe)):
@@ -437,22 +633,36 @@ class Guard:
 
 def verify():
     """Programs whose content differs from what their package installed. Settings files are meant to be changed, so they don't count."""
-    out = subprocess.run(["dpkg", "--verify"], capture_output=True, text=True, errors="replace", env={"LC_ALL": "C", "PATH": "/usr/sbin:/usr/bin:/sbin:/bin"}).stdout
+    try:
+        result = subprocess.run(["dpkg", "--verify"], capture_output=True, text=True, errors="replace",
+                                env={"LC_ALL": "C", "PATH": "/usr/sbin:/usr/bin:/sbin:/bin"}, timeout=600)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        print(f"Package integrity verification failed: {e}", file=sys.stderr); return 1
+    if result.returncode:
+        print(f"Package integrity verification failed (exit {result.returncode}): {clean(result.stderr, 300)}", file=sys.stderr)
+        return 1
+    out = result.stdout
     changed = []
     for line in out.splitlines():
         m = re.match(r"(\S+)\s+(c )?\s*(/.*)$", line)
-        if m and m[1][2:3] == "5" and not m[2] and re.match(r"/(usr/)?(s?bin|lib|lib64|libexec)/|/boot/", m[3]) and not m[3].endswith((".pyc", ".cache")): changed.append(m[3])
+        if m and (m[1][2:3] == "5" or m[1] == "missing") and not m[2] and re.match(r"/(usr/)?(s?bin|lib|lib64|libexec)/|/boot/", m[3]) and not m[3].endswith((".pyc", ".cache")): changed.append(m[3])
     key = f"{STATE}/verified"; known = read(key).split("\n")
     new = [f for f in changed if f not in known]
     if new: Log().add("critical", "System programs were changed", f"These no longer match what was installed: {clean(', '.join(new[:5]), 400)}{f' and {len(new) - 5} more' if len(new) > 5 else ''}. If your administrator didn’t do this, stop using the computer and get help.")
-    with open(key, "w") as f: f.write("\n".join(changed))
+    os.makedirs(STATE, exist_ok=True)
+    atomic_write(key, "\n".join(changed).encode())
     print(f"Checked. {len(changed)} changed, {len(new)} new.")
+    return 0
 
 
 if __name__ == "__main__":
     match sys.argv[1:]:
         case []: Guard().run()
-        case ["--verify"]: verify()
+        case ["--verify"]: sys.exit(verify())
         case ["--check-log"]: sys.exit(check_log())
-        case ["--resolve", ("stop" | "continue") as decision, number] if number.isdigit(): resolve(decision, int(number))
+        case ["--check-log", "--expect", value] if re.fullmatch(r"[0-9]+:[0-9a-f]{64}", value):
+            number, digest = value.split(":"); sys.exit(check_log({"id": int(number), "hash": digest}))
+        case ["--resolve", ("stop" | "continue") as decision, number] if number.isdigit():
+            try: resolve(decision, int(number))
+            except (LogError, OSError) as e: sys.exit(str(e))
         case _: sys.exit(__doc__)

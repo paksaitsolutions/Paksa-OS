@@ -1,7 +1,7 @@
 """Shared by Daily jobs and PDF tools: works on documents that may be harmful, locked in.
 
 The program that reads the document gets no internet, no screen, and only the files it is given."""
-import errno, os, subprocess, sys, tempfile
+import ctypes, errno, os, subprocess, sys, tempfile
 
 OS_ID = "@OS_ID@"
 HOME = "/home/safe"
@@ -27,8 +27,14 @@ def move(source, target):
     try: os.link(source, target, follow_symlinks=False)
     except OSError as e:
         if e.errno not in (errno.EPERM, errno.EOPNOTSUPP, errno.ENOSYS): raise
-        if os.path.lexists(target): raise FileExistsError(target) from None  # Windows disks have no links
-        return os.rename(source, target)
+        # Linux renameat2(RENAME_NOREPLACE) is atomic even on filesystems without hardlinks.
+        # Never silently fall back to an overwrite-prone check then rename.
+        libc = ctypes.CDLL(None, use_errno=True)
+        if not hasattr(libc, "renameat2"): raise OSError(errno.ENOTSUP, "Atomic no-replace rename is unavailable")
+        if libc.renameat2(-100, os.fsencode(source), -100, os.fsencode(target), 1):
+            code = ctypes.get_errno()
+            raise OSError(code, os.strerror(code), target)
+        return
     os.unlink(source)
 
 
