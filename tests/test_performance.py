@@ -76,7 +76,7 @@ class PerformanceTests(unittest.TestCase):
         (system / "other.desktop").write_text("[Desktop Entry]\nType=Application\nName=Other App\n")
         (user / "same.desktop").write_text("[Desktop Entry]\nType=Application\nHidden=true\n")
         (user / "user.desktop").write_text("[Desktop Entry]\nType=Application\nName=User App\n")
-        with patch.dict(os.environ, {"XDG_CONFIG_HOME": str(user.parent.parent)}):
+        with patch.dict(os.environ, {"XDG_CONFIG_HOME": str(user.parent)}):
             result = PERFORMANCE.startup_entries(home=str(Path(self.temp.name) / "home"), system_dir=str(system))
         self.assertEqual([item["name"] for item in result], ["Other App", "User App"])
 
