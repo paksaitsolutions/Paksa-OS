@@ -38,6 +38,8 @@ case "${1:-}" in
   camera-on) rm -f "$camera"; modprobe uvcvideo ;;
   device-doctor-cups-start) exec systemctl start cups.service ;;
   device-doctor-bluetooth-start) exec systemctl start bluetooth.service ;;
+  device-doctor-bluetooth-unblock) exec rfkill unblock bluetooth ;;
+  device-doctor-bluetooth-power) exec bluetoothctl power on ;;
   device-doctor-cups-enable)
     [ "$#" -eq 2 ] || { echo "A printer queue is required" >&2; exit 2; }
     queue=$2

@@ -62,11 +62,19 @@ def _bluetooth():
                     if line.strip().startswith("Powered:") and ":" in line), "unknown")
     soft_blocked = any("soft blocked: yes" in line.lower() for line in rfkill["stdout"].splitlines())
     paired = _run(["bluetoothctl", "devices", "Paired"], timeout=5)
+    connected = _run(["bluetoothctl", "devices", "Connected"], timeout=5)
     paired_lines = [line.strip()[:200] for line in paired["stdout"].splitlines() if line.strip()][:30]
+    connected_ids = {line.split()[1].upper() for line in connected["stdout"].splitlines()
+                     if len(line.split()) >= 2 and len(line.split()[1]) == 17}
+    paired_ids = {line.split()[1].upper() for line in paired_lines if len(line.split()) >= 2 and len(line.split()[1]) == 17}
     return {"service": service, "controller_detected": controller, "powered": powered,
-            "soft_blocked": soft_blocked, "adapter_detail": (details or listed["stdout"] or show["stderr"] or "No Bluetooth controller information returned.")[:500],
-            "paired_devices": paired_lines,
-            "repair": "device-doctor-bluetooth-start" if service in ("inactive", "failed") else None}
+            "soft_blocked": soft_blocked if rfkill["returncode"] == 0 else None,
+            "rfkill_available": rfkill["returncode"] == 0,
+            "adapter_detail": (details or listed["stdout"] or show["stderr"] or "No Bluetooth controller information returned.")[:500],
+            "paired_devices": paired_lines, "connected_devices": sorted(paired_ids & connected_ids),
+            "service_repair": "device-doctor-bluetooth-start" if service in ("inactive", "failed") else None,
+            "radio_repair": ("device-doctor-bluetooth-unblock" if soft_blocked else
+                             "device-doctor-bluetooth-power" if controller and powered == "no" and rfkill["returncode"] == 0 else None)}
 
 
 def diagnose_devices():
@@ -103,7 +111,13 @@ def format_device_diagnostics(result):
               "  " + str(bluetooth.get("adapter_detail", ""))]
     lines.append("  Paired devices: " + str(len(bluetooth.get("paired_devices", []))))
     lines.extend("    " + item for item in bluetooth.get("paired_devices", []))
-    if bluetooth.get("repair"): lines.append("  Suggested safe repair: start the Bluetooth service. Pairing and radio settings will not be changed.")
+    if bluetooth.get("service_repair"): lines.append("  Suggested safe repair: start the Bluetooth service.")
+    if bluetooth.get("radio_repair") == "device-doctor-bluetooth-unblock":
+        lines.append("  Bluetooth is software-blocked. An approved repair can remove the software block; hardware switches remain untouched.")
+    elif bluetooth.get("radio_repair") == "device-doctor-bluetooth-power":
+        lines.append("  The adapter is powered off. An approved repair can power on the Bluetooth adapter.")
+    if bluetooth.get("paired_devices"):
+        lines.append("  Paired devices currently connected: " + str(len(bluetooth.get("connected_devices", []))))
     elif not bluetooth.get("controller_detected"): lines.append("  Check the physical Bluetooth adapter, USB connection, airplane mode and hardware switch.")
     elif bluetooth.get("soft_blocked"): lines.append("  Bluetooth is blocked by a radio setting. Review the Bluetooth/airplane-mode controls.")
     elif bluetooth.get("powered") == "no": lines.append("  Turn on Bluetooth in the desktop quick settings, then retry pairing.")

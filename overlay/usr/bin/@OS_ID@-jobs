@@ -558,6 +558,7 @@ def window():
     doctor_button = QPushButton("Diagnose printers and Bluetooth"); box9.addWidget(doctor_button)
     cups_fix_button = QPushButton("Start print service"); cups_fix_button.setEnabled(False); box9.addWidget(cups_fix_button)
     bluetooth_fix_button = QPushButton("Start Bluetooth service"); bluetooth_fix_button.setEnabled(False); box9.addWidget(bluetooth_fix_button)
+    bluetooth_radio_button = QPushButton("Restore Bluetooth radio"); bluetooth_radio_button.setEnabled(False); box9.addWidget(bluetooth_radio_button)
     enable_queue_button = QPushButton("Enable a disabled printer queue"); enable_queue_button.setEnabled(False); box9.addWidget(enable_queue_button)
     doctor_result = QTextEdit(); doctor_result.setReadOnly(True); doctor_result.setAccessibleName("Device Doctor results"); doctor_result.setPlaceholderText("Run diagnostics to check printers and Bluetooth."); box9.addWidget(doctor_result, 1)
     tabs.addTab(page9, QIcon.fromTheme("preferences-devices"), "Device Doctor")
@@ -576,13 +577,14 @@ def window():
             poll.stop(); ok, result = outcome[0]
             if ok:
                 doctor_result.setPlainText(format_device_diagnostics(result))
-                doctor_actions.update({"cups": result["printers"].get("repair"), "bluetooth": result["bluetooth"].get("repair"), "disabled_queues": result["printers"].get("disabled_queues", [])})
+                doctor_actions.update({"cups": result["printers"].get("repair"), "bluetooth": result["bluetooth"].get("service_repair"), "bluetooth_radio": result["bluetooth"].get("radio_repair"), "disabled_queues": result["printers"].get("disabled_queues", [])})
                 cups_fix_button.setEnabled(bool(doctor_actions["cups"]))
                 enable_queue_button.setEnabled(bool(doctor_actions["disabled_queues"]))
                 bluetooth_fix_button.setEnabled(bool(doctor_actions["bluetooth"]))
+                bluetooth_radio_button.setEnabled(bool(doctor_actions["bluetooth_radio"]))
             else:
                 doctor_result.setPlainText("Device diagnostics could not complete: " + result)
-                cups_fix_button.setEnabled(False); bluetooth_fix_button.setEnabled(False); enable_queue_button.setEnabled(False)
+                cups_fix_button.setEnabled(False); bluetooth_fix_button.setEnabled(False); bluetooth_radio_button.setEnabled(False); enable_queue_button.setEnabled(False)
             doctor_button.setEnabled(True); doctor_button.setText("Diagnose printers and Bluetooth"); poll.deleteLater()
         poll.timeout.connect(finish); poll.start()
     def repair_device_service(kind, queue_name=None):
@@ -593,6 +595,11 @@ def window():
             action_args = [action, queue_name]
             description = "Re-enable printer queue {}? Pending print jobs will be kept.".format(queue_name)
             progress_text = "Requesting administrator approval to re-enable printer queue {}…".format(queue_name)
+        elif kind == "bluetooth_radio" and action in ("device-doctor-bluetooth-unblock", "device-doctor-bluetooth-power"):
+            action_args = [action]
+            description = ("Remove the Bluetooth software radio block? A physical hardware switch will not be changed."
+                           if action.endswith("unblock") else "Power on the Bluetooth adapter? Existing pairings will be preserved.")
+            progress_text = "Requesting administrator approval to restore the Bluetooth radio…"
         elif action in ("device-doctor-cups-start", "device-doctor-bluetooth-start"):
             action_args = [action]
             service_name = "printing" if kind == "cups" else "Bluetooth"
@@ -615,7 +622,9 @@ def window():
         def finish_repair():
             if len(outcome) < 2: return
             poll.stop(); repaired, detail = outcome[0]; checked, result = outcome[1]
-            prefix = ("Printer queue re-enable request completed." if kind == "queue" else "Service start request completed.") if repaired else "Repair was not completed: {}.".format(detail)
+            prefix = ("Printer queue re-enable request completed." if kind == "queue" else
+                      "Bluetooth radio repair request completed." if kind == "bluetooth_radio" else
+                      "Service start request completed.") if repaired else "Repair was not completed: {}.".format(detail)
             doctor_result.setPlainText(prefix + "\n\n" + (format_device_diagnostics(result) if checked else "Verification could not complete: " + str(result)))
             if checked:
                 doctor_actions.update({"cups": result["printers"].get("repair"), "bluetooth": result["bluetooth"].get("repair"), "disabled_queues": result["printers"].get("disabled_queues", [])})
@@ -625,6 +634,7 @@ def window():
     doctor_button.clicked.connect(run_device_diagnosis)
     cups_fix_button.clicked.connect(lambda: repair_device_service("cups"))
     bluetooth_fix_button.clicked.connect(lambda: repair_device_service("bluetooth"))
+    bluetooth_radio_button.clicked.connect(lambda: repair_device_service("bluetooth_radio"))
     def enable_selected_queue():
         queues = doctor_actions.get("disabled_queues", [])
         if not queues: return

@@ -36,6 +36,32 @@ class DeviceDoctorTests(unittest.TestCase):
         self.assertEqual(result["repair"], "device-doctor-bluetooth-start")
         self.assertEqual(len(result["paired_devices"]), 1)
 
+    def test_bluetooth_radio_recovery_choices(self):
+        for blocked, expected in ((True, "device-doctor-bluetooth-unblock"), (False, "device-doctor-bluetooth-power")):
+            with self.subTest(blocked=blocked), patch.object(DOCTOR, "_service", return_value="active"), patch.object(DOCTOR, "_run") as run:
+                state = "yes" if blocked else "no"
+                run.side_effect = [
+                    {"returncode": 0, "stdout": "Controller AA:BB:CC:DD:EE:FF test\nPowered: no\n", "stderr": ""},
+                    {"returncode": 0, "stdout": "Controller AA:BB:CC:DD:EE:FF test\n", "stderr": ""},
+                    {"returncode": 0, "stdout": "hci0: Bluetooth\n Soft blocked: " + state + "\n", "stderr": ""},
+                    {"returncode": 0, "stdout": "", "stderr": ""},
+                    {"returncode": 0, "stdout": "", "stderr": ""}]
+                result = DOCTOR._bluetooth()
+            self.assertEqual(result["radio_repair"], expected)
+            self.assertIsNone(result["service_repair"])
+
+    def test_unknown_rfkill_state_never_proposes_radio_change(self):
+        with patch.object(DOCTOR, "_service", return_value="active"), patch.object(DOCTOR, "_run") as run:
+            run.side_effect = [
+                {"returncode": 0, "stdout": "Powered: no\n", "stderr": ""},
+                {"returncode": 0, "stdout": "Controller AA:BB:CC:DD:EE:FF test\n", "stderr": ""},
+                {"returncode": None, "stdout": "", "stderr": "FileNotFoundError"},
+                {"returncode": 0, "stdout": "", "stderr": ""},
+                {"returncode": 0, "stdout": "", "stderr": ""}]
+            result = DOCTOR._bluetooth()
+        self.assertIsNone(result["radio_repair"])
+        self.assertIsNone(result["soft_blocked"])
+
     def test_report_never_suggests_deleting_pending_jobs(self):
         report = DOCTOR.format_device_diagnostics({"printers": {"service": "active", "scheduler_ready": True,
             "scheduler_detail": "scheduler is running", "queues": ["printer is idle"], "pending_jobs": ["printer-42 user 1024 bytes"],

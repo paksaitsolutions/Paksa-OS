@@ -143,3 +143,8 @@ If the print or Bluetooth service is inactive, Device Doctor offers a narrowly s
 ### Printer queue recovery and driverless detection
 
 Device Doctor identifies CUPS queues explicitly reported as disabled and lets the user choose one to re-enable. The action requires administrator authentication, validates the queue name again in the privileged helper, and preserves pending jobs. It also checks whether CUPS advertises an IPP Everywhere/driverless model. When driverless support is not confirmed, it explains that network printers should be checked for IPP Everywhere/AirPrint support. This is diagnostic guidance, not a claim that every printer model is supported or that a driver has been installed.
+
+
+### Bluetooth radio recovery
+
+Device Doctor distinguishes an inactive Bluetooth service, a software rfkill block and an adapter that is powered off. It can offer a separate, administrator-approved action to start the service, remove only the software radio block, or power on a detected adapter. It never overrides a physical hardware switch, removes pairings, initiates pairing or changes device trust. If rfkill state cannot be read, it does not offer a radio-state repair.
