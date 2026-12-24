@@ -2132,14 +2132,17 @@ def _load_paksa_guard_remote_anchor_status():
     local_events = payload.get('local_events')
     accepted_at = payload.get('accepted_at')
     result = payload.get('result')
-    if (payload.get('schema') != 1 or type(checked_at) is not int or checked_at < 0
+    if (type(payload.get('schema')) is not int or payload['schema'] != 1
+            or type(checked_at) is not int or checked_at < 0
             or type(receipt_event_id) is not int or receipt_event_id < 0
             or type(local_events) is not int or local_events < 0
             or type(accepted_at) is not int or accepted_at < 0
             or result not in ('anchored', 'pending', 'stale', 'unavailable', 'mismatch', 'error')
             or not all(isinstance(payload.get(field), str) and len(payload[field]) <= 80
                        for field in ('collector_id', 'device_id', 'key_id'))
-            or not isinstance(payload.get('detail'), str) or len(payload['detail']) > 240):
+            or not isinstance(payload.get('detail'), str) or len(payload['detail']) > 240
+            or (result in ('anchored', 'pending', 'stale')
+                and (receipt_event_id < 1 or local_events < receipt_event_id or accepted_at < 1))):
         return None, 'The remote checkpoint status failed schema validation.'
     if checked_at > int(time.time()) + 300 or accepted_at > checked_at + 300:
         return None, 'The remote checkpoint status has an invalid future timestamp.'
