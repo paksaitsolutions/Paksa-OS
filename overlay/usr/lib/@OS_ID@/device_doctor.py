@@ -375,6 +375,28 @@ def launch_printer_setup():
     return {"started": True, "reason": "Printer Setup opened."}
 
 
+def _usb_scanner_interfaces(root="/sys/bus/usb/devices"):
+    """Find standard USB imaging-class interfaces without changing device state."""
+    try:
+        names = sorted(os.listdir(root))
+    except OSError:
+        return {"available": False, "interfaces": []}
+    found = []
+    for name in names:
+        if ":" not in name:
+            continue
+        class_code = _read_sysfs(os.path.join(root, name, "bInterfaceClass"))
+        if class_code.lower() != "06":
+            continue
+        subclass = _read_sysfs(os.path.join(root, name, "bInterfaceSubClass"))
+        protocol = _read_sysfs(os.path.join(root, name, "bInterfaceProtocol"))
+        driver_link = os.path.join(root, name, "driver")
+        driver = os.path.basename(os.path.realpath(driver_link)) if os.path.islink(driver_link) else None
+        found.append({"interface": name, "subclass": subclass or None,
+                      "protocol": protocol or None, "driver": driver})
+    return {"available": True, "interfaces": found[:20]}
+
+
 def _scanners():
     """Bounded SANE discovery; never opens, modifies or transmits scanner documents."""
     scanimage = shutil.which("scanimage")
@@ -387,10 +409,13 @@ def _scanners():
                if line.strip().lower().startswith("device ")][:20]
     usb_devices = [line.strip()[:300] for line in usb["stdout"].splitlines()
                    if line.strip().lower().startswith("found ")][:20]
+    usb_interfaces = _usb_scanner_interfaces()
     return {"scanimage_available": bool(scanimage), "usb_probe_available": bool(finder),
             "scanimage_checked": listed["returncode"] == 0,
             "usb_probe_checked": usb["returncode"] == 0,
             "devices": devices, "usb_devices": usb_devices,
+            "usb_interface_scan_available": usb_interfaces["available"],
+            "usb_scanner_interfaces": usb_interfaces["interfaces"],
             "scan_app_available": bool(shutil.which("skanlite")),
             "network_backend_available": bool(shutil.which("scanimage")) and
                 bool(glob.glob("/usr/lib/*/sane/libsane-airscan.so*"))}
@@ -408,6 +433,15 @@ def scanner_setup_guidance(scanner_status):
         lines.append("   A USB scanner was seen by the hardware probe, but no usable scanner backend is listed yet.")
     else:
         lines.append("   No usable scanner was discovered. Check the USB cable, power, Wi-Fi/Ethernet and that the scanner is on the same trusted local network.")
+    interfaces = scanner_status.get("usb_scanner_interfaces", [])
+    if scanner_status.get("usb_interface_scan_available") and interfaces:
+        lines.append("   USB imaging-class interface(s) detected: " + ", ".join(
+            "{} (driver: {})".format(item.get("interface", "unknown"), item.get("driver") or "not bound")
+            for item in interfaces[:8] if isinstance(item, dict)) + ".")
+        if not scanner_status.get("usb_devices") and not scanner_status.get("devices"):
+            lines.append("   USB hardware is visible, but SANE has not exposed a usable scanner. Check backend support and device permissions; a USB interface alone does not prove scanner compatibility.")
+    elif scanner_status.get("usb_interface_scan_available") and not scanner_status.get("usb_devices"):
+        lines.append("   No standard USB imaging-class interface was found. This does not rule out vendor-specific USB protocols or network-only scanners.")
     lines += ["", "2. For USB, connect the scanner directly and retry detection. For network scanners, keep the scanner and computer on the same trusted local network and enable the scanner's network scanning feature.",
               "3. Prefer a driverless eSCL/AirScan or supported SANE backend when available. Otherwise install only a backend from Ubuntu's signed repositories or the scanner manufacturer's official support site.",
               "4. Open the scanning application, select the detected device, preview one page, then save a test scan.",
