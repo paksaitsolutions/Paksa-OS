@@ -16,6 +16,7 @@ class DeviceDoctorTests(unittest.TestCase):
                 {"returncode": 1, "stdout": "", "stderr": "scheduler unavailable"},
                 {"returncode": 1, "stdout": "", "stderr": ""},
                 {"returncode": 0, "stdout": "", "stderr": ""},
+                {"returncode": 0, "stdout": "", "stderr": ""},
                 {"returncode": 0, "stdout": "direct usb://printer", "stderr": ""},
                 {"returncode": 0, "stdout": "everywhere IPP Everywhere", "stderr": ""}]
             result = DOCTOR._printers()
