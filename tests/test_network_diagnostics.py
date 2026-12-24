@@ -124,6 +124,62 @@ class NetworkDiagnosticsTests(unittest.TestCase):
         self.assertIn("Signal is weak", report)
         self.assertIn("Move closer to the access point", report)
 
+
+
+    def test_address_status_reports_global_ip_families_without_values(self):
+        completed = type("Result", (), {"returncode": 0,
+            "stdout": '[{"ifname":"wlan0","addr_info":[{"family":"inet","scope":"global","local":"192.0.2.4"},{"family":"inet6","scope":"global","local":"2001:db8::1"}]}]',
+            "stderr": ""})()
+        devices = {"status": "ok", "devices": [{"device": "wlan0", "type": "wifi"}]}
+        with patch.object(NETWORK.subprocess, "run", return_value=completed):
+            result = NETWORK.address_status(devices)
+        self.assertEqual(result["interfaces"], [{"device": "wlan0", "status": "assigned", "ipv4": True, "ipv6": True}])
+        self.assertNotIn("192.0.2.4", str(result))
+
+    def test_address_status_identifies_missing_global_address(self):
+        completed = type("Result", (), {"returncode": 0,
+            "stdout": '[{"ifname":"wlan0","addr_info":[{"family":"inet","scope":"link","local":"169.254.1.2"}]}]',
+            "stderr": ""})()
+        devices = {"status": "ok", "devices": [{"device": "wlan0", "type": "wifi"}]}
+        with patch.object(NETWORK.subprocess, "run", return_value=completed):
+            result = NETWORK.address_status(devices)
+        self.assertEqual(result["interfaces"][0]["status"], "no_global_address")
+
+    def test_address_status_rejects_unsafe_interface_name(self):
+        devices = {"status": "ok", "devices": [{"device": "wlan0;id", "type": "wifi"}]}
+        with patch.object(NETWORK.subprocess, "run") as run:
+            result = NETWORK.address_status(devices)
+        self.assertEqual(result["status"], "unavailable")
+        run.assert_not_called()
+
+    def test_path_diagnosis_prioritizes_hardware_block(self):
+        result = {"network_manager": {"status": "ok", "devices": []},
+                  "wifi_radio": {"hard_blocked": True},
+                  "dns": {"status": "fail"}, "internet_tls": {"status": "fail"}}
+        self.assertEqual(NETWORK.diagnose_network_path(result)["cause"], "hardware_radio_block")
+
+    def test_path_diagnosis_identifies_address_assignment_failure(self):
+        result = {"network_manager": {"status": "ok", "devices": [{"device": "wlan0", "state": "connected"}]},
+                  "addresses": {"status": "ok", "interfaces": [{"device": "wlan0", "status": "no_global_address"}]}}
+        diagnosis = NETWORK.diagnose_network_path(result)
+        self.assertEqual(diagnosis["cause"], "no_global_address")
+        self.assertIn("DHCP", diagnosis["detail"])
+
+    def test_path_diagnosis_separates_dns_from_upstream_failure(self):
+        base = {"network_manager": {"status": "ok", "devices": [{"device": "eth0", "state": "connected"}]},
+                "addresses": {"status": "ok", "interfaces": [{"device": "eth0", "status": "assigned"}]},
+                "gateway": {"status": "ok"}}
+        dns_case = {**base, "dns": {"status": "fail"}, "internet_tls": {"status": "ok"}}
+        upstream_case = {**base, "dns": {"status": "ok"}, "internet_tls": {"status": "fail"}}
+        self.assertEqual(NETWORK.diagnose_network_path(dns_case)["cause"], "dns_failure")
+        self.assertEqual(NETWORK.diagnose_network_path(upstream_case)["cause"], "upstream_or_policy")
+
+    def test_path_diagnosis_does_not_call_ping_failure_a_router_fault(self):
+        result = {"network_manager": {"status": "ok", "devices": [{"device": "eth0", "state": "connected"}]},
+                  "addresses": {"status": "ok", "interfaces": [{"device": "eth0", "status": "assigned"}]},
+                  "gateway": {"status": "unknown"}, "dns": {"status": "unknown"}, "internet_tls": {"status": "unknown"}}
+        self.assertEqual(NETWORK.diagnose_network_path(result)["cause"], "inconclusive")
+
     def test_report_explains_dns_failure_with_tls_success(self):
         result = {"network_manager": {"status": "ok", "devices": []},
                   "gateway": {"address": "192.168.1.1", "status": "ok", "detail": "reachable"},

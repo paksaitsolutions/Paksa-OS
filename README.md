@@ -402,3 +402,8 @@ Device Doctor includes a Bluetooth Connection Assistant for adapter/service/radi
 ### Wi-Fi signal diagnostics
 
 Paksa Network Diagnostics reports current Wi-Fi signal strength, frequency and transmit bitrate when available, with guidance for weak links. No nearby-network scan or saved Wi-Fi credential access is performed.
+
+
+### Network fault isolation
+
+The Connectivity Assistant combines adapter state, Wi-Fi radio/link quality, global IP assignment, default route, DNS and verified TLS into a prioritized likely-cause diagnosis. It recommends targeted recovery without blindly resetting network settings or changing VPN/firewall/DNS policy.

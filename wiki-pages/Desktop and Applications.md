@@ -154,3 +154,8 @@ Device Doctor guides users through Bluetooth pairing and connection recovery. It
 ### Wi-Fi link quality
 
 Network Diagnostics now reports the active Wi-Fi interface's signal strength (dBm), frequency and transmit bitrate when the iw utility and driver expose them. It classifies signal quality and suggests practical placement checks for weak links. It reads only the current association and does not scan nearby networks or access saved credentials.
+
+
+### Network fault isolation
+
+Network Diagnostics reports global IP assignment (without displaying assigned addresses) and prioritizes likely link, address-assignment, default-route, DNS or upstream connectivity problems. It provides a targeted recovery recommendation and preserves existing VPN, firewall and DNS policy.

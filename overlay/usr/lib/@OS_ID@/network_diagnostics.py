@@ -1,5 +1,6 @@
 """User-triggered, read-only network diagnostics for Paksa OS."""
 import ipaddress
+import json
 import socket
 import ssl
 import subprocess
@@ -98,6 +99,96 @@ def wifi_link_status(devices=None):
                         "frequency_mhz": frequency, "tx_bitrate": bitrate})
     return {"status": "ok" if results else "unavailable", "interfaces": results,
             "detail": "Current association only; no nearby-network scan was performed."}
+
+
+def address_status(devices=None):
+    """Report whether interfaces have global IP addresses without exposing address values."""
+    devices = devices if isinstance(devices, dict) else active_devices()
+    if devices.get("status") != "ok":
+        return {"status": "unknown", "interfaces": []}
+    interfaces = []
+    for item in devices.get("devices", [])[:16]:
+        name = item.get("device", "")
+        if not isinstance(name, str) or not name or len(name) > 32 or not all(c.isalnum() or c in "_.-" for c in name):
+            continue
+        try:
+            result = subprocess.run(["ip", "-j", "address", "show", "dev", name],
+                                    capture_output=True, text=True, timeout=3, check=False)
+            if result.returncode != 0:
+                interfaces.append({"device": name, "status": "unavailable"})
+                continue
+            entries = json.loads(result.stdout)
+            if not isinstance(entries, list):
+                raise ValueError("unexpected ip output")
+            ipv4 = ipv6 = False
+            for entry in entries:
+                for address in entry.get("addr_info", []):
+                    if address.get("scope") != "global":
+                        continue
+                    if address.get("family") == "inet":
+                        ipv4 = True
+                    elif address.get("family") == "inet6":
+                        ipv6 = True
+            interfaces.append({"device": name, "status": "assigned" if ipv4 or ipv6 else "no_global_address",
+                               "ipv4": ipv4, "ipv6": ipv6})
+        except (OSError, subprocess.TimeoutExpired, ValueError, TypeError, json.JSONDecodeError):
+            interfaces.append({"device": name, "status": "unavailable"})
+    return {"status": "ok" if interfaces else "unavailable", "interfaces": interfaces}
+
+
+def diagnose_network_path(result):
+    """Prioritize likely local network failure points without treating blocked probes as proof."""
+    result = result if isinstance(result, dict) else {}
+    nm = result.get("network_manager", {})
+    devices = nm.get("devices", []) if isinstance(nm, dict) else []
+    radio = result.get("wifi_radio", {})
+    addresses = result.get("addresses", {})
+    gateway = result.get("gateway", {})
+    dns = result.get("dns", {})
+    tls = result.get("internet_tls", {})
+    if nm.get("status") != "ok":
+        return {"cause": "network_manager_unavailable", "title": "Network service unavailable",
+                "detail": "NetworkManager could not provide interface status. Check that NetworkManager is installed and running.",
+                "next_step": "Open System Settings → Network or ask an administrator to check NetworkManager."}
+    if radio.get("hard_blocked") is True:
+        return {"cause": "hardware_radio_block", "title": "Wi-Fi hardware switch is blocking the radio",
+                "detail": "The wireless adapter reports a hardware/firmware block.",
+                "next_step": "Use the laptop wireless switch, function key or firmware setting. Paksa cannot override a hardware block."}
+    if radio.get("soft_blocked") is True:
+        return {"cause": "software_radio_block", "title": "Wi-Fi software block detected",
+                "detail": "The Wi-Fi radio is blocked by software.",
+                "next_step": "Use the approved Unblock Wi-Fi radio action, then run diagnostics again."}
+    active = any("connected" in str(item.get("state", "")).lower() for item in devices)
+    if not active:
+        return {"cause": "link_not_connected", "title": "No network link is connected",
+                "detail": "NetworkManager does not report a connected Wi-Fi or Ethernet interface.",
+                "next_step": "Check the Wi-Fi association or Ethernet cable, then select the network in KDE Network Settings."}
+    address_entries = addresses.get("interfaces", []) if isinstance(addresses, dict) else []
+    connected_names = {item.get("device") for item in devices if "connected" in str(item.get("state", "")).lower()}
+    address_rows = [item for item in address_entries if item.get("device") in connected_names]
+    if address_rows and all(item.get("status") == "no_global_address" for item in address_rows):
+        return {"cause": "no_global_address", "title": "Connected link has no global IP address",
+                "detail": "The active interface has no global IPv4 or IPv6 address. Address assignment (often DHCP on home networks) may have failed.",
+                "next_step": "Reconnect to the network from KDE Network Settings. If it persists, restart the router's DHCP service or contact the network administrator."}
+    if gateway.get("status") == "fail":
+        return {"cause": "no_default_route", "title": "No default network route",
+                "detail": gateway.get("detail", "No default gateway was found."),
+                "next_step": "Check router connectivity and the network's address/gateway assignment. Do not change static network settings unless you know the required values."}
+    if dns.get("status") == "fail" and tls.get("status") == "ok":
+        return {"cause": "dns_failure", "title": "DNS resolution problem",
+                "detail": "A verified external TLS connection works, but the DNS lookup failed.",
+                "next_step": "Review the configured DNS resolver or router DNS settings. If this is a managed network or VPN, keep its required DNS policy."}
+    if dns.get("status") == "ok" and tls.get("status") == "fail":
+        return {"cause": "upstream_or_policy", "title": "External connectivity is restricted or unavailable",
+                "detail": "DNS works, but the tested external TLS endpoint could not be reached.",
+                "next_step": "Check for a captive portal, proxy, firewall policy, VPN restriction or ISP outage. Do not disable the firewall or VPN automatically."}
+    if dns.get("status") == "ok" and tls.get("status") == "ok":
+        return {"cause": "online", "title": "Basic internet connectivity is working",
+                "detail": "DNS and the tested external TLS endpoint both responded.",
+                "next_step": "If one application or website still fails, troubleshoot that service, browser proxy or application-specific connection."}
+    return {"cause": "inconclusive", "title": "Network checks are inconclusive",
+            "detail": "The available probes do not isolate a single failure point. ICMP or external probes may be filtered by the network.",
+            "next_step": "Check the router and network administrator status, then repeat diagnostics. Avoid resetting all network settings."}
 
 def vpn_status(connections):
     """Summarize active VPN/WireGuard connection presence without exposing profile details."""
@@ -238,7 +329,7 @@ def run_diagnostics():
     radio = wifi_radio_status()
     wifi_power = wifi_power_status()
     networking = networking_status()
-    return {"network_manager": network, "active_connections": connections, "wifi_link": wifi_link_status(network), "vpn": vpn_status(connections),
+    return {"network_manager": network, "active_connections": connections, "wifi_link": wifi_link_status(network), "addresses": address_status(network), "vpn": vpn_status(connections),
             "wifi_radio": radio, "wifi_power": wifi_power, "networking": networking,
             "gateway": {"address": gateway, **check_gateway(gateway)},
             "dns": check_dns(), "internet_tls": check_tls()}
@@ -270,6 +361,18 @@ def format_diagnostics(result):
                 lines.append("    Signal is weak. Move closer to the access point, reduce obstructions, or try a supported 2.4/5 GHz band.")
             elif item.get("quality") == "fair":
                 lines.append("    Signal is moderate. Moving closer or reducing walls/obstructions may improve reliability.")
+    path_diagnosis = diagnose_network_path(result)
+    lines += ["", "LIKELY CAUSE", "  " + path_diagnosis["title"],
+              "  " + path_diagnosis["detail"],
+              "  Recommended next step: " + path_diagnosis["next_step"]]
+    address_info = result.get("addresses", {})
+    lines += ["", "IP ADDRESS ASSIGNMENT"]
+    if address_info.get("status") != "ok":
+        lines.append("  Address status unavailable.")
+    else:
+        for item in address_info.get("interfaces", []):
+            state = "IPv4 and IPv6" if item.get("ipv4") and item.get("ipv6") else "IPv4" if item.get("ipv4") else "IPv6" if item.get("ipv6") else "no global IP address"
+            lines.append("  {} · {}".format(item.get("device", "interface"), state))
     links = result.get("active_connections", {})
     lines.append("")
     lines.append("ACTIVE CONNECTIONS")

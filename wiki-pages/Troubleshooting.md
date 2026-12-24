@@ -153,3 +153,16 @@ In Paksa OS Center → Network Diagnostics, run the one-time diagnostics and rev
 - **Disconnected/unavailable:** check the Wi-Fi radio, airplane-mode switch, adapter and Network Settings.
 
 Signal strength is a local snapshot, not a guarantee of internet speed. Network congestion, access-point load and interference can still affect performance.
+
+
+## Network fault isolation and recovery
+
+Network Diagnostics now checks whether connected interfaces have a global IPv4/IPv6 address and combines that evidence with radio state, default route, DNS and verified TLS. The report identifies the most likely failure point and recommends a targeted next step:
+
+- **No link:** check Wi-Fi association or Ethernet cable.
+- **No global address:** reconnect from KDE Network Settings; if persistent, check router DHCP or ask the network administrator. This is an address-assignment symptom, not proof that DHCP alone is at fault.
+- **No default route:** review router and gateway assignment.
+- **DNS failure with TLS success:** review the resolver while preserving managed-network/VPN DNS policy.
+- **DNS works but TLS fails:** check captive portal, proxy, firewall policy, VPN restrictions or ISP availability.
+
+A failed ping alone is not treated as proof of router failure. Paksa does not blindly reset networking, change static IP settings, disable VPN/firewall protections or replace DNS configuration.
