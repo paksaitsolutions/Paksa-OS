@@ -600,7 +600,7 @@ class ConversationHistoryDialog(QDialog):
         except OSError:
             entries=[]
         for entry in entries:
-            if not re.fullmatch(r'[0-9a-f]{32}\\.json',entry.name) or not entry.is_file(follow_symlinks=False): continue
+            if not re.fullmatch(r'[0-9a-f]{32}\.json',entry.name) or not entry.is_file(follow_symlinks=False): continue
             session_id=entry.name[:-5]
             if session_id==active: continue
             try: os.unlink(_chat_session_path(session_id)); deleted+=1
