@@ -298,7 +298,9 @@ def verify_repair(kind, result, action=None, queue_name=None):
         if action == "device-doctor-bluetooth-unblock":
             return bluetooth.get("rfkill_available") is True and bluetooth.get("soft_blocked") is False
         if action == "device-doctor-bluetooth-power":
-            return bluetooth.get("controller_detected") is True and bluetooth.get("powered") == "yes"
+            return (bluetooth.get("rfkill_available") is True and
+                    bluetooth.get("controller_detected") is True and
+                    bluetooth.get("powered") == "yes")
         return False
     if kind == "queue":
         disabled = printers.get("disabled_queues")
