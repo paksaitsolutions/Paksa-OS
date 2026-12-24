@@ -155,9 +155,9 @@ class HardwareDiagnosticsTests(unittest.TestCase):
             driver.mkdir(parents=True)
             (device / "device").symlink_to(hardware, target_is_directory=True)
             (hardware / "driver").symlink_to(driver, target_is_directory=True)
-            with patch.object(HARDWARE.os, "stat", return_value=type("Info", (), {"st_mode": 0o020000})()), \\
-                 patch.object(HARDWARE.os, "access", side_effect=[True, True]):
-                result = HARDWARE.camera_inventory(str(root), str(dev))
+            with patch.object(HARDWARE.os, "stat", return_value=type("Info", (), {"st_mode": 0o020000})()):
+                with patch.object(HARDWARE.os, "access", side_effect=[True, True]):
+                    result = HARDWARE.camera_inventory(str(root), str(dev))
         self.assertTrue(result["available"])
         self.assertEqual(result["devices"][0]["name"], "Integrated Webcam")
         self.assertEqual(result["devices"][0]["driver"], "uvcvideo")
@@ -170,9 +170,9 @@ class HardwareDiagnosticsTests(unittest.TestCase):
             root = Path(directory) / "video4linux"
             root.mkdir()
             (root / "video2").mkdir()
-            with patch.object(HARDWARE.os, "stat", side_effect=FileNotFoundError()), \\
-                 patch.object(HARDWARE.os, "access", return_value=False):
-                result = HARDWARE.camera_inventory(str(root), directory)
+            with patch.object(HARDWARE.os, "stat", side_effect=FileNotFoundError()):
+                with patch.object(HARDWARE.os, "access", return_value=False):
+                    result = HARDWARE.camera_inventory(str(root), directory)
         report = HARDWARE.format_camera_inventory(result)
         self.assertIn("not readable", report)
         self.assertIn("permissions or policy may restrict access", report)
