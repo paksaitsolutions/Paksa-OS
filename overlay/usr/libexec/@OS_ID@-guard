@@ -496,6 +496,16 @@ def snapshot(paths):
     return found
 
 
+INSTALLING = re.compile(r"/tmp/calamares-root-\w+/")
+
+
+def installing(pid):
+    """Is this the installer, working inside the new system? Only when started from the USB stick, and only in a folder that belongs to root."""
+    root = link(f"/proc/{pid}/root")
+    try: return "boot=casper" in read("/proc/cmdline").split() and bool(INSTALLING.match(root + "/")) and os.stat(root).st_uid == 0
+    except OSError: return False
+
+
 class Guard:
     def __init__(self):
         self.log = Log()
@@ -619,6 +629,7 @@ class Guard:
                     containment(self.log, "Someone was controlling this computer from the network", f"A command line ({clean(name)}) was connected directly to another computer, as attackers do after a break-in. It is frozen. "
                         "If you don’t know why it was there, choose Stop it and disconnect from the network.", uid if uid >= 1000 else None, frozen)
             hidden = exe.startswith("/memfd:") or exe.startswith(("/dev/shm/", "/run/shm/")) or exe.startswith(("/tmp/", "/var/tmp/")) and "/.mount_" not in exe
+            if hidden and INSTALLING.match(exe) and installing(pid): continue
             if hidden and self.once(("hidden", pid, started(pid)), 10**9) and self.once(("hidden", exe)):
                 try: uid = os.stat(f"/proc/{pid}").st_uid
                 except OSError: continue
