@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 """Tests for offline verification of signed Guard checkpoints."""
+import base64
 import hashlib
 import json
 import os
 import tempfile
+import time
 import types
 import unittest
 from pathlib import Path
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 SOURCE = Path(__file__).parents[3] / "overlay" / "usr" / "libexec" / "@OS_ID@-guard-anchor-check"
 MODULE = types.ModuleType("guard_anchor_check")
@@ -17,6 +21,8 @@ class CheckpointTests(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
         MODULE.LOG = str(Path(self.folder.name) / "events.jsonl")
+        self.private_key = Ed25519PrivateKey.generate()
+        self.config = {"collector_id": "collector-a", "device_id": "device-a", "receipt_key_id": "key-1"}
         self.rows = []
         previous = b""
         for number in range(1, 4):
@@ -34,6 +40,35 @@ class CheckpointTests(unittest.TestCase):
 
     def fields(self, event_id=2, digest=None):
         return {"event_id": event_id, "event_digest": digest or hashlib.sha256(self.rows[event_id - 1]).hexdigest()}
+
+
+    def signed_receipt(self, **changes):
+        fields = {"version": 1, "collector_id": "collector-a", "device_id": "device-a",
+                  "event_id": 2, "event_digest": hashlib.sha256(self.rows[1]).hexdigest(),
+                  "accepted_at": int(time.time()), "receipt_id": "a" * 64, "key_id": "key-1"}
+        fields.update(changes)
+        signature = self.private_key.sign(MODULE.canonical(fields))
+        return {**fields, "signature": base64.b64encode(signature).decode()}
+
+    def test_valid_signed_receipt(self):
+        fields = MODULE.verify_receipt(self.signed_receipt(), self.private_key.public_key(), self.config)
+        self.assertEqual(fields["event_id"], 2)
+
+    def test_tampered_signed_receipt_rejected(self):
+        receipt = self.signed_receipt()
+        receipt["event_id"] = 3
+        with self.assertRaisesRegex(MODULE.VerificationError, "signature is invalid"):
+            MODULE.verify_receipt(receipt, self.private_key.public_key(), self.config)
+
+    def test_wrong_pinned_key_id_rejected(self):
+        config = {**self.config, "receipt_key_id": "new-key"}
+        with self.assertRaisesRegex(MODULE.VerificationError, "key ID is invalid"):
+            MODULE.verify_receipt(self.signed_receipt(), self.private_key.public_key(), config)
+
+    def test_wrong_device_identity_rejected(self):
+        receipt = self.signed_receipt(device_id="other-device")
+        with self.assertRaisesRegex(MODULE.VerificationError, "identity"):
+            MODULE.verify_receipt(receipt, self.private_key.public_key(), self.config)
 
     def test_valid_checkpoint_with_unanchored_tail(self):
         self.assertEqual(MODULE.verify_local(self.fields(), expected_owner=os.getuid()), 3)
