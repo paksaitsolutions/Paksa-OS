@@ -84,7 +84,7 @@ class NetworkDiagnosticsTests(unittest.TestCase):
 
 
     def test_active_connections_parses_only_type_and_device(self):
-        completed = type("Result", (), {"returncode": 0, "stdout": "802-11-wireless:wlan0\nvpn:tun0\n", "stderr": ""})()
+        completed = type("Result", (), {"returncode": 0, "stdout": "802-11-wireless:wlan0" + chr(10) + "vpn:tun0" + chr(10), "stderr": ""})()
         with patch.object(NETWORK.subprocess, "run", return_value=completed) as run:
             result = NETWORK.active_connections()
         self.assertEqual(result["status"], "ok")
