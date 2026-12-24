@@ -193,3 +193,10 @@ Paksa AI recognizes bounded natural-language variations for common local request
 Users can search for file and folder names with requests such as “find files named invoice” or “search my files for report”. Search is limited to the current user's home folder, checks names only (not file contents), skips hidden folders and symbolic links, does not follow directory links, and applies directory, entry and result limits. Results are informational; Paksa AI does not open, modify, upload or delete matched files.
 
 The message composer includes examples to make local capabilities easier to discover. The **help** command lists local actions, folder shortcuts, file search, File tools and Workflows. Common failures include actionable recovery guidance; permission errors are never bypassed. Existing approval, allowlist, home-folder and Trash safeguards remain in force.
+
+
+## Application handoff for everyday work
+
+The File tools dialog includes **Open selected file with an app**. The user selects a regular file inside their home folder, chooses a supported application, reviews the exact file and application, and confirms before Paksa AI starts it. Supported handoffs include LibreOffice Writer, Calc and Impress, Paksa PDF tools, Firefox, Evolution Mail and Gwenview. Launch arguments are fixed by file type; user text is never interpreted as a command. Unsupported file types are not launched by this feature.
+
+Paksa AI can also open Evolution Mail or Calendar through the allowlisted **open email** and **open calendar** requests. These actions launch the application only; they do not read mail, send messages, access calendars or change account data. Browser, mail and calendar integrations remain explicit application handoffs rather than background access.

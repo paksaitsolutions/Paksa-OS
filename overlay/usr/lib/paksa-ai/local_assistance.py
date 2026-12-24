@@ -25,6 +25,7 @@ COMMAND_ALIASES = {
     "show network": "network status", "check my internet": "network status",
     "check internet connection": "network status", "check for updates please": "check for updates",
     "open update manager": "open software center", "open app store": "open software center",
+    "open mail": "open email", "open my email": "open email", "open my calendar": "open calendar",
 }
 SUPPORTED = {
     "help", "what can you do", "what can paksa ai do", "show local commands",
@@ -124,6 +125,42 @@ def search_home(query, home=None, max_results=30, max_directories=1500, max_entr
             break
     found.sort(key=lambda item: (item[0] != "File", item[1].casefold()))
     return found, truncated
+
+def productivity_openers(path):
+    """Return fixed application launch choices for supported document types."""
+    extension = os.path.splitext(str(path))[1].casefold()
+    choices = {
+        ".doc": [("LibreOffice Writer", "libreoffice", ["--writer"])],
+        ".docx": [("LibreOffice Writer", "libreoffice", ["--writer"])],
+        ".odt": [("LibreOffice Writer", "libreoffice", ["--writer"])],
+        ".rtf": [("LibreOffice Writer", "libreoffice", ["--writer"])],
+        ".txt": [("LibreOffice Writer", "libreoffice", ["--writer"])],
+        ".xls": [("LibreOffice Calc", "libreoffice", ["--calc"])],
+        ".xlsx": [("LibreOffice Calc", "libreoffice", ["--calc"])],
+        ".xlsm": [("LibreOffice Calc", "libreoffice", ["--calc"])],
+        ".ods": [("LibreOffice Calc", "libreoffice", ["--calc"])],
+        ".csv": [("LibreOffice Calc", "libreoffice", ["--calc"])],
+        ".tsv": [("LibreOffice Calc", "libreoffice", ["--calc"])],
+        ".ppt": [("LibreOffice Impress", "libreoffice", ["--impress"])],
+        ".pptx": [("LibreOffice Impress", "libreoffice", ["--impress"])],
+        ".odp": [("LibreOffice Impress", "libreoffice", ["--impress"])],
+        ".odg": [("LibreOffice Draw", "libreoffice", ["--draw"])],
+        ".pdf": [("Paksa PDF tools", "paksa-pdf", [])],
+        ".html": [("Firefox", "firefox", [])],
+        ".htm": [("Firefox", "firefox", [])],
+        ".xhtml": [("Firefox", "firefox", [])],
+        ".eml": [("Evolution Mail", "evolution", [])],
+        ".png": [("Gwenview", "gwenview", [])],
+        ".jpg": [("Gwenview", "gwenview", [])],
+        ".jpeg": [("Gwenview", "gwenview", [])],
+        ".webp": [("Gwenview", "gwenview", [])],
+        ".gif": [("Gwenview", "gwenview", [])],
+        ".bmp": [("Gwenview", "gwenview", [])],
+        ".tif": [("Gwenview", "gwenview", [])],
+        ".tiff": [("Gwenview", "gwenview", [])],
+    }
+    return [(label, executable, list(arguments)) for label, executable, arguments in choices.get(extension, [])]
+
 
 def explain_local_error(error):
     """Preserve the cause and add safe recovery guidance."""

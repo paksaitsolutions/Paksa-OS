@@ -27,6 +27,10 @@ class IntentTests(unittest.TestCase):
         self.assertEqual(interpret_local_request("search my files for invoice"), {"kind":"search","query":"invoice"})
         self.assertIsNone(interpret_local_request("find files named ../../etc/passwd"))
 
+    def test_email_and_calendar_shortcuts(self):
+        self.assertEqual(interpret_local_request("open mail"), {"kind":"command","command":"open email"})
+        self.assertEqual(interpret_local_request("open calendar"), {"kind":"command","command":"open calendar"})
+
     def test_ambiguous_requests_remain_chat(self):
         self.assertIsNone(interpret_local_request("tell me about Wi-Fi security"))
         self.assertIsNone(interpret_local_request("I want to find a better laptop"))
@@ -58,6 +62,16 @@ class SearchTests(unittest.TestCase):
         for index in range(8): (self.home/"Downloads"/f"invoice-{index}.pdf").write_text("x")
         results,truncated=search_home("invoice",home=str(self.home),max_results=3)
         self.assertEqual(len(results),3); self.assertTrue(truncated)
+
+class ProductivityIntegrationTests(unittest.TestCase):
+    def test_file_types_map_only_to_fixed_apps_and_arguments(self):
+        from local_assistance import productivity_openers
+        self.assertEqual(productivity_openers("/home/user/report.docx"), [("LibreOffice Writer","libreoffice",["--writer"])])
+        self.assertEqual(productivity_openers("/home/user/budget.xlsx"), [("LibreOffice Calc","libreoffice",["--calc"])])
+        self.assertEqual(productivity_openers("/home/user/slides.pptx"), [("LibreOffice Impress","libreoffice",["--impress"])])
+        self.assertEqual(productivity_openers("/home/user/contract.pdf"), [("Paksa PDF tools","paksa-pdf",[])])
+        self.assertEqual(productivity_openers("/home/user/message.eml"), [("Evolution Mail","evolution",[])])
+        self.assertEqual(productivity_openers("/home/user/unknown.bin"), [])
 
 class HelpAndRecoveryTests(unittest.TestCase):
     def test_help_includes_examples_and_safety_boundary(self):

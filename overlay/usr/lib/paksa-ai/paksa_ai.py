@@ -655,6 +655,9 @@ class FileToolsDialog(QDialog):
         open_trash_button = QPushButton('Open Trash')
         history_button = QPushButton('File action history / Undo')
         open_button = QPushButton('Open home folder')
+        open_selected_button = QPushButton('Open selected file with an app…')
+        open_selected_button.setToolTip('Choose a file in your home folder, then open it with a supported Paksa OS application after reviewing the action.')
+        open_selected_button.clicked.connect(self.open_selected_file)
         create_button.clicked.connect(self.create_folder)
         rename_button.clicked.connect(self.rename_file)
         move_button.clicked.connect(self.move_file)
@@ -664,7 +667,7 @@ class FileToolsDialog(QDialog):
         open_button.clicked.connect(self.open_home)
         layout = QVBoxLayout(self)
         layout.addWidget(note)
-        for button in (create_button, rename_button, move_button, delete_button, open_trash_button, history_button, open_button):
+        for button in (create_button, rename_button, move_button, delete_button, open_trash_button, history_button, open_selected_button, open_button):
             layout.addWidget(button)
         close_button = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         close_button.rejected.connect(self.reject)
@@ -890,6 +893,52 @@ class FileToolsDialog(QDialog):
             summary += '\nStopped safely: ' + failure
         QMessageBox.information(dialog, 'Undo results', summary)
         dialog.accept()
+
+    def open_selected_file(self):
+        source, _ = QFileDialog.getOpenFileName(
+            self, 'Choose a file to open with a Paksa OS application',
+            os.path.expanduser('~'), 'All files (*)'
+        )
+        if not source:
+            return
+        try:
+            source = _safe_regular_file(source)
+            choices = productivity_openers(source)
+            if not choices:
+                raise ValueError(
+                    'No Paksa productivity application is registered for this file type. '
+                    'The file was not opened. Use the file manager to choose another application.'
+                )
+            labels = [item[0] for item in choices]
+            selected, accepted = QInputDialog.getItem(
+                self, 'Choose an application', 'Open this file with:', labels, 0, False
+            )
+            if not accepted:
+                return
+            label, executable_name, arguments = choices[labels.index(selected)]
+            executable = shutil.which(executable_name)
+            if not executable:
+                raise RuntimeError(label + ' is not installed on this system.')
+            preview = (
+                'Paksa AI will open the selected file with ' + label + '.\\n\\n'
+                + source + '\\n\\n'
+                + 'The selected application will receive this file path. Paksa AI will not read, upload or modify the file.'
+            )
+            if QMessageBox.question(
+                self, 'Confirm application handoff', preview,
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            ) != QMessageBox.StandardButton.Yes:
+                return
+            subprocess.Popen(
+                [executable] + list(arguments) + [source],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, start_new_session=True,
+            )
+            _record_file_action('open_with_' + executable_name.replace('-', '_'), source, None, False)
+            QMessageBox.information(self, 'Application opened', 'Opened the selected file with ' + label + '.')
+        except (OSError, RuntimeError, ValueError) as exc:
+            self.report_error('Could not open selected file', explain_local_error(exc))
 
     def open_home(self):
         QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.expanduser('~')))
@@ -1830,6 +1879,7 @@ LOCAL_APPS = {
     'photos': ['gwenview'], 'video player': ['vlc'],
     'music player': ['elisa'], 'office': ['libreoffice'],
     'writer': ['libreoffice', '--writer'], 'spreadsheet': ['libreoffice', '--calc'],
+    'email': ['evolution'], 'mail': ['evolution'], 'calendar': ['evolution', '--component=calendar'],
 }
 
 
