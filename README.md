@@ -36,6 +36,7 @@ Most desktop distributions focus on the desktop environment, package selection a
 | **Explicit AI security analysis** | Cloud analysis of personal Guard alerts is sent only after the user explicitly requests it; without a cloud connection, no alert data is transmitted. Analysis cannot perform containment. |
 | **Cross-application help without surveillance** | Users can review copied text, attach supported documents, or explicitly select and approve a screenshot/window context. Paksa AI does not continuously watch or control other applications. |
 | **Safe banking** | Opens a bank in a locked browser window of its own, and refuses while a remote-control program or screen sharing is active, as in phone scams. |
+| **Startup menu lock** | A password stops people at the keyboard from changing how the computer starts, which would make them administrator. |
 | **Family** | Parents can give a child an account with screen time, a filter for adult websites, and no new apps without a parent. |
 | **Company logins** | A computer can join Active Directory, so staff log in with their company account, also without a connection for a set number of days. |
 | **Company console** | IT staff see the state of all their computers in one window, choose settings for each group, and can cut a computer off from the network when it is attacked. Every order is signed with a key that the network-facing service never holds. |
@@ -191,7 +192,7 @@ Computers only make outgoing connections, accept only the console whose certific
 
 An administrator can create a root-owned `/etc/paksa/policy.conf` based on [policy.example.conf](overlay/usr/share/@OS_ID@/policy.example.conf). Supported policy settings include:
 
-- Strict security rules after the CIS Benchmark (`SecurityLevel = strict`), for passwords, logins and the network. Our own check with OpenSCAP: 353 checks of level 1 met and 14 not, each [with the reason](https://paksaitsolutions.github.io/Paksa-OS/Paksa-Guard-and-Company-Controls#security-rules-after-the-cis-benchmark). This is not a certificate from CIS.
+- Strict security rules after the CIS Benchmark (`SecurityLevel = strict`), for passwords, logins and the network. Our own check with OpenSCAP: 354 checks of level 1 met and 13 not, each [with the reason](https://paksaitsolutions.github.io/Paksa-OS/Paksa-Guard-and-Company-Controls#security-rules-after-the-cis-benchmark). This is not a certificate from CIS.
 - USB storage allow, read-only or block.
 - Blocking new USB devices while the screen is locked.
 - Camera off.

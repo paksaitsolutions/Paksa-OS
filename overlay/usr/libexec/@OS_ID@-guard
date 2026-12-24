@@ -367,7 +367,8 @@ class Guard:
                 continue
             title = key.partition(":")[2] if uid else key
             names = clean(", ".join(new[:3])) + (f" and {len(new) - 3} more" if len(new) > 3 else "")
-            if uid is None and installing: self.log.add("notice", title, f"Changed while software was being installed or updated: {names}")
+            if uid is None and self.company_rules(new): self.log.add("notice", title, f"Changed when the strict company rules were put on or off: {names}")
+            elif uid is None and installing: self.log.add("notice", title, f"Changed while software was being installed or updated: {names}")
             else: self.log.add(level, title, f"Changed: {names}. If you or an app you installed did this, all is well.", uid)
         self.before = {k: v[2] for k, v in now.items()}
         if self.before != old:
@@ -378,6 +379,13 @@ class Guard:
     def installing():
         try: return time.time() - os.stat("/var/lib/dpkg/status").st_mtime < 120 or any(read(f"/proc/{p}/comm").strip() == "dpkg" for p in os.listdir("/proc") if p.isdigit())
         except OSError: return False
+
+    @staticmethod
+    def company_rules(files):
+        """The strict rules change these files themselves. Only an administrator can write the mark, and only these files count."""
+        try: mark = os.stat("/run/@OS_ID@-strict-changed")
+        except OSError: return False
+        return mark.st_uid == 0 and time.time() - mark.st_mtime < 180 and all(re.fullmatch(r"/etc/pam\.d/(common-(auth|account|password|session|session-noninteractive)|su)|/etc/.*/@OS_ID@-strict\.(conf|sh)", f) for f in files)
 
     # Protections that were on and are now off
     def protections(self):

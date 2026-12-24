@@ -111,8 +111,14 @@ def people():
         if name in first and word[:1] == "$": yield name, last, days
 
 
+def mark():
+    """Tells Guard that these changes are ours, for 3 minutes. Not at every start, only when the rules are put on or off."""
+    if os.path.isdir("/run/systemd/system"): write("/run/@OS_ID@-strict-changed", f"{time.time()}\n")
+
+
 def on():
     keep = saved(); was = json.dumps(keep); first_time_over = os.path.exists(SAVED)
+    if not first_time_over: mark()
     for path, text in OWN.items(): write(path, text)
     for path, (lines, top) in ADDED.items(): add(path, lines, top)
     add(LOCKOUT, STRICT)
@@ -132,10 +138,12 @@ def on():
     login(True)
     if empty_passwords(False): keep["nullok"] = True
     if json.dumps(keep) != was or not first_time_over: write(SAVED, json.dumps(keep), 0o600)
+    if not first_time_over: mark()
+    run("/usr/libexec/@OS_ID@-boot-menu", "company")  # last, it takes the longest
 
 
 def off(usual=True):
-    keep = saved()
+    keep = saved(); mark()
     for path in OWN:
         if os.path.exists(path): os.unlink(path)
     if os.path.isdir(TMP) and not os.listdir(TMP): os.rmdir(TMP)
@@ -151,6 +159,7 @@ def off(usual=True):
     login(False)
     if keep.get("nullok"): empty_passwords(True)
     if os.path.exists(SAVED): os.unlink(SAVED)
+    mark(); run("/usr/libexec/@OS_ID@-boot-menu", "company-off")
 
 
 def login(strict):

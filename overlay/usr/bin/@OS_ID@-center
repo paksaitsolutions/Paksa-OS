@@ -121,6 +121,13 @@ def check_secure_boot():
     return WARN, "Secure Boot is off", "You can turn it on in your computer’s firmware (UEFI) settings.", None, None
 
 
+def check_boot_menu():
+    lock, window = read(f"/etc/default/grub.d/60-{OS_ID}-lock.cfg"), [f"/usr/libexec/{OS_ID}-boot-menu"]
+    if lock:
+        return GOOD, "Startup menu is locked", "Nobody can change how the computer starts" + (". Your company set this." if "# company" in lock else " without your password for it."), "Change", window
+    return INFO, "Startup menu is not locked", "Someone at your keyboard could become administrator while the computer starts.", "Lock", window
+
+
 def check_isolation():
     # The kernel can support it without any rules being loaded, so check both.
     if read("/sys/module/apparmor/parameters/enabled").strip() == "Y" and run("systemctl", "is-active", "apparmor").strip() == "active":
@@ -214,6 +221,7 @@ def check_boot():
 
 
 SECURITY = [check_guard, check_firewall, check_updates, check_isolation, check_secure_boot, check_malware, check_safe_dns, check_phone, check_usb, check_camera, check_encryption, check_restore]
+if not LIVE and os.path.exists("/boot/grub"): SECURITY.insert(SECURITY.index(check_secure_boot) + 1, check_boot_menu)
 if os.path.exists(LOGIN): SECURITY.insert(0, check_login)
 if os.path.exists(POLICY): SECURITY.insert(0, check_company)
 if os.path.exists(CONSOLE): SECURITY.insert(0, check_console)
@@ -279,7 +287,7 @@ class Center(QWidget):
             return self.tabs.setCurrentIndex(3)
         if not shutil.which(command[0]):
             return QMessageBox.warning(self, OS_NAME, f"{command[0]} is not installed. You can get it from Discover.")
-        if command[0] in ("pkexec", "powerprofilesctl"):
+        if command[0] in ("pkexec", "powerprofilesctl", f"/usr/libexec/{OS_ID}-boot-menu"):  # look again afterwards
             process = QProcess(self); process.finished.connect(self.refresh); process.start(command[0], command[1:])
         else:
             QProcess.startDetached(command[0], command[1:])

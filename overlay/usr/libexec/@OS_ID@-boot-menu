@@ -1,0 +1,107 @@
+#!/usr/bin/python3 -I
+"""Locks the menu that shows while the computer starts (GRUB). Otherwise anyone at the keyboard can change an entry there and become administrator.
+
+  (nothing)    the window
+  lock         with the password on standard input. The user name is admin
+  company      with a password that nobody knows, unless there is one already (strict company rules)
+  company-off  take that one away again, but keep an administrator's own
+  off          unlock
+Every system in the menu still starts without a password. It is needed to change an entry or for GRUB's command line."""
+import hashlib, os, re, secrets, subprocess, sys
+
+OS_NAME, OS_ID = "@OS_NAME@", "@OS_ID@"
+MENU, LOCK, SETTINGS = "/boot/grub/grub.cfg", f"/etc/grub.d/06_{OS_ID}-lock", f"/etc/default/grub.d/60-{OS_ID}-lock.cfg"
+
+
+def kind():
+    """own, company or nothing. Anyone may read this, not the password's hash."""
+    try:
+        with open(SETTINGS) as f: return "company" if "# company" in f.read() else "own"
+    except OSError: return ""
+
+
+# ---------- As administrator ----------
+def write(path, text, mode):
+    with open(os.open(path + "~", os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, mode), "w") as f: os.fchmod(f.fileno(), mode); f.write(text); f.flush(); os.fsync(f.fileno())
+    os.rename(path + "~", path)  # update-grub skips names with ~
+
+
+def renew():
+    p = subprocess.run(["update-grub"], capture_output=True, text=True, env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C.UTF-8"})
+    return "" if p.returncode == 0 else p.stderr.strip()[-400:] or "update-grub failed"
+
+
+def clear():
+    for path in (LOCK, SETTINGS, LOCK + "~", SETTINGS + "~"):
+        if os.path.exists(path): os.unlink(path)
+
+
+def lock(word, who):
+    if not os.path.exists(MENU): return "This computer has no startup menu of its own. Install the system first."
+    before = {p: open(p).read() if os.path.exists(p) else None for p in (LOCK, SETTINGS)}
+    salt, rounds = secrets.token_bytes(64), 30000; key = hashlib.pbkdf2_hmac("sha512", word.encode(), salt, rounds, 64)
+    write(LOCK, f'''#!/bin/sh
+# Made by {__file__}
+cat << 'EOF'
+set superusers="admin"
+password_pbkdf2 admin grub.pbkdf2.sha512.{rounds}.{salt.hex().upper()}.{key.hex().upper()}
+export superusers
+# Entries start without the password. Changing one asks for it.
+menuentry_id_option="--unrestricted $menuentry_id_option"
+EOF
+''', 0o700)
+    write(SETTINGS, f'''# {who}: the startup menu is locked. Made by {__file__}
+# Recovery entries give a command line as administrator without a password
+GRUB_DISABLE_RECOVERY=true
+# And so does the emergency shell when the disk is not found: restart instead
+GRUB_CMDLINE_LINUX="${{GRUB_CMDLINE_LINUX:+$GRUB_CMDLINE_LINUX }}panic=30"
+''', 0o644)
+    wrong = renew()
+    if wrong:
+        clear(); [write(p, text, 0o700 if p == LOCK else 0o644) for p, text in before.items() if text is not None]; renew()
+    return wrong
+
+
+def root(what):
+    if what == "lock":
+        word = sys.stdin.readline().rstrip("\n")
+        if not re.fullmatch(r"[ -~]{8,128}", word): return "The password needs at least 8 characters, and only letters without accents, digits and common signs."
+        return lock(word, "own")
+    if what == "company": return "" if kind() or not os.path.exists(MENU) else lock(secrets.token_urlsafe(48), "company")
+    if what == "off" or what == "company-off" and kind() == "company": clear(); return renew() if os.path.exists(MENU) else ""
+    return "" if what == "company-off" else __doc__
+
+
+# ---------- Window ----------
+def window():
+    from PyQt6.QtCore import QProcess
+    from PyQt6.QtGui import QIcon
+    from PyQt6.QtWidgets import QApplication, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QProgressBar, QPushButton, QVBoxLayout, QWidget
+
+    app = QApplication(sys.argv[:1]); app.setApplicationName(f"{OS_ID}-boot-menu"); app.setDesktopFileName(f"{OS_ID}-center"); app.setWindowIcon(QIcon(f"/usr/share/{OS_ID}/logo.svg"))
+    w = QWidget(); w.setWindowTitle("Startup menu"); w.setMinimumWidth(560); box = QVBoxLayout(w); box.setContentsMargins(24, 20, 24, 16); box.setSpacing(12)
+    title = QLabel("Lock the startup menu"); font = title.font(); font.setPointSize(16); font.setBold(True); title.setFont(font); box.addWidget(title)
+    for text in ("Someone at your keyboard can use the menu that shows while the computer starts to become administrator without your password. With a lock, changing how the computer starts needs a password. Starting it as usual does not.",
+                 "Write the password down and keep it in a safe place. You only need it for repairs. The user name there is <b>admin</b>, and the keyboard always works as a US English one.",
+                 "This does not protect files on a disk that someone takes out of the computer. Only disk encryption does."): label = QLabel(text); label.setWordWrap(True); box.addWidget(label)
+    now = kind(); word, again = QLineEdit(), QLineEdit(); form = QFormLayout(); box.addLayout(form); bar = QProgressBar(); bar.setRange(0, 0); bar.hide(); box.addWidget(bar); box.addStretch(1)
+    for label, field in (("New password" if now else "Password", word), ("Password again", again)): field.setEchoMode(QLineEdit.EchoMode.Password); form.addRow(label, field)
+    row = QHBoxLayout(); row.addStretch(1); off, on = QPushButton("Unlock"), QPushButton("Change password" if now == "own" else "Lock"); row.addWidget(off); row.addWidget(on); box.addLayout(row); off.setVisible(now == "own"); on.setDefault(True)
+
+    def start(what):
+        p = QProcess(w); on.setEnabled(False); off.setEnabled(False); bar.show()
+
+        def done(code, _status):
+            on.setEnabled(True); off.setEnabled(True); bar.hide(); wrong = bytes(p.readAllStandardError()).decode(errors="replace").strip()
+            if code == 0: QMessageBox.information(w, "Startup menu", "The startup menu is locked." if what == "lock" else "The startup menu is not locked any more."); w.close()
+            elif code != 126: QMessageBox.warning(w, "Startup menu", "Only an administrator of this computer can do this." if code == 127 else wrong or "This did not work.")  # 126: closed the question for the password
+        p.finished.connect(done); p.start("pkexec", [f"/usr/libexec/{OS_ID}-boot-menu", what]); p.write(word.text().encode() + b"\n" if what == "lock" else b""); p.closeWriteChannel()
+
+    def press():
+        if word.text() != again.text(): return QMessageBox.warning(w, "Startup menu", "The two passwords are not the same.")
+        if not re.fullmatch(r"[ -~]{8,128}", word.text()): return QMessageBox.warning(w, "Startup menu", "Use at least 8 characters, and only letters without accents, digits and common signs. Others can’t be typed in the startup menu.")
+        start("lock")
+    on.clicked.connect(press); off.clicked.connect(lambda: start("off")); [f.returnPressed.connect(on.click) for f in (word, again)]; w.show(); return app.exec()
+
+
+if __name__ == "__main__": sys.exit(root(sys.argv[1]) or 0 if len(sys.argv) == 2 else window())

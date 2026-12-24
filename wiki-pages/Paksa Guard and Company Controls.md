@@ -104,7 +104,7 @@ The [CIS Benchmark](https://www.cisecurity.org/benchmark/ubuntu_linux) is a list
 |---|---|---|---|
 | Paksa OS before this work | 269 | 96 | 28 |
 | Paksa OS now, for everyone | 304 | 63 | 26 |
-| With `SecurityLevel = strict` | 353 | 14 | 26 |
+| With `SecurityLevel = strict` | 354 | 13 | 26 |
 
 These are single checks on a running system in a virtual machine; one rule of the benchmark can have several. About 40 checks of services and of the rights of every file were done separately and are not in the table. Of those on level 1, only the one for the rsyslog service is not met. "Now, for everyone" leaves out what only a company needs, such as passwords that expire.
 
@@ -118,6 +118,8 @@ These are single checks on a running system in a virtual machine; one rule of th
 - Nobody becomes administrator with `su`, only with `sudo`. Only administrators schedule jobs with `cron` and `at`. Daily Jobs still work.
 - New files can't be read by other people on the computer. No program starts from `/tmp` or `/dev/shm`.
 - The computer passes no network traffic on: **no hotspot, and no network for virtual machines and containers.** Traffic with an impossible sender is dropped and recorded.
+- The startup menu is locked with a password that nobody knows, so nobody can change how the computer starts. An administrator can set their own in Center → Security → Startup menu, for repairs. Otherwise, repair a computer that no longer starts from the installation USB stick.
+- Guard records these changes as notices and not as attacks. Other changes at the same moment still raise the alarm.
 - Text consoles show a warning that activity may be monitored.
 
 The password rules are for local accounts; the domain decides for company accounts. What happens at the login when a domain password has expired is not tested yet.
@@ -128,7 +130,6 @@ Restart the computer after changing it. `standard` puts everything back. Try it 
 
 | Rule | Reason |
 |---|---|
-| Password for the boot menu (1.4.1) | You have to choose one. Until then, someone at the keyboard can change how the computer starts. Disk encryption, which the installer offers, protects the data |
 | Package sources over HTTPS (1.2.1.10) | Ubuntu's servers are used over HTTP. Every package list is signed and checked |
 | AIDE (6.3.1) | Paksa Guard compares the system's files with their packages every day |
 | rsyslog (6.1.1.1.3, 6.1.2) | Logs stay in the system journal, and `SendLogsTo` sends them on encrypted |
@@ -141,6 +142,14 @@ Restart the computer after changing it. `standard` puts everything back. Try it 
 Level 2 is for places that accept that things stop working. We did not aim for it: among others, it wants separate partitions, no printing, no Bluetooth, USB storage off (use `UsbStorage`) and a complete record of system calls.
 
 Check a computer yourself, without changing it: `sudo scripts/cis-check.sh`. The first lines of [the script](https://github.com/paksaitsolutions/Paksa-OS/blob/main/scripts/cis-check.sh) say what it needs.
+
+## Startup menu lock
+
+Without a lock, someone at the keyboard can change an entry of the menu that shows while the computer starts (GRUB), and become administrator without a password. **Center → Security → Startup menu → Lock** sets a password for that. This is for computers at home too.
+
+- The computer and other systems in the menu start as before, without the password. Changing an entry and GRUB's command line need it. The user name is `admin`, and the keyboard is a US English one there.
+- Recovery entries disappear from the menu, and the computer restarts instead of opening an emergency command line when it can't find its disk.
+- Someone who takes the disk out, or starts another system from a USB stick, can still read an unencrypted disk. Encrypt the disk in the installer, and set a password in the computer's firmware.
 
 ## Company logins (Active Directory)
 
