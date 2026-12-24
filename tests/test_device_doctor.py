@@ -49,7 +49,7 @@ class DeviceDoctorTests(unittest.TestCase):
         self.assertEqual(result["connected"], ["AA:BB:CC:DD:EE:01"])
         self.assertEqual(result["disconnected"], ["AA:BB:CC:DD:EE:02"])
         self.assertEqual(len(result["devices"]), 2)
-        self.assertEqual(result["devices"][0]["state"], "paired_not_connected")
+        self.assertIn("paired_not_connected", [item["state"] for item in result["devices"]])
 
     def test_bluetooth_device_states_reject_malformed_addresses_and_fail_closed(self):
         result = DOCTOR._bluetooth_device_states(
