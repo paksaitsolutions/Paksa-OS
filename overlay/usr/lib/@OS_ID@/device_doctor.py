@@ -281,6 +281,31 @@ def diagnose_devices():
     return {"printers": _printers(), "bluetooth": _bluetooth(), "scanners": _scanners()}
 
 
+
+def verify_repair(kind, result, action=None, queue_name=None):
+    """Verify a device repair from fresh read-only observations, never command exit status alone."""
+    if not isinstance(result, dict):
+        return False
+    printers = result.get("printers", {})
+    bluetooth = result.get("bluetooth", {})
+    if not isinstance(printers, dict) or not isinstance(bluetooth, dict):
+        return False
+    if kind == "cups":
+        return printers.get("service") == "active" and printers.get("scheduler_ready") is True
+    if kind == "bluetooth":
+        return bluetooth.get("service") == "active"
+    if kind == "bluetooth_radio":
+        if action == "device-doctor-bluetooth-unblock":
+            return bluetooth.get("rfkill_available") is True and bluetooth.get("soft_blocked") is False
+        if action == "device-doctor-bluetooth-power":
+            return bluetooth.get("controller_detected") is True and bluetooth.get("powered") == "yes"
+        return False
+    if kind == "queue":
+        disabled = printers.get("disabled_queues")
+        return (isinstance(queue_name, str) and bool(queue_name) and
+                isinstance(disabled, list) and queue_name not in disabled)
+    return False
+
 def format_device_diagnostics(result):
     printers, bluetooth = result.get("printers", {}), result.get("bluetooth", {})
     lines = ["PAKSA OS — DEVICE DOCTOR", "", "PRINTERS"]
