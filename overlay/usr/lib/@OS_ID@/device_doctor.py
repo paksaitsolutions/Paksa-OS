@@ -404,7 +404,7 @@ def _sane_backend_inventory(config_path="/etc/sane.d/dll.conf"):
     installed = set()
     for pattern in patterns:
         for path in glob.glob(pattern)[:200]:
-            match = re.search(r"libsane-([A-Za-z0-9_-]+)\\.so(?:\\..*)?$", os.path.basename(path))
+            match = re.search(r"libsane-([A-Za-z0-9_-]+)\.so(?:\..*)?$", os.path.basename(path))
             if match:
                 installed.add(match.group(1))
     enabled = []
