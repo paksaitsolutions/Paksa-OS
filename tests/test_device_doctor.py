@@ -513,4 +513,49 @@ class DeviceDoctorTests(unittest.TestCase):
         self.assertIn("not enough to identify which", guidance)
         self.assertIn("Firmware: not verified", guidance)
 
+    def test_usb_scanner_interface_inventory_detects_imaging_class_and_driver(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            interface = root / "1-3:1.0"
+            interface.mkdir()
+            (interface / "bInterfaceClass").write_text("06")
+            (interface / "bInterfaceSubClass").write_text("01")
+            (interface / "bInterfaceProtocol").write_text("01")
+            driver = root / "drivers" / "usbvision"
+            driver.mkdir(parents=True)
+            (interface / "driver").symlink_to(driver, target_is_directory=True)
+            result = DOCTOR._usb_scanner_interfaces(directory)
+        self.assertTrue(result["available"])
+        self.assertEqual(result["interfaces"], [{
+            "interface": "1-3:1.0", "subclass": "01", "protocol": "01", "driver": "usbvision"}])
+
+    def test_usb_scanner_interface_inventory_ignores_non_imaging_interfaces(self):
+        with tempfile.TemporaryDirectory() as directory:
+            interface = Path(directory) / "1-4:1.0"
+            interface.mkdir()
+            (interface / "bInterfaceClass").write_text("ff")
+            result = DOCTOR._usb_scanner_interfaces(directory)
+        self.assertTrue(result["available"])
+        self.assertEqual(result["interfaces"], [])
+
+    def test_usb_scanner_interface_inventory_handles_unavailable_sysfs(self):
+        result = DOCTOR._usb_scanner_interfaces("/path/that/does/not/exist")
+        self.assertFalse(result["available"])
+        self.assertEqual(result["interfaces"], [])
+
+    def test_scanner_guidance_explains_usb_hardware_without_sane_backend(self):
+        guidance = DOCTOR.scanner_setup_guidance({
+            "devices": [], "usb_devices": [], "usb_interface_scan_available": True,
+            "usb_scanner_interfaces": [{"interface": "1-3:1.0", "driver": None}]})
+        self.assertIn("USB imaging-class interface(s) detected", guidance)
+        self.assertIn("SANE has not exposed a usable scanner", guidance)
+        self.assertIn("does not prove scanner compatibility", guidance)
+
+    def test_scanner_guidance_caveats_when_no_standard_usb_interface_is_found(self):
+        guidance = DOCTOR.scanner_setup_guidance({
+            "devices": [], "usb_devices": [], "usb_interface_scan_available": True,
+            "usb_scanner_interfaces": []})
+        self.assertIn("No standard USB imaging-class interface was found", guidance)
+        self.assertIn("does not rule out vendor-specific USB protocols", guidance)
+
 if __name__ == "__main__": unittest.main()
