@@ -146,10 +146,27 @@ def usb_inventory(root="/sys/bus/usb/devices", resolve_alias=True):
                                "class_name": class_names.get(class_code, "other"),
                                "driver": driver or None, "candidate_modules": candidates,
                                "status": "bound" if driver else "unbound"})
+        authorized = read_text(os.path.join(base, "authorized"), 16)
+        configuration = read_text(os.path.join(base, "bConfigurationValue"), 16)
+        speed = read_text(os.path.join(base, "speed"), 16)
+        issues = []
+        if authorized == "0":
+            issues.append({"severity": "warning", "code": "usb_not_authorized",
+                           "detail": "The kernel reports this USB device as not authorized.",
+                           "action": "Review the system USB authorization policy before allowing this device."})
+        if configuration == "0":
+            issues.append({"severity": "notice", "code": "usb_not_configured",
+                           "detail": "The device currently reports no active USB configuration.",
+                           "action": "Reconnect it directly to another USB port and check whether the device initializes."})
+        if not interfaces:
+            issues.append({"severity": "notice", "code": "usb_no_interfaces",
+                           "detail": "No USB interfaces are currently exposed for this device.",
+                           "action": "Check the cable, port and device power; compare after reconnecting."})
         devices.append({"name": name, "vendor_id": vendor, "product_id": product_id,
                         "manufacturer": read_text(os.path.join(base, "manufacturer"), 160),
                         "product": read_text(os.path.join(base, "product"), 160),
-                        "interfaces": interfaces})
+                        "authorized": authorized or None, "configuration": configuration or None,
+                        "speed_mbps": speed or None, "issues": issues, "interfaces": interfaces})
         if len(devices) >= 40:
             break
     return {"available": True, "devices": devices,
@@ -170,6 +187,14 @@ def format_usb_inventory(result):
         lines.append("  {} [{}:{}] {}".format(device.get("name", "USB device"),
                      device.get("vendor_id", "????"), device.get("product_id", "????"),
                      label or "Unnamed device"))
+        details = []
+        if device.get("speed_mbps"): details.append(device["speed_mbps"] + " Mbit/s")
+        if device.get("authorized") is not None: details.append("authorized: " + device["authorized"])
+        if device.get("configuration") is not None: details.append("configuration: " + device["configuration"])
+        if details: lines.append("    " + " · ".join(details))
+        for issue in device.get("issues", []):
+            lines.append("    [{}] {}".format(issue.get("severity", "notice").upper(), issue.get("detail", "")))
+            lines.append("      Suggested check: " + issue.get("action", "Review the device documentation."))
         for interface in device.get("interfaces", []):
             driver = interface.get("driver")
             description = "{} interface {}".format(interface.get("class_name", "other"),
