@@ -28,7 +28,7 @@ class ApplicationCatalogue(unittest.TestCase):
                        "CATALOGUE_FILE": str(self.catalogue), "OPTIONAL_PACKAGES_FILE": str(self.packages),
                        "CATALOGUE_FIELDS": set("id name summary category package_id delivery source publisher license architecture permissions support_status".split())}
         start = TEXT.index("def load_application_catalogue")
-        end = TEXT.index("class Checker")
+        end = TEXT.index("\n\nPROTECT = {", start)
         exec(TEXT[start:end], self.module)
 
     def test_catalogue_loads_and_matches_allowlist(self):
