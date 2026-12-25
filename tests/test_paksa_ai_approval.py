@@ -1,5 +1,5 @@
 """Every way of asking Paksa AI for a change must lead to the approval question."""
-import ast, os, re, sys, types, unittest
+import ast, os, re, sys, types, unittest, unittest.mock
 from pathlib import Path
 ROOT = Path(__file__).parents[1]; A = ROOT / "overlay/usr/lib/paksa-ai"; sys.path.insert(0, str(A))
 import local_assistance as local
@@ -40,5 +40,15 @@ class Approval(unittest.TestCase):
     def test_window_uses_the_approval(self):
         source = (A / "paksa_ai.py").read_text(encoding="utf-8")
         self.assertIn("handle_local_command(prompt, approved=bool(action_request))", source)
+
+class SavedKeys(unittest.TestCase):
+    def test_looking_for_a_key_never_creates_a_password_store(self):
+        space = parts("saved_secret"); asked = []; Store = type("Keyring", (), {"__module__": "keyring.backends.SecretService"}); found = []
+        space.update(KEYRING_SERVICE="s", secure_keyring=lambda: Store(), keyring=types.SimpleNamespace(get_password=lambda *a: asked.append(a) or "key"))
+        fake = types.SimpleNamespace(dbus_init=lambda: types.SimpleNamespace(close=lambda: None), search_items=lambda c, a: iter(found))
+        with unittest.mock.patch.dict(sys.modules, secretstorage=fake):
+            self.assertIsNone(space["saved_secret"]("n")); self.assertEqual(asked, [])
+            found.append(1); self.assertEqual(space["saved_secret"]("n"), "key")
+        source = (A / "paksa_ai.py").read_text(encoding="utf-8"); self.assertEqual(source.count("keyring.get_password("), 1)
 
 if __name__ == "__main__": unittest.main()

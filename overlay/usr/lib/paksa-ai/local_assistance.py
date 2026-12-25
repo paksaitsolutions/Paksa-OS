@@ -192,6 +192,7 @@ def local_help_text():
         "• Folders: “open my Downloads”, “open Documents” or “open Desktop”.\n"
         "• File search: “find files named invoice” or “search my files for report”. Searches names only inside your home folder; hidden folders and symbolic links are skipped.\n"
         "• Maintenance: “check for updates” (read-only) or “open Software Center” to review them.\n"
+        "• Automations: “every Friday at 17:00 back up my files” or “when a PDF with invoice in the name arrives in Downloads, move it to Documents/Invoices”. “Show my automations” lists them.\n"
         "• File tools: use File tools for create, rename, move, Trash and undo.\n"
         "• Workflows: use Workflows to save and run approved routines from allowlisted apps.\n"
         "• Security: “review security alerts” and “review guard integrity” show read-only Guard information.\n"

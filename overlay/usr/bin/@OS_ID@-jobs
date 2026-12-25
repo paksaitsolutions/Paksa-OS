@@ -4,11 +4,13 @@
   (no option)   open the window
   --service     do the jobs that are turned on, until none is left
   --report      write the weekly report now
+  --check-up    check the computer, and show a notification if something is wrong
+  --try NUMBER  do what an automation does, now
 Every job is off until the user turns it on. Nothing is overwritten or deleted for good."""
 import contextlib, threading, datetime, fcntl, json, os, shutil, signal, subprocess, sys, tempfile, time
 
 sys.path.insert(0, "/usr/lib/@OS_ID@")
-import documents
+import automations, documents
 from documents import ending, free_name, move
 from maintenance import CACHE_DAYS, cache_plan, clean_cache, format_bytes
 from storage_tools import scan_storage
@@ -135,13 +137,13 @@ def old_downloads(days, now=None):
     return [e.path for p in places for e in plain_files(p) if now - e.stat(follow_symlinks=False).st_ctime >= days * 86400]
 
 
-def trash(paths):
+def trash(paths, note=None):
     from gi.repository import Gio, GLib
     done = 0
     for p in paths:
         try: Gio.File.new_for_path(p).trash(None); done += 1
         except GLib.Error as e: print(f"{p}: {e.message}", file=sys.stderr)
-    if done: remember("old", f"Moved {count(done, 'old download')} to Trash. You can restore them from there")
+    if done: remember("old", note or f"Moved {count(done, 'old download')} to Trash. You can restore them from there")
     return done
 
 
@@ -172,6 +174,18 @@ def looks_right(path):
     return b"\0" not in start or start.startswith((b"\xff\xfe", b"\xfe\xff"))  # text and csv
 
 
+def one_pdf(path):
+    """Makes a PDF next to a document or picture. Returns its path, or None if that is not possible."""
+    if ending(path) == "pdf": return path
+    if ending(path) not in TO_PDF: return None
+    where = os.path.dirname(path)
+    with tempfile.TemporaryDirectory(dir=where, prefix=".") as out:
+        try: made = looks_right(path) and (documents.searchable if ending(path) in documents.PICTURES else documents.office_to_pdf)(path, out)
+        except documents.Problem: made = None
+        if not made: return None
+        target = free_name(f"{where}/{os.path.splitext(os.path.basename(path))[0]}.pdf"); move(made, target); return target
+
+
 def make_pdfs():
     where = pdf_folder()
     if not where: return
@@ -179,12 +193,7 @@ def make_pdfs():
     for e in plain_files(where):
         # Wait until it has been left alone for a moment: it may still be copied, or be open in LibreOffice.
         if ending(e.name) not in TO_PDF or time.time() - e.stat(follow_symlinks=False).st_ctime < 10 or os.path.exists(f"{where}/.~lock.{e.name}#"): continue
-        with tempfile.TemporaryDirectory(dir=where, prefix=".") as out:
-            made = None
-            try:
-                if looks_right(e.path): made = (documents.searchable if ending(e.name) in documents.PICTURES else documents.office_to_pdf)(e.path, out)
-            except documents.Problem: pass
-            if made: move(made, free_name(f"{where}/{os.path.splitext(e.name)[0]}.pdf"))
+        made = one_pdf(e.path)
         keep = f"{where}/{'Originals' if made else 'Could not convert'}"
         os.makedirs(keep, exist_ok=True); move(e.path, free_name(f"{keep}/{e.name}")); (good if made else bad).append(e.name)
     if good:
@@ -193,16 +202,34 @@ def make_pdfs():
         remember("pdf", f"Could not convert: {', '.join(bad[:5])}"); tell("Could not make a PDF", f"{', '.join(bad[:5])}. The file may be damaged or have a password.", where)
 
 
+# ---------- Check-up ----------
+def protection():
+    """The security checks of the Center, as findings for a check-up."""
+    center = the_center(); return [("bad", c[1], c[2]) for c in (check() for check in center.SECURITY) if c[0] == center.WARN]
+
+
+def check_up():
+    """Looks at every part of the computer. Says something only if there is something to say."""
+    sys.path.append("/usr/lib/paksa-ai"); sys.dont_write_bytecode = True
+    from check_up import CHECKS, look
+    wrong = [(CHECKS[name][0], what, todo) for name, found in look(list(CHECKS), protection).items() for level, what, todo in found if level == "bad"]
+    remember("check", "Checked the computer: " + ("; ".join(f"{part}: {what}" for part, what, _ in wrong[:5]) if wrong else "everything looks fine"))
+    if wrong: tell(f"{count(len(wrong), 'thing')} on this computer {'needs' if len(wrong) == 1 else 'need'} attention", "\n".join(f"{part}: {what} {todo}" for part, what, todo in wrong[:3]), stay=True)
+
+
 # ---------- Weekly report ----------
+def the_center():
+    from importlib.machinery import SourceFileLoader
+    from importlib.util import module_from_spec, spec_from_loader
+    loader = SourceFileLoader("center", f"/usr/bin/{OS_ID}-center"); sys.dont_write_bytecode = True
+    center = module_from_spec(spec_from_loader("center", loader)); loader.exec_module(center); return center
+
+
 def report():
     """Writes a Word document about the last 7 days. Returns its path."""
     import glob, gzip, re, shutil
     import docx
-    from importlib.machinery import SourceFileLoader
-    from importlib.util import module_from_spec, spec_from_loader
-    loader = SourceFileLoader("center", f"/usr/bin/{OS_ID}-center"); sys.dont_write_bytecode = True
-    center = module_from_spec(spec_from_loader("center", loader)); loader.exec_module(center)
-    today = datetime.date.today(); since = time.time() - 7 * 86400
+    center = the_center(); today = datetime.date.today(); since = time.time() - 7 * 86400
     page = docx.Document(); page.add_heading(f"{OS_NAME} weekly report", 0)
     page.add_paragraph(f"Computer: {os.uname().nodename}\n{today - datetime.timedelta(7):%d %B %Y} to {today:%d %B %Y}")
 
@@ -311,14 +338,24 @@ def tick(now=None):
     return any(s[k]["on"] for k in ("sort", "old", "pdf", "report", "cache")) or bool(waiting)
 
 
+def ourselves():
+    import types
+    return types.SimpleNamespace(**globals())
+
+
 def service():
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-    while True:
-        try: busy = tick()
+    runner, busy, minute = automations.Runner(automations.load(), ourselves()), True, None
+
+    def safely(work):
+        try: return work()
         except Exception as e:  # one job that fails must not stop the others for good
-            print(f"<3>{type(e).__name__}: {e}", file=sys.stderr, flush=True); busy = True
-        if not busy: return
-        time.sleep(60 - time.time() % 60)
+            print(f"<3>{type(e).__name__}: {e}", file=sys.stderr, flush=True); return True
+    while True:
+        if minute != time.time() // 60: minute = time.time() // 60; busy = safely(tick)
+        if runner.rules: safely(runner.look)
+        if not busy and not runner.rules: return
+        time.sleep(min(5 if runner.busy else 60, 60 - time.time() % 60))
 
 
 # ---------- Window ----------
@@ -353,7 +390,7 @@ def window():
     s = settings(); tabs = Pages(); tabs.setWindowTitle("Paksa Maintenance & Daily Jobs"); tabs.resize(QSize(900, 640).boundedTo(app.primaryScreen().availableSize() - QSize(0, 40)))
 
     def store():
-        save(CONFIG, s); subprocess.Popen(["systemctl", "--user", "restart", f"{OS_ID}-jobs.service"]).wait()
+        save(CONFIG, s); automations.restart()
 
     def ask(text): return QMessageBox.question(tabs, "Daily jobs", text) == QMessageBox.StandardButton.Yes
     def say(text): QMessageBox.information(tabs, "Daily jobs", text)
@@ -363,7 +400,7 @@ def window():
     def sort_now():
         plan = sort_plan(0)
         if not plan: return say("There is nothing to sort in Downloads.")
-        if ask(f"Sort {count(len(plan), 'file')} into folders? You can undo this in History.\n\n{names([p for p, _ in plan])}"): sort_downloads(plan); show_history(); tabs.setCurrentIndex(2)
+        if ask(f"Sort {count(len(plan), 'file')} into folders? You can undo this in History.\n\n{names([p for p, _ in plan])}"): sort_downloads(plan); show_history(); tabs.setCurrentIndex(tabs.history)
 
     def old_now():
         paths = old_downloads(s["old"]["days"])
@@ -436,6 +473,9 @@ def window():
     box.addStretch(1); area = QScrollArea(); area.setWidgetResizable(True); area.setFrameShape(QFrame.Shape.NoFrame); area.setWidget(page)
     tabs.addTab(area, QIcon.fromTheme("view-calendar-tasks"), "Jobs")
 
+    import automations_window
+    tabs.addTab(automations_window.page(tabs, automations.restart), QIcon.fromTheme("system-run"), "Automations")
+
     page2 = QWidget(); box2 = QVBoxLayout(page2); box2.setContentsMargins(24, 20, 24, 16); listing = QListWidget(); listing.setAccessibleName("Reminders")
     text = QLineEdit(); text.setPlaceholderText("What do you want to be reminded of?"); text.setMaxLength(150)
     soon = datetime.datetime.now() + datetime.timedelta(hours=1); when = QTimeEdit(QTime(soon.hour, 0)); when.setAccessibleName("Time")
@@ -485,7 +525,7 @@ def window():
             say(f"{count(put, 'file')} went back." + (f" {count(left, 'file')} could not, because you changed or moved something since." if left else ""))
     past.currentItemChanged.connect(lambda item, _: back.setEnabled(bool(item and (item.data(Qt.ItemDataRole.UserRole) or (0, False))[1])))
     back.clicked.connect(undo_selected); box3.addWidget(past, 1); box3.addWidget(back, 0, Qt.AlignmentFlag.AlignLeft)
-    tabs.addTab(page3, QIcon.fromTheme("view-history"), "History"); tabs.currentChanged.connect(lambda i: show_history() if i == 2 else None); show_history()
+    tabs.history = tabs.stack.count(); tabs.addTab(page3, QIcon.fromTheme("view-history"), "History"); tabs.currentChanged.connect(lambda i: show_history() if i == tabs.history else None); show_history()
 
     page4 = QWidget(); box4 = QVBoxLayout(page4); box4.setContentsMargins(24, 20, 24, 16); box4.setSpacing(12)
     heading = QLabel("Storage & maintenance"); font = heading.font(); font.setPointSize(16); font.setBold(True); heading.setFont(font); box4.addWidget(heading)
@@ -1044,6 +1084,10 @@ if __name__ == "__main__":
     match sys.argv[1:]:
         case ["--service"]: service()
         case ["--report"]: print(report())
+        case ["--check-up"]: check_up()
+        case ["--try", number]:
+            for rule in automations.load():
+                if str(rule["id"]) == number: automations.carry_out({**rule, "tried": True}, [], ourselves())
         case ["--tell", title, text, path, stay]: show(title, text, path, stay)
         case []: sys.exit(window())
         case _: sys.exit(__doc__)

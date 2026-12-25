@@ -172,3 +172,23 @@ All checks are read-only. Paksa does not modify firmware, charging thresholds, p
 ## Software and Package Diagnostics
 
 The **Software Diagnostics** tab performs read-only checks of unfinished dpkg operations, APT dependency consistency, configured repository definitions and a simulated dependency repair using local package indexes. It reports whether a simulation proposes installs, configuration changes or removals; proposed removals receive a clear warning. It does not run a real repair, download packages, alter repository configuration or display repository URLs and credentials. The **Open Discover Software Center** button hands package management to KDE Discover for user-reviewed actions.
+
+## Automations: when this happens, do that
+
+Automations are the user's own rules. Open **Daily jobs → Automations**, choose a ready-made one, build one from lists, or describe it in plain words. Paksa AI understands the same sentences and asks before it creates a rule.
+
+Examples:
+
+- "When a PDF with invoice in the name arrives in Downloads, move it to Documents/Invoices by year"
+- "When I connect a USB drive, back up my files"
+- "Every weekday at 9:00 open my mail"
+- "When the battery is below 20%, save power"
+
+What a rule can and cannot do:
+
+- It has no commands or scripts, and opens only apps that belong to the system.
+- It works only in the home folder. Hidden folders and links that lead out of the home folder are refused.
+- It never replaces a file. Moved files can be put back in History.
+- It counts from the moment it is made or changed: files that were already there are left alone.
+- If a file cannot be checked for viruses, the user is told so, and the following steps are not done.
+- If the computer was off at the planned time, backups, sorting and check-ups follow up to 12 hours later. A message, an app or a screen lock follows at most half an hour later.

@@ -157,6 +157,22 @@ def secure_keyring():
     return backend
 
 
+def saved_secret(name):
+    """A saved key, or None. Looks first whether there is one: asking the password store straight away
+    would let it show “Choose password for new keyring” and freeze this window until that is answered."""
+    backend = secure_keyring()
+    stores = getattr(backend, 'backends', None) or [backend]
+    if all('SecretService' in type(store).__module__ for store in stores):
+        import secretstorage
+        connection = secretstorage.dbus_init()
+        try:
+            if next(iter(secretstorage.search_items(connection, {'service': KEYRING_SERVICE, 'username': name})), None) is None:
+                return None
+        finally:
+            connection.close()
+    return keyring.get_password(KEYRING_SERVICE, name)
+
+
 def _safe_home_path(path):
     """Resolve a user-selected path and reject anything outside the home directory."""
     home = os.path.realpath(os.path.expanduser('~'))
@@ -1622,8 +1638,7 @@ class SettingsDialog(QDialog):
         self.api_key.setEchoMode(QLineEdit.EchoMode.Password)
         self.api_key.setPlaceholderText('Optional: your personal OpenAI API key')
         try:
-            secure_keyring()
-            self.api_key.setText(keyring.get_password(KEYRING_SERVICE, KEYRING_USERNAME) or '')
+            self.api_key.setText(saved_secret(KEYRING_USERNAME) or '')
         except Exception:
             self.api_key.setPlaceholderText('Unlock your desktop keyring before saving a key')
         form = QFormLayout()
@@ -2657,6 +2672,8 @@ def handle_local_command(text, approved=False):
         return True, _format_paksa_guard_incident_report()
     if command in ('review guard integrity', 'check guard log integrity', 'show guard verification status', 'review remote guard anchoring'):
         return True, _paksa_guard_integrity_note()
+    if re.fullmatch(r'(?:show |list |what are )?(?:me )?(?:my |all )*automations\??', command):
+        return True, list_automations()
     if command in ('help', 'what can you do', 'what can paksa ai do', 'show local commands'):
         return True, local_help_text()
     if command in ('system status', 'show system status', 'check system status', 'system info', 'computer status', 'device status', 'battery status', 'what is my battery level', 'how much disk space', 'how much ram', 'how is my computer'):
@@ -2880,6 +2897,49 @@ def build_local_action_request(text):
     return None
 
 
+def _automations():
+    sys.path.insert(0, '/usr/lib/@OS_ID@')
+    try:
+        import automations
+    finally:
+        sys.path.pop(0)
+    return automations
+
+
+def automation_from_words(text):
+    """(rule, approval request, what was not understood) for “every Friday at 17:00 back up my files”. Nothing is saved yet."""
+    automations = _automations()
+    if not automations.looks_like_rule(text):
+        return None, None, ''
+    try:
+        rule = automations.from_words(text)
+    except automations.Mistake as exc:
+        return None, None, str(exc)
+    impact = automations.sentence(rule) + '\n\nThis computer then does it by itself. You can change it or turn it off in Daily jobs → Automations.'
+    if len(impact) > 400:   # the approval question must show all of it
+        return None, None, 'This is too long. Create it in Daily jobs → Automations.'
+    return rule, {'version': 1, 'action_id': 'automation.create', 'title': 'Create an automation', 'impact': impact}, ''
+
+
+def save_automation(rule):
+    """After approval. Returns the answer."""
+    automations = _automations()
+    try:
+        rule = automations.put(rule)
+    except (automations.Mistake, OSError) as exc:
+        return 'The automation could not be saved: ' + str(exc)
+    automations.restart(wait=False)
+    return 'Done. ' + automations.sentence(rule) + '\n\nYou find it in Daily jobs → Automations, and what it did in History.'
+
+
+def list_automations():
+    automations = _automations()
+    rules = automations.load()
+    if not rules:
+        return 'You have no automations yet. Just tell me what you want, for example: “' + '”, “'.join(automations.EXAMPLES[:3]) + '”.'
+    return 'Your automations:\n' + '\n'.join('• ' + automations.sentence(r) + ('' if r['on'] else ' (turned off)') for r in rules) + '\n\nChange them in Daily jobs → Automations.'
+
+
 def approve_local_action_request(parent, request):
     """Require a fresh, explicit user decision for a locally generated action preview."""
     if not isinstance(request, dict) or request.get('version') != 1:
@@ -2912,7 +2972,7 @@ def _chatgpt_token_key(client_id):
 def load_chatgpt_access_token(profile):
     secure_keyring()
     client_id = profile.get('client_id', '')
-    raw = keyring.get_password(KEYRING_SERVICE, _chatgpt_token_key(client_id))
+    raw = saved_secret(_chatgpt_token_key(client_id))
     if not raw:
         raise RuntimeError('The saved ChatGPT connection is missing from the secure keyring. Sign in again.')
     credentials = json.loads(raw)
@@ -4431,8 +4491,7 @@ class MainWindow(QMainWindow):
         if not answer:
             return
         try:
-            secure_keyring()
-            api_key = keyring.get_password(KEYRING_SERVICE, KEYRING_USERNAME)
+            api_key = saved_secret(KEYRING_USERNAME)
         except Exception as exc:
             QMessageBox.warning(self, 'Secure keyring unavailable', str(exc))
             return
@@ -4543,8 +4602,7 @@ class MainWindow(QMainWindow):
     def toggle_voice_conversation(self):
         if self.voice_session_worker is None:
             try:
-                secure_keyring()
-                api_key = keyring.get_password(KEYRING_SERVICE, KEYRING_USERNAME)
+                api_key = saved_secret(KEYRING_USERNAME)
             except Exception as exc:
                 QMessageBox.warning(self, 'Secure keyring unavailable', str(exc))
                 return
@@ -4732,8 +4790,7 @@ class MainWindow(QMainWindow):
             return
         if self.recorder is None:
             try:
-                secure_keyring()
-                api_key = keyring.get_password(KEYRING_SERVICE, KEYRING_USERNAME)
+                api_key = saved_secret(KEYRING_USERNAME)
             except Exception as exc:
                 QMessageBox.warning(self, 'Secure keyring unavailable', str(exc))
                 return
@@ -4859,6 +4916,19 @@ class MainWindow(QMainWindow):
         prompt = self.prompt.toPlainText().strip()
         if not prompt or (self.worker and self.worker.isRunning()):
             return
+        rule, rule_request, not_understood = (None, None, '') if planning else automation_from_words(prompt)
+        if rule:
+            _record_local_action_event(rule_request, 'requested')
+            approved = approve_local_action_request(self, rule_request)
+            _record_local_action_event(rule_request, 'approved' if approved else 'declined')
+            text = save_automation(rule) if approved else 'No automation was created.'
+            self.messages += local_exchange(prompt, text)
+            self.append('You', prompt)
+            self.append('Paksa AI — Automation', text)
+            self.prompt.clear()
+            self.status.setText('Automation created' if approved and text.startswith('Done') else 'No changes made')
+            self.persist_current_session()
+            return
         wanted = [] if planning else wanted_checks(prompt)
         if wanted:
             return self.check_up(prompt, wanted)
@@ -4909,8 +4979,7 @@ class MainWindow(QMainWindow):
             auth_type = 'chatgpt'
         else:
             try:
-                secure_keyring()
-                api_key = keyring.get_password(KEYRING_SERVICE, KEYRING_USERNAME)
+                api_key = saved_secret(KEYRING_USERNAME)
                 if api_key:
                     auth_type = 'api'
             except Exception:
@@ -4921,8 +4990,14 @@ class MainWindow(QMainWindow):
                 self.status.setText('Security analysis needs an explicit cloud connection')
                 self.prompt.clear()
                 return
-            self.messages += local_exchange(prompt, 'Free local mode can handle basic Paksa OS tasks. Type help to see commands.')
+            self.messages += local_exchange(prompt, not_understood or 'Free local mode can handle basic Paksa OS tasks. Type help to see commands.')
             self.append('You', prompt)
+            if not_understood:
+                self.append('Paksa AI — Automation not created', not_understood)
+                self.persist_current_session()
+                self.status.setText('No changes made')
+                self.prompt.clear()
+                return
             self.append('Paksa AI — Free local assistant',
                 'I can handle basic Paksa OS tasks locally without an API key. Type “help” to see available commands. For general AI chat, connect an eligible ChatGPT plan or add your own OpenAI API key in Settings.')
             self.persist_current_session()

@@ -136,6 +136,18 @@ Daily Jobs is an optional user-session service. Every job is off by default and 
 | Make PDFs | Converts supported documents, spreadsheets, presentations and pictures placed in Documents/Make PDF. Conversion runs in a Bubblewrap-restricted environment with no network and limited file access; originals are retained. |
 | Weekly report | Creates a DOCX summary of recent security findings, Guard events, installed updates, disk space and Daily Jobs activity. |
 | Reminders | Displays one-time, daily, weekday or selected-weekday notifications. |
+| Automations | The user's own rules: *when this happens, do that*. See below. |
+
+#### Automations: when this happens, do that
+
+Rules are made by choosing from lists, from a ready-made example, or in plain words, in Daily Jobs or by telling Paksa AI:
+
+> *“When a PDF with invoice in the name arrives in Downloads, move it to Documents/Invoices by year.”*
+> *“Every Friday at 17:00 back up my files.”* · *“When the battery is below 20%, save power.”*
+
+- **When:** a time, a new file in a folder, a USB drive, joining a network (or one never used before), low battery, the charger, a nearly full disk, logging in.
+- **Do:** check the file for viruses, move, copy, date or convert it to PDF, back up, sort Downloads, check the computer, open an app or folder, show a message, change power mode, colours or volume, lock the screen.
+- **Safe by design:** a rule cannot hold commands or scripts, opens only apps that belong to the system, works only in the home folder (hidden folders are refused), never replaces a file, and moved files can be put back from History. Sentences are understood on the computer itself, without an AI service. Paksa AI shows the rule and asks before it creates one.
 
 History is local and bounded. Sorting can be undone when the original and destination paths remain available. Trash items are restored through the desktop Trash. Daily Jobs does not silently overwrite files.
 
