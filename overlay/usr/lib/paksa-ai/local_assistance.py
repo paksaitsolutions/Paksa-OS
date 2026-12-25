@@ -66,7 +66,7 @@ def interpret_local_request(text):
     patterns = (
         r"(?:find|search for|locate) (?:the )?(?:file|files|folder|folders) (?:named |called )?(.+)",
         r"(?:find|search for|locate) (?:a )?(.+?) (?:file|document|folder)",
-        r"where (?:is|are) (?:my )?(?:file )?(.+)",
+        r"where (?:is|are) (?:my |the file |the folder |file )(.+)",  # not "where is Paris"
         r"search my files for (.+)",
     )
     for pattern in patterns:
@@ -75,7 +75,8 @@ def interpret_local_request(text):
             query = match.group(1).strip(" .!?")
             if 1 <= len(query) <= 100 and not any(ch in query for ch in ("/", "\\", "\x00")):
                 return {"kind": "search", "query": query}
-    app = re.fullmatch(r"(?:open|launch|start) (?:the )?([a-z0-9][a-z0-9 +_-]{0,60})", command)
+    # At most three words: "start a story about a cat" is a question for the AI, not an app
+    app = re.fullmatch(r"(?:open|launch|start) (?:the )?([a-z0-9][a-z0-9+_-]*(?: [a-z0-9][a-z0-9+_-]*){0,2})", command)
     if app:
         return {"kind": "command", "command": "open " + app.group(1).strip()}
     return None

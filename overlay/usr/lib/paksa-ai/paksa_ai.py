@@ -262,8 +262,8 @@ def _save_chat_session(session_id, messages):
             text_value = '\n'.join(parts)
         else:
             raise ValueError('Conversation contains an unsupported content format.')
-        if len(text_value) > 100000:
-            raise ValueError('A conversation message exceeds the 100,000-character limit.')
+        if len(text_value) > 200000:   # a PDF alone may give 120,000
+            raise ValueError('A conversation message exceeds the 200,000-character limit.')
         total_chars += len(text_value)
         if total_chars > 1000000:
             raise ValueError('Conversation text exceeds the 1,000,000-character limit.')
@@ -306,7 +306,7 @@ def _load_chat_session(session_id):
         if not isinstance(item, dict) or item.get('role') not in ('user', 'assistant'):
             raise ValueError('The saved local conversation contains an invalid message.')
         content = item.get('content')
-        if not isinstance(content, str) or len(content) > 100000:
+        if not isinstance(content, str) or len(content) > 200000:
             raise ValueError('The saved local conversation contains invalid text.')
         total_chars += len(content)
         if total_chars > 1000000:
@@ -621,6 +621,33 @@ class ConversationHistoryDialog(QDialog):
 
 
 
+class BackgroundTask(QThread):
+    done = pyqtSignal(object, object)
+
+    def __init__(self, work):
+        super().__init__()
+        self.work = work
+
+    def run(self):
+        try:
+            result, error = self.work(), None
+        except Exception as exc:
+            result, error = None, exc
+        self.done.emit(result, error)
+
+
+_background = set()
+
+
+def in_background(work, done):
+    """Run slow work without freezing the window, then call done(result, error)."""
+    task = BackgroundTask(work)
+    _background.add(task)   # must live until it is finished, even when its window is closed
+    task.done.connect(done)
+    task.finished.connect(lambda: _background.discard(task))
+    task.start()
+
+
 class ScriptReviewDialog(QDialog):
     """Review a user-selected script without executing or modifying it."""
     def __init__(self,parent=None):
@@ -652,8 +679,14 @@ class ScriptReviewDialog(QDialog):
             'Scripts (*.py *.sh *.bash *.zsh *.js *.mjs *.cjs *.ps1 *.bat *.cmd *.vbs *.rb *.pl *.php);;All files (*)'
         )
         if not path: return
+        self.review_button.setEnabled(False); self.save_button.setEnabled(False)
+        self.report.setPlainText('Reading the script and scanning it for viruses. This can take a minute…')
+        in_background(lambda: review_script_file(path), self.show_review)
+
+    def show_review(self, result, error):
+        self.review_button.setEnabled(True); self.report.clear()
         try:
-            result=review_script_file(path)
+            if error: raise error
             self.last_report=format_script_report(result)
             self.report.setPlainText(self.last_report)
             self.save_button.setEnabled(True)
@@ -671,8 +704,8 @@ class ScriptReviewDialog(QDialog):
         path,_=QFileDialog.getSaveFileName(self,'Save script security report','paksa-script-review.md','Markdown files (*.md)')
         if not path: return
         try:
-            with open(path,'w',encoding='utf-8') as output: output.write(self.last_report.rstrip()+'\\n')
-            QMessageBox.information(self,'Report saved','Saved the security review report to:\\n'+path)
+            with open(path,'w',encoding='utf-8') as output: output.write(self.last_report.rstrip()+'\n')
+            QMessageBox.information(self,'Report saved','Saved the security review report to:\n'+path)
         except OSError as exc: QMessageBox.warning(self,'Could not save report',explain_local_error(exc))
 
 
@@ -1173,8 +1206,8 @@ class FileToolsDialog(QDialog):
             if not executable:
                 raise RuntimeError(label + ' is not installed on this system.')
             preview = (
-                'Paksa AI will open the selected file with ' + label + '.\\n\\n'
-                + source + '\\n\\n'
+                'Paksa AI will open the selected file with ' + label + '.\n\n'
+                + source + '\n\n'
                 + 'The selected application will receive this file path. Paksa AI will not read, upload or modify the file.'
             )
             if QMessageBox.question(
@@ -2248,6 +2281,10 @@ def _system_status():
                 with open(base + '/type', 'r', encoding='utf-8') as source:
                     if source.read().strip() != 'Battery':
                         continue
+                if os.path.exists(base + '/scope'):
+                    with open(base + '/scope', 'r', encoding='utf-8') as source:
+                        if source.read().strip() == 'Device':
+                            continue  # the battery of a mouse or headset
                 with open(base + '/capacity', 'r', encoding='utf-8') as source:
                     percent = source.read().strip()
                 try:
@@ -2554,8 +2591,24 @@ def _format_paksa_guard_incident_report():
     return '\n'.join(lines)
 
 
-def handle_local_command(text):
-    """Only explicit, allowlisted desktop actions; never execute user-provided shell text."""
+def _missing_hardware(program):
+    """Say plainly what this computer does not have; its command would only wait or change a keyboard light."""
+    def empty(folder):
+        try:
+            return not os.listdir(folder)
+        except OSError:
+            return True
+    if program == 'bluetoothctl' and empty('/sys/class/bluetooth'):
+        return 'this computer reports no Bluetooth adapter.'
+    if program == 'brightnessctl' and empty('/sys/class/backlight'):
+        return 'the brightness of this screen can only be changed with the buttons on the screen itself.'
+    return ''
+
+
+def handle_local_command(text, approved=False):
+    """Only explicit, allowlisted desktop actions; never execute user-provided shell text.
+    Without the user's approval, nothing is changed, started or shown."""
+    refused = (True, 'This action needs your approval first. Nothing was changed.')
     intent = interpret_local_request(text)
     if intent and intent['kind'] == 'search':
         try:
@@ -2621,8 +2674,8 @@ def handle_local_command(text):
         'lock screen': (['loginctl', 'lock-session'], 'Locking the screen.'),
         'lock my computer': (['loginctl', 'lock-session'], 'Locking the screen.'),
         'lock my screen': (['loginctl', 'lock-session'], 'Locking the screen.'),
-        'brightness up': (['brightnessctl', 'set', '+5%'], 'Screen brightness increased by 5%.'),
-        'brightness down': (['brightnessctl', 'set', '5%-'], 'Screen brightness decreased by 5%.'),
+        'brightness up': (['brightnessctl', '--class=backlight', 'set', '+5%'], 'Screen brightness increased by 5%.'),
+        'brightness down': (['brightnessctl', '--class=backlight', 'set', '5%-'], 'Screen brightness decreased by 5%.'),
     }
     if command in commands:
         action, response = commands[command]
@@ -2632,6 +2685,8 @@ def handle_local_command(text):
         except Exception as exc:
             return True, 'Could not read Wi-Fi status: ' + str(exc)
     elif command in ('bluetooth status', 'check bluetooth'):
+        if _missing_hardware('bluetoothctl'):
+            return True, 'Bluetooth: ' + _missing_hardware('bluetoothctl')
         try:
             output = _run_local_command(['bluetoothctl', 'show'])
             state = next((line.strip() for line in output.splitlines() if 'Powered:' in line), 'Power state unavailable')
@@ -2661,6 +2716,8 @@ def handle_local_command(text):
         except Exception as exc:
             return True, 'Could not check updates: ' + str(exc)
     elif command in ('open software center', 'open updates', 'manage updates'):
+        if not approved:
+            return refused
         app = LOCAL_APPS['software center']
         executable = shutil.which(app[0])
         if not executable:
@@ -2674,6 +2731,8 @@ def handle_local_command(text):
     else:
         notification = re.fullmatch(r'(?:notify me|show notification|send notification)\s+(.+)', text.strip(), re.IGNORECASE)
         if notification:
+            if not approved:
+                return refused
             message = notification.group(1).strip()
             if not message:
                 return True, 'Please include a short notification message.'
@@ -2694,7 +2753,11 @@ def handle_local_command(text):
             return False, ''
         app_name = match.group(1).strip()
         if app_name not in LOCAL_APPS:
+            if len(app_name.split()) > 3 or re.search(r'\bstart\b', text.lower()):
+                return False, ''  # more likely a question
             return True, 'I can open these installed apps: ' + ', '.join(sorted(LOCAL_APPS)) + '.'
+        if not approved:
+            return refused
         action = LOCAL_APPS[app_name]
         executable = shutil.which(action[0])
         if not executable:
@@ -2707,6 +2770,11 @@ def handle_local_command(text):
             return True, 'Opened ' + app_name + '.'
         except OSError as exc:
             return True, 'Could not open ' + app_name + ': ' + str(exc)
+    if not approved:
+        return refused
+    missing = _missing_hardware(action[0])
+    if missing:
+        return True, 'Could not do this: ' + missing
     try:
         _run_local_command(action)
         return True, response
@@ -3017,24 +3085,32 @@ def _security_audit():
         except (RuntimeError, OSError, subprocess.TimeoutExpired):
             return None
 
-    firewall = check(['ufw', 'status'])
-    if firewall is None:
-        findings.append(('UNKNOWN', 'Host firewall', 'UFW status could not be read; verify the active firewall manually.'))
-    elif re.search(r'^Status:\s*active\s*$', firewall, re.I | re.M):
-        findings.append(('PASS', 'Host firewall', 'UFW reports active.'))
-    elif re.search(r'^Status:\s*inactive\s*$', firewall, re.I | re.M):
-        findings.append(('WARN', 'Host firewall', 'UFW reports inactive. Review firewall policy before enabling it; remote access rules matter.'))
-    else:
-        findings.append(('REVIEW', 'Host firewall', firewall[:350].replace('\n', ' ')))
+    def read(path):
+        try:
+            with open(path, 'r', encoding='utf-8', errors='replace') as source:
+                return source.read(20000)
+        except OSError:
+            return ''
 
-    apparmor = check(['aa-status'])
-    if apparmor is None:
-        findings.append(('WARN', 'AppArmor', 'AppArmor status could not be verified.'))
-    elif re.search(r'profiles are in enforce mode', apparmor, re.I):
-        line = next((line.strip() for line in apparmor.splitlines() if 'profiles are in enforce mode' in line), 'Enforcement is reported.')
-        findings.append(('PASS', 'AppArmor', line))
+    def state(unit):   # is-active answers with an exit code that is not 0 for everything but "active"
+        try:
+            return subprocess.run(['systemctl', 'is-active', unit], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10, check=False).stdout.strip()
+        except (OSError, subprocess.TimeoutExpired):
+            return ''
+
+    # "ufw status" and "aa-status" answer only the administrator; these files are open to everyone.
+    settings, service = read('/etc/ufw/ufw.conf'), state('ufw')
+    if re.search(r'^ENABLED=yes\s*$', settings, re.I | re.M) and service == 'active':
+        findings.append(('PASS', 'Host firewall', 'The firewall is on.'))
+    elif settings:
+        findings.append(('WARN', 'Host firewall', 'The firewall is off. Turn it on in Paksa OS Center → Security.'))
     else:
-        findings.append(('REVIEW', 'AppArmor', 'AppArmor responded, but enforce-mode status needs review.'))
+        findings.append(('UNKNOWN', 'Host firewall', 'The firewall settings could not be read.'))
+
+    if read('/sys/module/apparmor/parameters/enabled').strip() == 'Y' and state('apparmor') == 'active':
+        findings.append(('PASS', 'AppArmor', 'App protection is on.'))
+    else:
+        findings.append(('WARN', 'AppArmor', 'App protection is not on. Turn it on in Paksa OS Center → Security.'))
 
     secure_boot = check(['mokutil', '--sb-state'])
     if secure_boot is None:
@@ -3054,8 +3130,8 @@ def _security_audit():
     else:
         findings.append(('WARN', 'Automatic updates', 'apt-daily-upgrade.timer reports: ' + updates.strip()[:120]))
 
-    ssh = check(['systemctl', 'is-active', 'ssh'])
-    if ssh is None:
+    ssh = state('ssh')
+    if not ssh:
         findings.append(('UNKNOWN', 'SSH service', 'Could not determine whether the SSH service is active.'))
     elif ssh.strip() == 'active':
         findings.append(('REVIEW', 'SSH service', 'SSH service is active. Confirm that remote access is intentional and secured.'))
@@ -3102,7 +3178,7 @@ class SecurityCheckDialog(QDialog):
         self.report = QPlainTextEdit()
         self.report.setReadOnly(True)
         self.report.setPlaceholderText('Run a read-only security posture check.')
-        run_button = QPushButton('Run security check')
+        run_button = self.run_button = QPushButton('Run security check')
         copy_button = QPushButton('Copy report')
         close_button = QPushButton('Close')
         run_button.clicked.connect(self.run_check)
@@ -3122,11 +3198,12 @@ class SecurityCheckDialog(QDialog):
 
     def run_check(self):
         self.report.setPlainText('Checking local security posture…')
-        QApplication.processEvents()
-        try:
-            self.report.setPlainText(_security_audit())
-        except Exception as exc:
-            self.report.setPlainText('Security check could not complete: ' + str(exc))
+        self.run_button.setEnabled(False)
+        in_background(_security_audit, self.show_report)
+
+    def show_report(self, report, error):
+        self.run_button.setEnabled(True)
+        self.report.setPlainText('Security check could not complete: ' + str(error) if error else report)
 
 
 class WrappingRow(QLayout):
@@ -3734,8 +3811,8 @@ class MainWindow(QMainWindow):
                     raise ValueError('The export contains an unsupported message format.')
                 if not text_value.strip():
                     continue
-                if len(text_value) > 100000:
-                    raise ValueError('A message exceeds the 100,000-character safety limit.')
+                if len(text_value) > 200000:
+                    raise ValueError('A message exceeds the 200,000-character safety limit.')
                 total_chars += len(text_value)
                 if total_chars > 1000000:
                     raise ValueError('The conversation exceeds the 1,000,000-character safety limit.')
@@ -4725,7 +4802,10 @@ class MainWindow(QMainWindow):
         prompt = self.prompt.toPlainText().strip()
         if not prompt or (self.worker and self.worker.isRunning()):
             return
-        action_request = None if planning else build_local_action_request(prompt)
+        # "disable wifi" and "please mute" are other words for the same actions, and need the same approval
+        intent = None if planning else interpret_local_request(prompt)
+        spoken = intent['command'] if intent and intent['kind'] == 'command' else prompt
+        action_request = None if planning or (intent and intent['kind'] != 'command') else build_local_action_request(spoken)
         analyze_guard = not planning and re.sub(r'\s+', ' ', prompt.strip().lower()) in ('analyze security alerts', 'analyze paksa guard alerts', 'explain security alerts')
         security_context = _format_paksa_guard_alerts() if analyze_guard else ''
         if action_request:
@@ -4738,7 +4818,7 @@ class MainWindow(QMainWindow):
                 self.status.setText('Action cancelled — no changes made')
                 return
             _record_local_action_event(action_request, 'approved')
-        local_handled, local_answer = (False, '') if planning else handle_local_command(prompt)
+        local_handled, local_answer = (False, '') if planning else handle_local_command(prompt, approved=bool(action_request))
         if local_handled:
             if action_request:
                 failure_markers = ('could not ', 'not installed', 'unavailable', 'please include', 'limited to ')
@@ -4853,7 +4933,11 @@ def main():
     app.setDesktopFileName('paksa-ai')  # gives the window its own icon
     window = MainWindow()
     window.show()
-    return app.exec()
+    code = app.exec()
+    if _background:   # a virus scan is still busy: do not wait for it
+        QSettings('PaksaIT', 'PaksaAI').sync()
+        os._exit(code)
+    return code
 
 
 if __name__ == '__main__':

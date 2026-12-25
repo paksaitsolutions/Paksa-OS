@@ -11,6 +11,7 @@ class StartupDiagnosticsTests(unittest.TestCase):
         self.assertEqual(STARTUP._failed_units(r),["bar.mount","foo.service"])
     def test_boot_duration_parser(self):
         self.assertEqual(STARTUP._boot_duration("Startup finished in 2.1s (kernel) + 8.2s (userspace) = 10.3s"),10.3)
+        self.assertEqual(STARTUP._boot_duration("Startup finished in 52.608s (kernel) + 39.555s (userspace) = 1min 32.164s \ngraphical.target reached after 39.549s in userspace."),92.164)
         self.assertIsNone(STARTUP._boot_duration("unavailable"))
     def test_slow_unit_parser(self):
         self.assertEqual([x["unit"] for x in STARTUP._slow_units("2.1s NetworkManager.service\n1.2s app.scope")],["NetworkManager.service","app.scope"])

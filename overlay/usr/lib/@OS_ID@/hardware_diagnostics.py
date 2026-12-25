@@ -27,8 +27,10 @@ def cpu_info(root="/proc/cpuinfo"):
     text = read_text(root, 65536)
     result = {"model": "Not available", "logical_cores": 0}
     for line in text.splitlines():
+        # On Intel and AMD, "model : 6" stands above "model name : ..."
         if line.lower().startswith(("model name", "hardware", "model")) and ":" in line:
             value = line.split(":", 1)[1].strip()
+            if value.isdigit(): continue
             if value and result["model"] == "Not available": result["model"] = value[:160]
         if line.lower().startswith("processor") and ":" in line: result["logical_cores"] += 1
     return result
@@ -53,6 +55,7 @@ def battery_info(root="/sys/class/power_supply"):
     for name in names:
         base = os.path.join(root, name)
         if read_text(os.path.join(base, "type")) != "Battery": continue
+        if read_text(os.path.join(base, "scope")) == "Device": continue  # the battery of a mouse, keyboard or headset
         capacity = read_int(os.path.join(base, "capacity"))
         status = read_text(os.path.join(base, "status")) or "Unknown"
         full = read_int(os.path.join(base, "energy_full")) or read_int(os.path.join(base, "charge_full"))
@@ -84,7 +87,43 @@ def temperatures(root="/sys/class/hwmon"):
     return readings[:40]
 
 
+def _udisks_health(answer):
+    """The health of each disk from the answer of the system's disk service, which needs no password."""
+    try: objects = json.loads(answer)["data"][0]
+    except (ValueError, KeyError, IndexError, TypeError): return []
+    if not isinstance(objects, dict): return []
+    prefix, value = "org.freedesktop.UDisks2.", lambda part, key: (part.get(key) or {}).get("data")
+    names = {}
+    for parts in objects.values():
+        block = parts.get(prefix + "Block")
+        if block and prefix + "Partition" not in parts:
+            names.setdefault(value(block, "Drive"), bytes(value(block, "Device") or []).rstrip(b"\0").decode("utf-8", "replace"))
+    disks = []
+    for path, parts in sorted(objects.items()):
+        drive, ata, nvme = (parts.get(prefix + name) or {} for name in ("Drive", "Drive.Ata", "NVMe.Controller"))
+        if not drive or value(drive, "Optical") or not value(drive, "Size"): continue
+        failing = None  # not reported, or not read yet
+        if value(ata, "SmartUpdated"): failing = value(ata, "SmartFailing")
+        elif value(nvme, "SmartUpdated"): failing = bool(value(nvme, "SmartCriticalWarning"))
+        details = [str(value(drive, "Model") or "Unknown model").strip()[:80],
+                   {True: "FAILING: copy your files to another disk now", False: "health check passed", None: "health not read yet, look again in ten minutes" if value(ata, "SmartSupported") or nvme else "reports no health information"}[failing]]
+        hours = (value(ata, "SmartPowerOnSeconds") or 0) // 3600 or value(nvme, "SmartPowerOnHours") or 0
+        if hours: details.append("{} hours in use".format(hours))
+        kelvin = value(ata, "SmartTemperature") or value(nvme, "SmartTemperature") or 0
+        if kelvin: details.append("{:.0f} °C".format(kelvin - 273.15))
+        disks.append({"device": names.get(path) or path.rsplit("/", 1)[-1], "detail": " · ".join(details),
+                      "status": {True: "warning", False: "healthy", None: "unknown"}[failing]})
+    return disks[:32]
+
+
 def disk_health():
+    try:
+        answer = subprocess.run(["busctl", "--json=short", "call", "org.freedesktop.UDisks2", "/org/freedesktop/UDisks2",
+                                 "org.freedesktop.DBus.ObjectManager", "GetManagedObjects"],
+                                capture_output=True, text=True, timeout=10, check=False)
+        devices = _udisks_health(answer.stdout)
+    except (OSError, subprocess.TimeoutExpired): devices = []
+    if devices: return {"status": "ok", "devices": devices, "detail": "Read from the system's disk service."}
     try:
         result = subprocess.run(["smartctl", "--scan-open"], capture_output=True, text=True, timeout=5, check=False)
     except (OSError, subprocess.TimeoutExpired):
@@ -123,7 +162,8 @@ def usb_inventory(root="/sys/bus/usb/devices", resolve_alias=True):
             continue
         interfaces = []
         for interface_name in names:
-            if not interface_name.startswith(name + ":"):
+            # The parts of the computer's own controller usb1 are called 1-0:1.0
+            if not interface_name.startswith((name[3:] + "-0:") if name.startswith("usb") else name + ":"):
                 continue
             interface = os.path.join(root, interface_name)
             class_code = read_text(os.path.join(interface, "bInterfaceClass"), 16).lower()
@@ -217,6 +257,7 @@ def camera_inventory(root="/sys/class/video4linux", dev_root="/dev"):
     """Inventory V4L2 camera nodes and driver/permission visibility without opening a stream."""
     try:
         names = sorted(name for name in os.listdir(root) if re.fullmatch(r"video[0-9]+", name))
+    except FileNotFoundError: names = []  # the folder is only there with a camera
     except OSError:
         return {"available": False, "devices": [],
                 "detail": "Video4Linux sysfs inventory is unavailable."}
@@ -290,8 +331,8 @@ def format_hardware(result):
     for item in result.get("temperatures", []):
         lines.append("  {} / {}: {} °C{}".format(item["device"], item["sensor"], item["celsius"], " · HIGH TEMPERATURE" if item["health"] == "warning" else " · elevated" if item["health"] == "notice" else ""))
     lines += ["", "DISK SMART HEALTH"]
-    disks = result.get("disks", [])
-    if not disks: lines.append("  SMART data unavailable. Install smartmontools or check device permissions and support.")
+    disks = result.get("disks", {}).get("devices", [])
+    if not disks: lines.append("  SMART data unavailable. No disk reported its health; disks in virtual machines and many USB sticks do not.")
     for item in disks: lines.append("  {} · {} · {}".format(item["device"], item["status"].upper(), item["detail"]))
     lines += ["", format_usb_inventory(result.get("usb", {})), "", format_camera_inventory(result.get("cameras", {})), "", "INTERPRETATION", "  SMART status is an overall device self-assessment, not a guarantee against failure.",
               "  Temperature thresholds are generic warnings; consult the hardware manufacturer for model-specific limits.",

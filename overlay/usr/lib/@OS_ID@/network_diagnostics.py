@@ -396,9 +396,9 @@ def format_diagnostics(result):
             lines.append("  {type} · {device}".format(**item))
     radio = result.get("wifi_radio", {})
     lines += ["", "WI-FI RADIO",
-              "  " + radio.get("status", "unknown").upper() +
-              " · software block: " + str(radio.get("soft_blocked", "unknown")) +
-              " · hardware block: " + str(radio.get("hard_blocked", "unknown"))]
+              "  No Wi-Fi adapter was reported." if radio.get("status", "unknown") != "ok" else
+              "  OK · software block: " + ("yes" if radio.get("soft_blocked") else "no") +
+              " · hardware block: " + ("yes" if radio.get("hard_blocked") else "no")]
     wifi_power = result.get("wifi_power", {})
     lines += ["", "WI-FI POWER",
               "  " + wifi_power.get("status", "unknown").upper() +

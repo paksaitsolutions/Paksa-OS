@@ -44,9 +44,47 @@ class HardwareDiagnosticsTests(unittest.TestCase):
             self.assertEqual(result[0]["celsius"], 91.0)
             self.assertEqual(result[0]["health"], "warning")
 
+    def test_processor_name_and_the_computer_s_own_usb_controllers(self):
+        with tempfile.TemporaryDirectory() as directory:
+            info = Path(directory) / "cpuinfo"; info.write_text("processor\t: 0\nmodel\t\t: 142\nmodel name\t: Intel(R) Core(TM) i5\n\nprocessor\t: 1\nmodel\t\t: 142\n")
+            self.assertEqual(HARDWARE.cpu_info(str(info)), {"model": "Intel(R) Core(TM) i5", "logical_cores": 2})
+            for name in ("usb1", "1-0:1.0", "1-1"): (Path(directory) / name).mkdir()
+            for name in ("usb1", "1-1"):
+                (Path(directory) / name / "idVendor").write_text("1d6b\n"); (Path(directory) / name / "idProduct").write_text("0002\n")
+            found = {x["name"]: [y["code"] for y in x["issues"]] for x in HARDWARE.usb_inventory(directory, False)["devices"]}
+        self.assertEqual(found, {"usb1": [], "1-1": ["usb_no_interfaces"]})
+
     def test_no_battery_is_not_a_fault(self):
         with tempfile.TemporaryDirectory() as directory:
             self.assertEqual(HARDWARE.battery_info(directory), [])
+
+    def test_disk_service_reports_health_without_a_password(self):
+        import json
+        p = "org.freedesktop.UDisks2."
+        def b(path, drive): return {p + "Block": {"Device": {"type": "ay", "data": [*path.encode(), 0]}, "Drive": {"type": "o", "data": drive}}}
+        def d(model, size=10**9, optical=False): return {p + "Drive": {"Model": {"type": "s", "data": model}, "Size": {"type": "t", "data": size}, "Optical": {"type": "b", "data": optical}}}
+        answer = json.dumps({"type": "a{oa{sa{sv}}}", "data": [{
+            "/b/sda1": {**b("/dev/sda1", "/d/A"), p + "Partition": {}}, "/b/sda": b("/dev/sda", "/d/A"), "/b/nvme0n1": b("/dev/nvme0n1", "/d/N"),
+            "/b/sr0": b("/dev/sr0", "/d/O"), "/d/O": d("DVD", 10**9, True), "/d/U": d("Stick"),
+            "/d/A": {**d("Old Disk"), p + "Drive.Ata": {"SmartUpdated": {"type": "t", "data": 5}, "SmartFailing": {"type": "b", "data": True}, "SmartPowerOnSeconds": {"type": "t", "data": 7200}}},
+            "/d/N": {**d("Fast Disk"), p + "NVMe.Controller": {"SmartUpdated": {"type": "t", "data": 5}, "SmartCriticalWarning": {"type": "as", "data": []}, "SmartTemperature": {"type": "q", "data": 313}}}}]})
+        disks = {x["device"]: x for x in HARDWARE._udisks_health(answer)}
+        self.assertEqual({k: v["status"] for k, v in disks.items()}, {"/dev/sda": "warning", "/dev/nvme0n1": "healthy", "U": "unknown"})
+        self.assertIn("2 hours in use", disks["/dev/sda"]["detail"]); self.assertIn("40 °C", disks["/dev/nvme0n1"]["detail"])
+        for wrong in ("", "{}", "[]", '{"data": []}', '{"data": [3]}'): self.assertEqual(HARDWARE._udisks_health(wrong), [])
+        report = HARDWARE.format_hardware({"disks": {"status": "ok", "devices": list(disks.values()), "detail": ""}})
+        self.assertIn("/dev/sda · WARNING · Old Disk · FAILING", report)
+
+    def test_report_shows_what_the_checks_really_return(self):
+        with patch.object(HARDWARE.subprocess, "run", side_effect=FileNotFoundError()):
+            self.assertIn("SMART data unavailable", HARDWARE.format_hardware(HARDWARE.collect_hardware()))
+
+    def test_battery_of_a_mouse_is_left_out(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for name, scope in (("BAT0", "System"), ("hidpp_battery_0", "Device")):
+                folder = Path(directory) / name; folder.mkdir()
+                for key, value in (("type", "Battery"), ("scope", scope), ("capacity", "50")): (folder / key).write_text(value + "\n")
+            self.assertEqual([x["name"] for x in HARDWARE.battery_info(directory)], ["BAT0"])
 
     def test_smart_scan_unavailable_is_handled(self):
         with patch.object(HARDWARE.subprocess, "run", side_effect=FileNotFoundError()):
@@ -56,7 +94,7 @@ class HardwareDiagnosticsTests(unittest.TestCase):
     def test_smart_health_status_is_parsed(self):
         scan = type("Result", (), {"stdout": "/dev/sda -d sat # drive\n", "returncode": 0})()
         check = type("Result", (), {"stdout": '{ "smart_status": {"passed": true} }', "returncode": 0})()
-        with patch.object(HARDWARE.subprocess, "run", side_effect=[scan, check]):
+        with patch.object(HARDWARE.subprocess, "run", side_effect=[FileNotFoundError(), scan, check]):
             result = HARDWARE.disk_health()
         self.assertEqual(result["devices"][0]["status"], "healthy")
 
@@ -135,7 +173,7 @@ class HardwareDiagnosticsTests(unittest.TestCase):
     def test_report_marks_missing_sensors_as_unavailable(self):
         report = HARDWARE.format_hardware({"cpu": {"model": "Test CPU", "logical_cores": 4},
             "memory": {"total_bytes": 1073741824, "available_bytes": 536870912, "used_percent": 50.0},
-            "batteries": [], "temperatures": [], "disks": []})
+            "batteries": [], "temperatures": [], "disks": {"status": "unavailable", "devices": [], "detail": ""}})
         self.assertIn("No battery detected", report)
         self.assertIn("No readable temperature sensors", report)
         self.assertIn("SMART data unavailable", report)
@@ -185,7 +223,9 @@ class HardwareDiagnosticsTests(unittest.TestCase):
         self.assertTrue(result["available"])
         self.assertEqual(result["devices"], [])
         self.assertIn("does not prove", HARDWARE.format_camera_inventory(result))
-        unavailable = HARDWARE.camera_inventory("/path/that/does/not/exist")
+        self.assertEqual(HARDWARE.camera_inventory("/path/that/does/not/exist")["devices"], [])
+        self.assertTrue(HARDWARE.camera_inventory("/path/that/does/not/exist")["available"])
+        unavailable = HARDWARE.camera_inventory(__file__)  # cannot be listed
         self.assertFalse(unavailable["available"])
         self.assertIn("could not be determined", HARDWARE.format_camera_inventory(unavailable))
 

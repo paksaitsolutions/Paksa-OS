@@ -16,6 +16,7 @@ if "--autostart" in sys.argv:
 
 from PyQt6.QtCore import QEvent, QFile, QFileSystemWatcher, Qt, QProcess, QThread, QSettings, QSize, pyqtSignal
 from PyQt6.QtGui import QIcon
+from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 from PyQt6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QDialog, QDialogButtonBox, QLabel, QListWidget, QMessageBox,
     QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QTabWidget, QToolButton, QVBoxLayout, QWidget)
 
@@ -570,6 +571,7 @@ class Center(QWidget):
             card = Card(self.launch); icon = {"critical": BAD, "warning": WARN}.get(e["level"], INFO)
             when = f"{datetime.datetime.fromtimestamp(e['time']):%d %B %Y, %H:%M}"
             decided = {"stop": " You closed it.", "continue": " You let it continue."}.get(e["decided"], "")
+            if decided: e = {**e, "text": e["text"].partition(" It is frozen. ")[0]}  # nothing is left to choose
             waiting = e["frozen"] and not e["decided"]
             card.show_result(icon, e["title"], f"{e['text']}{decided}\n{when}", "Stop it" if waiting else None, ["pkexec", HELPER, "guard-stop", str(e["id"])])
             card.text.setTextFormat(Qt.TextFormat.PlainText)
@@ -673,6 +675,10 @@ class Center(QWidget):
         left = [f for f in self.found if not QFile.moveToTrash(f)[0]]; self.trash.hide(); self.found = []
         self.log.setPlainText("These files could not be moved. Don’t open them:\n\n" + "\n".join(left) if left else "The files are in the Trash. Empty the Trash to delete them for good.")
 
+    def open_at(self, wanted):
+        if isinstance(wanted.get("page"), int): self.tabs.setCurrentIndex(wanted["page"])
+        if wanted.get("scan") is not None: self.tabs.setCurrentIndex(SECURITY_TAB); self.start_scan([str(p) for p in wanted["scan"]])
+
     def start_scan(self, paths=None):
         if self.scan and self.scan.state() != QProcess.ProcessState.NotRunning: return
         paths = paths or [run("xdg-user-dir", "DOWNLOAD").strip() or os.path.expanduser("~")]
@@ -738,14 +744,39 @@ def main():
         return notify("A USB device was blocked while you were away", f"{', '.join(n for n in names if n)}. If it is yours, unplug it and connect it again. If not, remove it.")
     app = QApplication(sys.argv[:1])
     app.setApplicationName(f"{OS_ID}-center"); app.setDesktopFileName(f"{OS_ID}-center"); app.setWindowIcon(QIcon(f"/usr/share/{OS_ID}/logo.svg"))
+    wanted = {"page": next((page for word, page in (("--security", SECURITY_TAB), ("--attacks", ATTACKS_TAB)) if word in sys.argv), None),
+              "scan": [os.path.abspath(p) for p in sys.argv[sys.argv.index("--scan") + 1:]] if "--scan" in sys.argv else None}
+    if hand_over(wanted): return 0
     window = Center(); window.welcome_new = "--autostart" in sys.argv
-    if "--security" in sys.argv: window.tabs.setCurrentIndex(SECURITY_TAB)
-    if "--attacks" in sys.argv: window.tabs.setCurrentIndex(ATTACKS_TAB)
-    window.show()
-    if "--scan" in sys.argv:
-        window.tabs.setCurrentIndex(SECURITY_TAB)
-        window.start_scan([os.path.abspath(p) for p in sys.argv[sys.argv.index("--scan") + 1:]])
+    server = listen(window); window.open_at(wanted); window.show()
     return app.exec()
+
+
+def meeting_place(): return os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}", f"{OS_ID}-center")
+
+
+def hand_over(wanted):
+    """Only one window: if there is one already, it comes to the front with what was asked for."""
+    line = QLocalSocket(); line.connectToServer(meeting_place())
+    if not line.waitForConnected(500): return False
+    line.write(json.dumps({**wanted, "token": os.environ.get("XDG_ACTIVATION_TOKEN", "")}).encode() + b"\n")
+    return line.waitForReadyRead(3000)  # a window that hangs does not answer: then open a new one
+
+
+def listen(window):
+    server = QLocalServer(window); server.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
+    def heard(line):
+        if not line.canReadLine(): return
+        try: wanted = json.loads(bytes(line.readLine())); token = str(wanted.pop("token", ""))
+        except (ValueError, AttributeError): return line.abort()
+        line.write(b"ok\n"); line.flush()
+        if token: os.environ["XDG_ACTIVATION_TOKEN"] = token
+        window.hide(); window.open_at(wanted); window.showNormal(); window.activateWindow()  # on Wayland only a window that opens may come to the front
+    def answer():
+        line = server.nextPendingConnection(); line.disconnected.connect(line.deleteLater); line.readyRead.connect(lambda: heard(line)); heard(line)
+    server.newConnection.connect(answer)
+    if not server.listen(meeting_place()): QLocalServer.removeServer(meeting_place()); server.listen(meeting_place())  # left by one that crashed
+    return server
 
 
 if __name__ == "__main__": sys.exit(main())

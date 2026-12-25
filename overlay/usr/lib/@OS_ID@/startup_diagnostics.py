@@ -13,8 +13,9 @@ def _failed_units(result):
     return sorted({f[0][:160] for line in result.get("stdout","").splitlines() if (f:=line.split()) and f[0].endswith((".service",".mount",".socket",".timer",".path",".target"))})[:40]
 
 def _boot_duration(text):
-    m=re.search(r"Startup finished in .*?=\s*(\d+(?:\.\d+)?)s",text or "")
-    return float(m.group(1)) if m else None
+    # "= 39.5s", but a slow start is "= 1min 32.164s"
+    m=re.search(r"Startup finished in .*?=\s*(?:(\d+)h\s*)?(?:(\d+)min\s*)?(\d+(?:\.\d+)?)s",text or "")
+    return int(m.group(1) or 0)*3600+int(m.group(2) or 0)*60+float(m.group(3)) if m else None
 
 def _slow_units(text,limit=8):
     out=[]
@@ -35,7 +36,7 @@ def collect_startup(autostart_entries=None):
     system=_run(["systemctl","list-units","--failed","--no-legend","--no-pager","--plain"])
     user=_run(["systemctl","--user","list-units","--failed","--no-legend","--no-pager","--plain"])
     timing=_run(["systemd-analyze","time"],5) if shutil.which("systemd-analyze") else {"returncode":None,"stdout":""}
-    blame=_run(["systemd-analyze","blame","--no-pager"]) if timing["returncode"]==0 else {"returncode":None,"stdout":""}
+    blame=_run(["systemd-analyze","blame","--no-pager"],20) if timing["returncode"]==0 else {"returncode":None,"stdout":""}
     mounts=_run(["findmnt","--verify","--tab-file","/etc/fstab"]) if shutil.which("findmnt") else {"returncode":None}
     return {"system_failed_units":_failed_units(system),"user_failed_units":_failed_units(user),"boot_time_available":timing["returncode"]==0,"boot_time_text":timing["stdout"].strip()[:500] if timing["returncode"]==0 else None,"boot_duration_seconds":_boot_duration(timing["stdout"]) if timing["returncode"]==0 else None,"slow_units":_slow_units(blame["stdout"]) if blame["returncode"]==0 else [],"fstab_check":"passed" if mounts["returncode"]==0 else ("issues" if mounts["returncode"] is not None else "unavailable"),"bootloader":_bootloader_inventory(),"autostart_entries":[x for x in (autostart_entries or []) if isinstance(x,dict)][:80]}
 

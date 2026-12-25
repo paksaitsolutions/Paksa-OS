@@ -24,8 +24,8 @@ class DeviceDoctorTests(unittest.TestCase):
         self.assertEqual(result["repair"], "device-doctor-cups-start")
         self.assertEqual(result["pending_jobs"], [])
 
-    def test_bluetooth_status_parsing_and_start_suggestion(self):
-        with patch.object(DOCTOR, "_service", return_value="inactive"), patch.object(DOCTOR, "_run") as run:
+    def test_bluetooth_status_parsing(self):
+        with patch.object(DOCTOR, "_service", return_value="active"), patch.object(DOCTOR, "_run") as run:
             run.side_effect = [
                 {"returncode": 0, "stdout": "Controller AA:BB:CC:DD:EE:FF test\nPowered: yes\n", "stderr": ""},
                 {"returncode": 0, "stdout": "Controller AA:BB:CC:DD:EE:FF test\n", "stderr": ""},
@@ -35,8 +35,38 @@ class DeviceDoctorTests(unittest.TestCase):
             result = DOCTOR._bluetooth()
         self.assertTrue(result["controller_detected"])
         self.assertEqual(result["powered"], "yes")
-        self.assertEqual(result["repair"], "device-doctor-bluetooth-start")
+        self.assertIsNone(result["repair"])
         self.assertEqual(len(result["paired_devices"]), 1)
+        self.assertIn("adapter_inventory_available", result)
+
+    def test_stopped_bluetooth_service_is_not_asked_and_started_only_with_an_adapter(self):
+        for adapter in (True, False):
+            with patch.object(DOCTOR, "_service", return_value="inactive"), patch.object(DOCTOR, "_run", return_value={"returncode": 0, "stdout": "", "stderr": ""}) as run, \
+                 patch.object(DOCTOR, "_bluetooth_adapter_inventory", return_value={"available": adapter, "adapters": []}):
+                result = DOCTOR._bluetooth()
+            self.assertNotIn("bluetoothctl", [call.args[0][0] for call in run.call_args_list])  # it would wait until the time is up
+            self.assertEqual(result["repair"], "device-doctor-bluetooth-start" if adapter else None)
+
+    def test_no_printers_yet_is_not_a_fault_and_connection_types_are_not_printers(self):
+        answers = {"-r": "scheduler is running\n", "-v": "network ipp\nserial serial:/dev/ttyS0?baud=115200\ndirect parallel:/dev/lp0\ndirect usb://HP/LaserJet\n"}
+        def run(args, timeout=6):
+            if args[:2] in (["lpstat", "-a"], ["lpstat", "-p"]):
+                return {"returncode": 1, "stdout": "no system default destination\n" if "-d" in args else "", "stderr": "lpstat: No destinations added.\n"}
+            return {"returncode": 0, "stdout": answers.get(args[1], "") if args[0] in ("lpstat", "lpinfo") else "", "stderr": ""}
+        with patch.object(DOCTOR, "_service", return_value="active"), patch.object(DOCTOR, "_run", side_effect=run):
+            result = DOCTOR._printers()
+        self.assertEqual(result["devices"], ["direct usb://HP/LaserJet"])
+        self.assertEqual(result["queues"], [])
+        self.assertTrue(result["acceptance_scan_available"])
+
+    def test_bluetooth_ids_are_the_adapter_s_and_not_the_usb_controller_s(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pci = Path(tmp) / "pci"; usb = pci / "usb1" / "1-7"; part = usb / "1-7:1.0"; part.mkdir(parents=True)
+            (Path(tmp) / "bluetooth" / "hci0").mkdir(parents=True); (Path(tmp) / "bluetooth" / "hci0" / "device").symlink_to(part)
+            for folder, name, value in ((pci, "vendor", "0x8086"), (pci, "device", "0xa36d"), (usb, "idVendor", "8087"), (usb, "idProduct", "0aaa")):
+                (folder / name).write_text(value + "\n")
+            adapter = DOCTOR._bluetooth_adapter_inventory(str(Path(tmp) / "bluetooth"))["adapters"][0]
+        self.assertEqual((adapter["vendor_id"], adapter["device_id"]), ("8087", "0aaa"))
 
     def test_bluetooth_device_states_distinguish_connected_and_disconnected(self):
         result = DOCTOR._bluetooth_device_states(
@@ -566,7 +596,7 @@ class DeviceDoctorTests(unittest.TestCase):
             config = Path(directory) / "dll.conf"
             config.write_text("# comment\nairscan\npixma # local\nairscan\ninvalid backend\n", encoding="utf-8")
             with patch.object(DOCTOR.glob, "glob", return_value=[str(library)]):
-                result = DOCTOR._sane_backend_inventory(str(config))
+                result = DOCTOR._sane_backend_inventory(str(config), directory + "/none")
         self.assertTrue(result["config_available"])
         self.assertEqual(result["installed_backends"], ["airscan"])
         self.assertEqual(result["enabled_backends"], ["airscan", "pixma"])

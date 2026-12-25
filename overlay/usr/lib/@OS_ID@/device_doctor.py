@@ -4,6 +4,7 @@ import os
 import re
 import shutil
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 
 
 def _run(args, timeout=6):
@@ -122,9 +123,12 @@ def _printers():
     jobs = _run(["lpstat", "-o"], timeout=6)
     devices = _run(["lpinfo", "-v"], timeout=8)
     models = _run(["lpinfo", "-m"], timeout=8)
-    queue_lines = [line.strip()[:240] for line in queues["stdout"].splitlines() if line.strip()][:40]
+    queue_lines = [line.strip()[:240] for line in queues["stdout"].splitlines()
+                   if line.strip() and line.strip() != "no system default destination"][:40]
     job_lines = [line.strip()[:240] for line in jobs["stdout"].splitlines() if line.strip()][:30]
-    device_lines = [line.strip()[:240] for line in devices["stdout"].splitlines() if line.strip()][:30]
+    # "network ipp" is only a way to connect, and serial and parallel ports are always listed: a printer has an address.
+    device_lines = [line.strip()[:240] for line in devices["stdout"].splitlines()
+                    if "://" in line and not line.split()[-1].startswith(("serial:", "parallel:"))][:30]
     queue_issues = _printer_queue_issues(queue_detail)
     disabled_queues = []
     for line in queue_detail["stdout"].splitlines():
@@ -138,7 +142,10 @@ def _printers():
     driverless_supported = any("everywhere" in line.lower() or "driverless" in line.lower()
                                for line in models["stdout"].splitlines())
     scheduler_ready = scheduler["returncode"] == 0 and "running" in scheduler["stdout"].lower()
-    acceptance = _printer_acceptance(_run(["lpstat", "-a"], timeout=6) if scheduler_ready else {"returncode": None, "stdout": ""})
+    accepting = _run(["lpstat", "-a"], timeout=6) if scheduler_ready else {"returncode": None, "stdout": ""}
+    if "no destinations added" in accepting.get("stderr", "").lower():
+        accepting = {"returncode": 0, "stdout": ""}  # no printer yet is no fault
+    acceptance = _printer_acceptance(accepting)
     usb_printer = _usb_printer_interfaces()
     usb_uri_detected = any(line.strip().split()[-1].lower().startswith("usb://")
                            for line in device_lines if line.strip())
@@ -203,12 +210,12 @@ def _bluetooth_adapter_inventory(root="/sys/class/bluetooth"):
         identity = {"vendor_id": None, "device_id": None, "manufacturer": None, "product": None}
         parent = device_path
         for _ in range(6):
-            for key, filename in (("vendor_id", "vendor"), ("device_id", "device"),
-                                  ("manufacturer", "manufacturer"), ("product", "product")):
-                if identity[key] is None:
-                    value = _read_sysfs(os.path.join(parent, filename))
-                    if value:
-                        identity[key] = value[:120]
+            for key, filenames in (("vendor_id", ("idVendor", "vendor")), ("device_id", ("idProduct", "device")),
+                                   ("manufacturer", ("manufacturer",)), ("product", ("product",))):
+                identity[key] = next((value[:120] for value in (_read_sysfs(os.path.join(parent, name))
+                                                                for name in filenames) if value), None)
+            if identity["vendor_id"]:
+                break  # further up is the USB controller, which is another device
             next_parent = os.path.dirname(parent)
             if next_parent == parent:
                 break
@@ -221,8 +228,13 @@ def _bluetooth_adapter_inventory(root="/sys/class/bluetooth"):
 
 def _bluetooth():
     service = _service("bluetooth.service")
-    show = _run(["bluetoothctl", "show"], timeout=5)
-    listed = _run(["bluetoothctl", "list"], timeout=5)
+    # Without its service, bluetoothctl waits for it until the time is up, every time.
+    ask = (lambda *words: _run(["bluetoothctl", *words], timeout=5)) if service == "active" else (
+        lambda *words: {"returncode": None, "stdout": "", "stderr": "The Bluetooth service is not running."})
+    show, listed = ask("show"), ask("list")
+    inventory = _bluetooth_adapter_inventory()
+    # The service only starts when there is an adapter
+    startable = service in ("inactive", "failed") and inventory["available"]
     rfkill = _run(["rfkill", "list", "bluetooth"], timeout=4)
     details = show["stdout"]
     controller = any(line.strip().startswith("Controller ") for line in listed["stdout"].splitlines())
@@ -236,8 +248,7 @@ def _bluetooth():
                          if line.strip().startswith("Discoverable:") and ":" in line), "unknown")
     pairable = next((line.split(":", 1)[1].strip().lower() for line in details.splitlines()
                      if line.strip().startswith("Pairable:") and ":" in line), "unknown")
-    paired = _run(["bluetoothctl", "devices", "Paired"], timeout=5)
-    connected = _run(["bluetoothctl", "devices", "Connected"], timeout=5)
+    paired, connected = ask("devices", "Paired"), ask("devices", "Connected")
     paired_lines = [line.strip()[:200] for line in paired["stdout"].splitlines() if line.strip()][:30]
     connection_health = _bluetooth_device_states(paired, connected)
     return {"service": service, "controller_detected": controller, "powered": powered, "discoverable": discoverable, "pairable": pairable,
@@ -250,8 +261,9 @@ def _bluetooth():
             "paired_device_states": connection_health["devices"],
             "connection_scan_available": connection_health["available"],
             "paired_not_connected": connection_health["disconnected"],
-            "service_repair": "device-doctor-bluetooth-start" if service in ("inactive", "failed") else None,
-            "repair": "device-doctor-bluetooth-start" if service in ("inactive", "failed") else None,
+            "adapter_inventory_available": inventory["available"], "adapters": inventory["adapters"],
+            "service_repair": "device-doctor-bluetooth-start" if startable else None,
+            "repair": "device-doctor-bluetooth-start" if startable else None,
             "radio_repair": ("device-doctor-bluetooth-unblock" if soft_state == "yes" else
                              "device-doctor-bluetooth-power" if controller and powered == "no" and soft_state == "no" else None)}
 
@@ -262,7 +274,9 @@ def bluetooth_pairing_guidance(bluetooth_status):
     """Explain pairing and connection recovery; pairing itself stays in KDE settings."""
     status = bluetooth_status if isinstance(bluetooth_status, dict) else {}
     lines = ["BLUETOOTH CONNECTION ASSISTANT", ""]
-    if status.get("service") != "active":
+    if status.get("service") != "active" and status.get("adapter_inventory_available") is False:
+        lines.append("1. This computer reports no Bluetooth adapter. If it has one, check the wireless switch or key, airplane mode and the BIOS/UEFI setting; otherwise a USB Bluetooth adapter adds it.")
+    elif status.get("service") != "active":
         lines.append("1. The Bluetooth service is not active. Use Start Bluetooth service with administrator approval, then run diagnostics again.")
     elif not status.get("controller_detected"):
         lines.append("1. No Bluetooth controller was detected. Check the adapter connection, USB port, airplane-mode switch and firmware support.")
@@ -397,7 +411,7 @@ def _usb_scanner_interfaces(root="/sys/bus/usb/devices"):
     return {"available": True, "interfaces": found[:20]}
 
 
-def _sane_backend_inventory(config_path="/etc/sane.d/dll.conf"):
+def _sane_backend_inventory(config_path="/etc/sane.d/dll.conf", config_folder="/etc/sane.d/dll.d"):
     """Report installed SANE backend libraries and configured backend names, read-only."""
     patterns = ("/usr/lib/sane/libsane-*.so*", "/usr/lib/*/sane/libsane-*.so*",
                 "/usr/local/lib/sane/libsane-*.so*", "/usr/local/lib/*/sane/libsane-*.so*")
@@ -409,15 +423,17 @@ def _sane_backend_inventory(config_path="/etc/sane.d/dll.conf"):
                 installed.add(match.group(1))
     enabled = []
     config_available = False
-    try:
-        with open(config_path, encoding="utf-8") as stream:
-            config_available = True
-            for raw in stream:
-                name = raw.split("#", 1)[0].strip()
-                if name and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", name) and name not in enabled:
-                    enabled.append(name)
-    except OSError:
-        pass
+    # Packages such as sane-airscan (network scanners) have a file of their own in dll.d
+    for path in [config_path, *sorted(glob.glob(os.path.join(config_folder, "*")))[:50]]:
+        try:
+            with open(path, encoding="utf-8", errors="replace") as stream:
+                config_available = True
+                for raw in stream:
+                    name = raw.split("#", 1)[0].strip()
+                    if name and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", name) and name not in enabled:
+                        enabled.append(name)
+        except OSError:
+            continue
     return {"config_available": config_available,
             "enabled_backends": enabled[:100],
             "installed_backends": sorted(installed)[:100]}
@@ -504,7 +520,10 @@ def launch_scanner_app():
 
 def diagnose_devices():
     """Collect bounded, local device status. Does not pair, scan, restart or alter devices."""
-    return {"printers": _printers(), "bluetooth": _bluetooth(), "scanners": _scanners()}
+    # At the same time: looking for network printers and scanners takes many seconds each
+    with ThreadPoolExecutor(3) as pool:
+        parts = {name: pool.submit(check) for name, check in (("printers", _printers), ("bluetooth", _bluetooth), ("scanners", _scanners))}
+        return {name: part.result() for name, part in parts.items()}
 
 
 
@@ -601,7 +620,7 @@ def format_device_diagnostics(result):
               "  " + str(bluetooth.get("adapter_detail", ""))]
     lines.append("  Kernel adapter and driver inventory:")
     if not bluetooth.get("adapter_inventory_available"):
-        lines.append("    Bluetooth sysfs inventory unavailable.")
+        lines.append("    This computer reports no Bluetooth adapter.")
     elif not bluetooth.get("adapters"):
         lines.append("    No HCI controller entries found in sysfs.")
     for adapter in bluetooth.get("adapters", [])[:8]:

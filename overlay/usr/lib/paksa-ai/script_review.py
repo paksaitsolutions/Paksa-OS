@@ -4,6 +4,8 @@ import hashlib, os, re, shutil, stat, subprocess
 MAX_SCRIPT_BYTES=1024*1024
 SCRIPT_EXTENSIONS={".py",".sh",".bash",".zsh",".js",".mjs",".cjs",".ps1",".bat",".cmd",".vbs",".rb",".pl",".php"}
 RULES=(
+ ("critical","Downloads a program and runs it at once, unseen",re.compile(r"(?i)(?:\b(?:curl|wget)\b[^|]*\|\s*(?:sudo\s+)?(?:(?:ba|da|z|k)?sh|python3?|perl)\b|(?:ba)?sh\s+(?:-c\s+[\"']?\$\(|<\()\s*(?:curl|wget)\b|\biex\b.{0,40}\b(?:downloadstring|irm|iwr)\b|\b(?:irm|iwr)\b[^|]*\|\s*iex\b)")),
+ ("critical","Gives someone else control over the network",re.compile(r"(?i)(?:/dev/(?:tcp|udp)/|\b(?:nc|ncat)\b.{0,60}\s-[a-z]*[ec]\b|\bsocat\b.{0,80}\bexec:)")),
  ("critical","Security control tampering",re.compile(r"(?i)\b(?:ufw\s+disable|systemctl\s+(?:stop|disable)\s+(?:apparmor|clamav|ufw)|setenforce\s+0|iptables\s+-F)\b")),
  ("high","Credential or secret access",re.compile(r"(?i)(?:/etc/shadow|\.ssh/id_(?:rsa|ed25519)|\.aws/credentials|login data|keyring\.get_password|credential files?)")),
  ("high","Persistence modification",re.compile(r"(?i)(?:/etc/systemd/system|/etc/cron|crontab\s|autostart|startup folder|\\currentversion\\run)")),
@@ -55,11 +57,12 @@ def _clamav_scan(path):
     executable=shutil.which("clamscan")
     if not executable: return {"status":"unavailable","detail":"ClamAV command-line scanner is not installed."}
     try:
-        result=subprocess.run([executable,"--no-summary","--infected","--no-follow-dir-symlinks","--no-follow-file-symlinks",path],
-            stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,timeout=60,check=False)
-    except subprocess.TimeoutExpired: return {"status":"error","detail":"ClamAV scan timed out after 60 seconds."}
+        result=subprocess.run([executable,"--no-summary","--infected","--follow-dir-symlinks=0","--follow-file-symlinks=0","--",path],
+            stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,timeout=300,check=False)   # reading its lists takes an old computer a minute
+    except subprocess.TimeoutExpired: return {"status":"error","detail":"ClamAV scan timed out after 5 minutes."}
     except OSError as exc: return {"status":"error","detail":str(exc)[:300]}
     detail=(result.stdout or result.stderr or "ClamAV returned no detail.").strip()[:1000]
+    if "No supported database files" in detail: return {"status":"unavailable","detail":"The virus lists are not downloaded yet. That happens by itself once this computer is on the internet."}
     if result.returncode==0: return {"status":"clean","detail":detail}
     if result.returncode==1: return {"status":"infected","detail":detail}
     return {"status":"error","detail":detail}

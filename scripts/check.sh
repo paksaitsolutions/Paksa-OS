@@ -30,7 +30,18 @@ while IFS= read -r f; do sh -n "$f" || fail "$f"; done < <(grep -rlE '^#! ?/bin/
 ! grep -rl --exclude-dir={.git,build,output} -e "BEGIN PGP PRIVATE KEY" . | grep -v "^./scripts/check.sh$" || fail "a private key is in the source. Remove it and make a new one"
 if python3 -c "import markdown" 2>/dev/null; then t=$(mktemp -d); scripts/build-site.py "$t" >"$t/log" || { cat "$t/log"; fail website; }; rm -r "${t:?}"; else echo "python3-markdown is not installed: website skipped"; fi
 grep -nF '\\n' tests/*.py && fail "a test uses \\\\n where the real program prints a new line"
-grep -nE 'set(Plain)?Text\(.*\\\\n' overlay/usr/bin/* && fail "a window would show \\n instead of a new line"
+python3 - <<'P' || fail "a window or file would show \\n instead of a new line"
+import ast, glob, sys   # a text with \\n in the source, other than one for re, sed or printf
+bad = 0
+for f in glob.glob("overlay/usr/bin/*") + glob.glob("overlay/usr/lib/*/*.py"):
+    text = open(f, encoding="utf-8").read()
+    if not (f.endswith(".py") or "python3" in text.split("\n")[0]): continue
+    for n in ast.walk(ast.parse(text)):
+        if isinstance(n, ast.Call) and getattr(n.func, "attr", getattr(n.func, "id", "")) in ("write", "setText", "setPlainText", "information", "warning", "critical", "question", "append"):
+            for c in ast.walk(n):
+                if isinstance(c, ast.Constant) and isinstance(c.value, str) and "\\n" in c.value: print(f"{f}:{c.lineno}"); bad = 1
+sys.exit(bad)
+P
 if python3 -c "import pyflakes" 2>/dev/null; then
   # Names that don't exist: Python only notices them when that line runs, so an app may not even open
   python3 - <<'P' || fail "undefined names"
