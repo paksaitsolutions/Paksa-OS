@@ -46,7 +46,8 @@ def locked(command, give, out=None, timeout=300, text=None, office=False):
         if os.path.islink(link): cmd += ["--symlink", os.readlink(link), link]
     cmd += ["--ro-bind-try", "/var/cache/fontconfig", "/var/cache/fontconfig", "--ro-bind-try", "/var/lib/ghostscript", "/var/lib/ghostscript"]
     for outside, inside in give.items(): cmd += ["--ro-bind", outside, inside]
-    if out: cmd += ["--bind", out, "/out"]
+    # Ghostscript has an AppArmor rule of its own, which lets it write only below a home folder.
+    if out: cmd += ["--bind", out, "/out", "--bind", out, f"{HOME}/out"]
     for name, value in {"HOME": HOME, "PATH": "/usr/bin", "LANG": os.environ.get("LANG", "C.UTF-8"), "OMP_THREAD_LIMIT": "1"}.items(): cmd += ["--setenv", name, value]
     with tempfile.TemporaryFile("w+") as f:
         if office:

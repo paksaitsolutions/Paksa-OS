@@ -42,7 +42,7 @@ def make_searchable(files, out, languages=None):
 
 def make_smaller(files, out):
     only_pdf(files[0])
-    done = locked(["gs", "-q", "-dSAFER", "-dBATCH", "-dNOPAUSE", "-sDEVICE=pdfwrite", "-dPDFSETTINGS=/ebook", "-sOutputFile=/out/result.pdf", inside(0)], {files[0]: inside(0)}, out)
+    done = locked(["gs", "-q", "-dSAFER", "-dBATCH", "-dNOPAUSE", "-sDEVICE=pdfwrite", "-dPDFSETTINGS=/ebook", f"-sOutputFile={HOME}/out/result.pdf", inside(0)], {files[0]: inside(0)}, out)
     if "password" in (done.stdout + done.stderr).lower(): raise Problem("It has a password. Remove the password first.")
     if done.returncode or not is_pdf(f"{out}/result.pdf"): raise Problem("The file may be damaged.")
     if os.path.getsize(f"{out}/result.pdf") > os.path.getsize(files[0]) * 0.95: raise Problem("It can’t be made much smaller.")

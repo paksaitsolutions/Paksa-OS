@@ -183,11 +183,17 @@ def back_up(say=lambda text: None):
         except Problem as e: remember(error=str(e), error_time=time.time()); raise
 
 
+def one_disk():
+    """Leaves other drives and network folders out. On a layered disk (started from USB) that would leave out every changed file too."""
+    kind = subprocess.run(["findmnt", "-no", "FSTYPE", "-T", HOME], capture_output=True, text=True).stdout.strip()
+    return [] if kind == "overlay" else ["--one-file-system"]
+
+
 def copy(place, say):
     ask(place, "unlock")  # only locks that nobody uses any more, such as after a drive was pulled out
     start, env = restic(place); summary, now = {}, time.time()
     with tempfile.TemporaryFile("w+", errors="replace") as errors:
-        p = subprocess.Popen([*start, "backup", "--json", "--one-file-system", "--exclude-caches", "--host", os.uname().nodename, *(f"--exclude={x}" for x in SKIP), HOME], env=env, stdout=subprocess.PIPE, stderr=errors, text=True, errors="replace")
+        p = subprocess.Popen([*start, "backup", "--json", *one_disk(), "--exclude-caches", "--host", os.uname().nodename, *(f"--exclude={x}" for x in SKIP), HOME], env=env, stdout=subprocess.PIPE, stderr=errors, text=True, errors="replace")
         for line in p.stdout:
             try: m = json.loads(line)
             except ValueError: continue

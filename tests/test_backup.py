@@ -113,6 +113,19 @@ class Backup(unittest.TestCase):
         with self.assertRaisesRegex(m["Problem"], "damaged|finished"): m["back_up"]()
         self.assertTrue(m["state"]()["error"])
 
+    def test_a_layered_disk_loses_no_files(self):
+        """Started from USB, changed files seem to be on another disk than their folder."""
+        real = self.m["subprocess"].run
+        for kind, expected in (("overlay\n", []), ("ext4\n", ["--one-file-system"]), ("", ["--one-file-system"])):
+            self.m["subprocess"].run = lambda *a, **k: subprocess.CompletedProcess(a, 0, kind, "")
+            try: self.assertEqual(self.m["one_disk"](), expected)
+            finally: self.m["subprocess"].run = real
+
+    def test_ghostscript_writes_where_its_own_rule_allows(self):
+        overlay = Path(__file__).resolve().parents[1] / "overlay/usr"
+        self.assertIn('f"-sOutputFile={HOME}/out/result.pdf"', (overlay / "bin/@OS_ID@-pdf").read_text())
+        self.assertIn('"--bind", out, f"{HOME}/out"', (overlay / "lib/@OS_ID@/documents.py").read_text())
+
 
 if __name__ == "__main__":
     unittest.main()
