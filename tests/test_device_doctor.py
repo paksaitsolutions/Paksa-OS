@@ -487,7 +487,8 @@ class DeviceDoctorTests(unittest.TestCase):
         self.assertEqual(result["adapters"][0]["firmware_status"], "unknown")
 
     def test_bluetooth_adapter_inventory_reports_unavailable_and_no_controller(self):
-        self.assertFalse(DOCTOR._bluetooth_adapter_inventory("/path/that/does/not/exist")["available"])
+        self.assertEqual(DOCTOR._bluetooth_adapter_inventory("/path/that/does/not/exist"), {"available": True, "adapters": []})  # no adapter was ever found
+        self.assertFalse(DOCTOR._bluetooth_adapter_inventory(__file__)["available"])
         with tempfile.TemporaryDirectory() as tmp:
             result = DOCTOR._bluetooth_adapter_inventory(tmp)
         self.assertTrue(result["available"])

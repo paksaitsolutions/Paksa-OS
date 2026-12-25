@@ -198,6 +198,7 @@ def _bluetooth_adapter_inventory(root="/sys/class/bluetooth"):
     """Read Bluetooth controller driver identity; firmware state remains unconfirmed."""
     try:
         names = sorted(name for name in os.listdir(root) if re.fullmatch(r"hci[0-9]+", name))
+    except FileNotFoundError: names = []  # the folder is only there once an adapter was found
     except OSError:
         return {"available": False, "adapters": []}
     adapters = []

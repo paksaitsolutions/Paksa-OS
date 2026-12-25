@@ -159,6 +159,10 @@ Paksa AI is a native Python/PyQt6 application. Its local mode can launch allowli
 
 Its cloud mode is optional. Users can use the ChatGPT sign-in integration when eligible, or provide their own OpenAI API key. API usage is billed separately by OpenAI. No shared Paksa API key is embedded in the image.
 
+**It looks for faults itself.** Ask “check my computer”, “why is my internet slow?”, “my printer doesn't work” or “am I hacked?”. Paksa AI checks internet, security, speed, disk, start-up, updates, sound, screen, battery, printer, Bluetooth and scanner on the computer, and answers in plain words what is wrong and what to do. This needs no account, only reads, and uses no AI service.
+
+**Answers made on the computer stay there.** Check-ups, security alerts and found file names are never sent along when you later ask a cloud AI something. If you choose “analyze security alerts”, that question does send the alerts.
+
 Paksa AI supports:
 - Multi-turn streamed text chat using the OpenAI Responses API.
 - User-reviewed image, PDF, Office, OpenDocument, CSV and TSV context.

@@ -57,6 +57,7 @@ def interpret_local_request(text):
         return None
     command = re.sub(r"^(?:please|could you|can you)\s+", "", command)
     command = re.sub(r"\s+please$", "", command)
+    command = re.sub(r"\bwi[- ]fi\b", "wifi", command)
     command = COMMAND_ALIASES.get(command, command)
     if command in SUPPORTED:
         return {"kind": "command", "command": command}
@@ -185,7 +186,8 @@ def local_help_text():
     return (
         "Free Paksa OS assistant — available without an API key:\n"
         "• Open approved apps: try “open browser”, “open files” or “open calculator”.\n"
-        "• Computer and network: “show my computer status”, “check my internet”, “turn on Wi-Fi”.\n"
+        "• Find out what is wrong: “check my computer”, “why is my internet slow?”, “my printer doesn’t work”, “I have no sound”.\n"
+        "• Computer and network: “show my computer status”, “network status”, “turn on Wi-Fi”.\n"
         "• Desktop controls: “make it louder”, “mute”, “make screen brighter”, “lock my PC”.\n"
         "• Folders: “open my Downloads”, “open Documents” or “open Desktop”.\n"
         "• File search: “find files named invoice” or “search my files for report”. Searches names only inside your home folder; hidden folders and symbolic links are skipped.\n"

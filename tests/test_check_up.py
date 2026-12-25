@@ -1,0 +1,78 @@
+"""Paksa AI's check-up: which questions it takes, and that its answers are plain and complete."""
+import ast, sys, types, unittest
+from pathlib import Path
+from unittest import mock
+AI = Path(__file__).resolve().parents[1] / "overlay/usr/lib/paksa-ai"
+sys.path.insert(0, str(AI))
+import check_up
+
+
+class Questions(unittest.TestCase):
+    def test_problems_with_this_computer(self):
+        for text, wanted in {
+            "check my computer": ["everything"], "Check my PC for problems": ["everything"], "What's wrong with my computer?": ["everything"], "is my computer ok": ["everything"],
+            "why is my internet slow?": ["network"], "My internet is not working": ["network"], "check my internet": ["network"], "no internet": ["network"], "I can't open any website": [],
+            "my printer doesn't work": ["printer"], "why won't my printer print": ["printer"], "I have no sound": ["sound"], "my microphone is not working": ["sound"],
+            "fix my printer": ["printer"], "test my battery": ["battery"], "why does my battery drain so fast": ["battery"], "my computer is slow": ["speed"], "why is my laptop so slow": ["speed"],
+            "my computer takes long to start": ["startup"], "the screen is black": ["screen"], "is my computer safe?": ["security"], "am I hacked?": ["security"], "bluetooth does not work": ["bluetooth"], "wifi not working": ["network"], "printer broken": ["printer"], "laptop very slow": ["speed"],
+            "my bluetooth does not work": ["bluetooth"], "why can’t my computer find my scanner": []}.items():
+            self.assertEqual(check_up.wanted_checks(text), wanted, text)
+
+    def test_everything_else_stays_a_question_for_the_ai(self):
+        for text in ["write a story about a slow printer", "what is the internet", "explain why the sound barrier is not a wall", "turn off wifi", "open my printer settings", "how do I fix this python script", "is Paris safe",
+                     "translate: my printer is broken", "network status", "best laptop battery", "", None, "my internet " * 20, "find my battery report", "create a network diagram", "check for updates", "check wifi", "volume up", "system status"]:
+            self.assertIn(check_up.wanted_checks(text), ([],) if text != "check wifi" else (["network"],), text)
+
+
+class Answers(unittest.TestCase):
+    def ask(self, wanted, **found):
+        checks = {name: (label, (lambda n=name: found.get(n, [("good", "Fine here.", "")]))) for name, (label, _) in check_up.CHECKS.items()}
+        with mock.patch.object(check_up, "CHECKS", checks): return check_up.answer(wanted, lambda: found.get("security", [("good", "Safe.", "")]))
+
+    def test_everything_shows_what_is_wrong_first_and_names_the_rest(self):
+        text = self.ask(["everything"], disk=[("bad", "The disk is failing.", "Back up today.")], printer=[("look", "No printer has been added yet.", "")])
+        self.assertIn("1 thing needs attention", text); self.assertIn("✗ Disk: The disk is failing.\n   → Back up today.", text)
+        self.assertNotIn("No printer", text); self.assertIn("Fine: Internet", text); self.assertIn("Printer", text)
+        self.assertIn("Everything looks fine", self.ask(["everything"]))
+
+    def test_a_check_that_fails_does_not_hide_the_others(self):
+        def broken(): raise OSError("x")
+        with mock.patch.dict(check_up.CHECKS, {"sound": ("Sound", broken), "disk": ("Disk", lambda: [("good", "Fine.", "")])}):
+            found = check_up.look(["sound", "disk"], None)
+        self.assertIn("could not be checked", found["sound"][0][1]); self.assertEqual(found["disk"][0][0], "good")
+
+    def test_every_fault_the_diagnostics_know_has_plain_words(self):
+        good = {"online", "audio_devices_available", "bluetooth_audio_output", "bluetooth_audio_input", "display_detected"}
+        for file, function, table in (("network", "diagnose_network_path", check_up.NETWORK), ("audio", "diagnose_audio", check_up.SOUND), ("display", "diagnose_display", check_up.SCREEN)):
+            tree = ast.parse((AI.parent / f"@OS_ID@/{file}_diagnostics.py").read_text())
+            body = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == function)
+            causes = {v.value for n in ast.walk(body) if isinstance(n, ast.Dict) for k, v in zip(n.keys, n.values) if isinstance(k, ast.Constant) and k.value == "cause"}
+            self.assertEqual(causes - good, set(table), file)
+
+    def test_a_failing_disk_and_a_full_disk(self):
+        modules = {"hardware_diagnostics": types.SimpleNamespace(disk_health=lambda: {"devices": [{"status": "warning", "detail": "ACME 1 · FAILING", "device": "/dev/sda"}]}),
+                   "performance": types.SimpleNamespace(snapshot=lambda: {"disk": {"free": 2e9, "total": 100e9}})}
+        with mock.patch.dict(sys.modules, modules): found = check_up.check_disk()
+        self.assertEqual([f[0] for f in found], ["bad", "bad"]); self.assertIn("ACME 1 reports", found[0][1])
+
+
+class Advice(unittest.TestCase):
+    def test_what_it_tells_people_to_say_is_understood(self):
+        from local_assistance import interpret_local_request
+        said = [w for w in __import__("re").findall("“([^”{]+)”", (AI / "check_up.py").read_text()) if w.startswith(("turn on", "unmute", "volume"))]
+        self.assertEqual(sorted(said), ["turn on Bluetooth", "turn on Wi-Fi", "unmute", "volume up"])
+        for words in said: self.assertEqual(interpret_local_request(words)["kind"], "command", words)
+
+
+class Privacy(unittest.TestCase):
+    def test_answers_made_on_this_computer_never_reach_the_cloud(self):
+        source = (AI / "paksa_ai.py").read_text(); tree = ast.parse(source); space = {}
+        for node in tree.body:
+            if isinstance(node, ast.FunctionDef) and node.name in ("local_exchange", "for_the_model", "for_the_cloud"): exec(ast.get_source_segment(source, node), space)
+        talk = [{"role": "user", "content": "hi"}, *space["local_exchange"]("review security alerts", "secret"), {"role": "assistant", "content": "hello"}]
+        self.assertEqual(space["for_the_cloud"](talk), [talk[0], talk[-1]])
+        self.assertEqual([set(m) for m in space["for_the_model"](talk)], [{"role", "content"}] * 4)
+        self.assertNotIn("list(self.messages), auth_type", source)
+
+
+if __name__ == "__main__": unittest.main()

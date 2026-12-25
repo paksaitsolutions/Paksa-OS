@@ -23,6 +23,7 @@ import time
 import urllib.error
 import urllib.request
 
+from check_up import answer as check_up_answer, wanted_checks
 from local_assistance import explain_local_error, interpret_local_request, local_help_text, productivity_openers, search_home
 from knowledge_library import build_selected_context, load_library, make_record, save_library
 from script_review import format_script_report, review_script_file
@@ -237,6 +238,20 @@ def _chat_session_path(session_id):
     return os.path.join(_chat_sessions_directory(), session_id + '.json')
 
 
+def local_exchange(question, answer):
+    """A question answered on this computer: file names, security alerts and check-ups stay here."""
+    return [{'role': 'user', 'content': question, 'local': True}, {'role': 'assistant', 'content': answer, 'local': True}]
+
+
+def for_the_model(messages):
+    """What a model may see. The mark itself is not part of any service's message format."""
+    return [{key: value for key, value in item.items() if key != 'local'} for item in messages]
+
+
+def for_the_cloud(messages):
+    return for_the_model([item for item in messages if not item.get('local')])
+
+
 def _save_chat_session(session_id, messages):
     """Atomically save bounded text-only conversation history with owner-only permissions."""
     if not isinstance(messages, list) or len(messages) > 1000:
@@ -267,7 +282,7 @@ def _save_chat_session(session_id, messages):
         total_chars += len(text_value)
         if total_chars > 1000000:
             raise ValueError('Conversation text exceeds the 1,000,000-character limit.')
-        safe_messages.append({'role': item['role'], 'content': text_value})
+        safe_messages.append({'role': item['role'], 'content': text_value, **({'local': True} if item.get('local') else {})})
     payload = {'format': 'paksa-ai-local-session', 'version': 1, 'session_id': session_id,
                'updated_at': time.strftime('%Y-%m-%dT%H:%M:%S%z'), 'messages': safe_messages}
     path = _chat_session_path(session_id)
@@ -312,7 +327,7 @@ def _load_chat_session(session_id):
         if total_chars > 1000000:
             raise ValueError('The saved local conversation exceeds the text limit.')
         if content.strip():
-            restored.append({'role': item['role'], 'content': content})
+            restored.append({'role': item['role'], 'content': content, **({'local': True} if item.get('local') is True else {})})
     return restored
 
 
@@ -646,6 +661,7 @@ def in_background(work, done):
     task.done.connect(done)
     task.finished.connect(lambda: _background.discard(task))
     task.start()
+    return task
 
 
 class ScriptReviewDialog(QDialog):
@@ -3075,7 +3091,7 @@ class PromptEdit(QPlainTextEdit):
         super().keyPressEvent(event)
 
 
-def _security_audit():
+def _security_findings():
     """Read-only local security posture checks. Never changes system configuration."""
     findings = []
 
@@ -3155,6 +3171,11 @@ def _security_audit():
     except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
         findings.append(('UNKNOWN', 'Pending package updates', 'Could not check package updates: ' + str(exc)[:180]))
 
+    return findings
+
+
+def _security_audit():
+    findings = _security_findings()
     counts = {level: sum(1 for item in findings if item[0] == level) for level in ('PASS', 'WARN', 'REVIEW', 'UNKNOWN')}
     lines = [
         'PAKSA OS — READ-ONLY SECURITY POSTURE CHECK',
@@ -3168,6 +3189,22 @@ def _security_audit():
         lines.extend([level + ' — ' + label, detail, ''])
     lines.append('Recommended: review WARN/REVIEW/UNKNOWN findings, install updates from trusted signed repositories, keep backups, and investigate unexpected listeners.')
     return '\n'.join(lines)
+
+
+def _security_in_plain_words():
+    """The same checks for the check-up: only what matters, with what to do."""
+    advice = {'Host firewall': 'Turn it on in Paksa OS Center → Security.', 'AppArmor': 'Turn it on in Paksa OS Center → Security.',
+              'Secure Boot': 'It can be turned on in the start-up settings (BIOS) of the computer.',
+              'Automatic updates': 'Turn them on in Paksa OS Center → Security.', 'Pending package updates': 'Open Discover → Updates.'}
+    found = [('look' if name in ('Secure Boot', 'Pending package updates') else 'bad', text.split(' Turn it on')[0], advice.get(name, ''))
+             for level, name, text in _security_findings() if level == 'WARN']
+    alerts, problem = _load_paksa_guard_alerts(50)
+    waiting = [a for a in alerts or [] if a['frozen_count'] and not a['decided']]
+    if problem:
+        found.append(('look', 'The list of attacks could not be read.', 'Open Paksa OS Center → Attacks.'))
+    if waiting:
+        found.insert(0, ('bad', 'A program that behaved like an attack is frozen and waits for your decision.', 'Open Paksa OS Center → Attacks.'))
+    return found or [('good', 'Firewall, app protection and updates are on, and no attack is waiting for you.', '')]
 
 
 class SecurityCheckDialog(QDialog):
@@ -3300,7 +3337,7 @@ class MainWindow(QMainWindow):
             self.work_mode_selector.setCurrentText(saved_work_mode)
         self.work_mode_selector.setToolTip('Choose the kind of work Paksa AI should specialize in for your next request.')
         self.work_mode_selector.currentTextChanged.connect(lambda value: QSettings('PaksaIT', 'PaksaAI').setValue('work_mode', value))
-        self.prompt.setPlaceholderText('Try: open Downloads · find files named invoice · check internet · make it louder')
+        self.prompt.setPlaceholderText('Try: check my computer · why is my internet slow? · open Downloads · find files named invoice · make it louder')
         self.prompt.setMaximumHeight(110)
         self.send_button = QPushButton('Send')
         self.send_button.clicked.connect(self.send_message)
@@ -3816,7 +3853,7 @@ class MainWindow(QMainWindow):
                 total_chars += len(text_value)
                 if total_chars > 1000000:
                     raise ValueError('The conversation exceeds the 1,000,000-character safety limit.')
-                restored.append({'role': item['role'], 'content': text_value})
+                restored.append({'role': item['role'], 'content': text_value, **({'local': True} if item.get('local') is True else {})})
 
             if not restored:
                 raise ValueError('No restorable text messages were found. Image and other attachments are not restored.')
@@ -4476,7 +4513,7 @@ class MainWindow(QMainWindow):
 
     def build_voice_context(self):
         context = []
-        for message in self.messages:
+        for message in for_the_cloud(self.messages):
             role = message.get('role')
             if role not in ('user', 'assistant'):
                 continue
@@ -4798,10 +4835,33 @@ class MainWindow(QMainWindow):
         self.persist_current_session()
         super().closeEvent(event)
 
+    def check_up(self, question, wanted):
+        """“Why is my internet slow?”: look for ourselves, without freezing the window or using an AI service."""
+        session = self.session_id
+        self.prompt.clear()
+        self.send_button.setEnabled(False)
+        self.append('You', question)
+        self.status.setText('Checking this computer… This can take half a minute')
+
+        def done(result, error):
+            self.send_button.setEnabled(True)
+            if self.session_id != session:   # another conversation was opened meanwhile
+                self.status.setText('Ready')
+                return
+            text = 'The check could not be completed: ' + str(error) if error else result
+            self.messages += local_exchange(question, text)
+            self.append('Paksa AI — Checked on this computer', text)
+            self.status.setText('Check completed')
+            self.persist_current_session()
+        self.worker = in_background(lambda: check_up_answer(wanted, _security_in_plain_words), done)
+
     def send_message(self, planning=False):
         prompt = self.prompt.toPlainText().strip()
         if not prompt or (self.worker and self.worker.isRunning()):
             return
+        wanted = [] if planning else wanted_checks(prompt)
+        if wanted:
+            return self.check_up(prompt, wanted)
         # "disable wifi" and "please mute" are other words for the same actions, and need the same approval
         intent = None if planning else interpret_local_request(prompt)
         spoken = intent['command'] if intent and intent['kind'] == 'command' else prompt
@@ -4833,8 +4893,7 @@ class MainWindow(QMainWindow):
                     local_answer += '\nVerified: the system reports the requested state.'
                 elif outcome == 'unverified':
                     local_answer += '\nUnverified: the action was attempted, but Paksa AI could not independently confirm the resulting state.'
-            self.messages.append({'role': 'user', 'content': prompt})
-            self.messages.append({'role': 'assistant', 'content': local_answer})
+            self.messages += local_exchange(prompt, local_answer)
             self.append('You', prompt)
             self.append('Paksa AI — Free local assistant', local_answer)
             self.prompt.clear()
@@ -4862,8 +4921,7 @@ class MainWindow(QMainWindow):
                 self.status.setText('Security analysis needs an explicit cloud connection')
                 self.prompt.clear()
                 return
-            self.messages.append({'role': 'user', 'content': prompt})
-            self.messages.append({'role': 'assistant', 'content': 'Free local mode can handle basic Paksa OS tasks. Type help to see commands.'})
+            self.messages += local_exchange(prompt, 'Free local mode can handle basic Paksa OS tasks. Type help to see commands.')
             self.append('You', prompt)
             self.append('Paksa AI — Free local assistant',
                 'I can handle basic Paksa OS tasks locally without an API key. Type “help” to see available commands. For general AI chat, connect an eligible ChatGPT plan or add your own OpenAI API key in Settings.')
@@ -4887,7 +4945,7 @@ class MainWindow(QMainWindow):
         self.status.setText(('Planning with ' if planning else 'Thinking with ') + provider_label)
         memory_context = '\n'.join(_load_assistant_memory())
         task_context = _load_active_task_context() if QSettings('PaksaIT', 'PaksaAI').value('share_active_task_context', False, type=bool) else ''
-        self.worker = ResponseWorker(api_key, model, list(self.messages), auth_type=auth_type, profile=self.chatgpt_profile, memory_context=memory_context, task_context=task_context, security_context=security_context, planning=planning, work_mode=self.work_mode_selector.currentText(), knowledge_context=_load_selected_knowledge_context())
+        self.worker = ResponseWorker(api_key, model, for_the_model(self.messages) if auth_type == 'ollama' else for_the_cloud(self.messages), auth_type=auth_type, profile=self.chatgpt_profile, memory_context=memory_context, task_context=task_context, security_context=security_context, planning=planning, work_mode=self.work_mode_selector.currentText(), knowledge_context=_load_selected_knowledge_context())
         self.transcript.appendPlainText('Paksa AI')
         self.worker.chunk_received.connect(self.on_chunk)
         self.worker.succeeded.connect(self.on_success)
