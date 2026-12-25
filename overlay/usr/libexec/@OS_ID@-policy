@@ -64,7 +64,9 @@ def load(path, trusted=True):
     for key in ("LogServerCA", "LogClientCertificate", "LogClientKey"):
         if values[key] and not os.path.isfile(values[key]): raise Mistake(f"{key}: {values[key]} does not exist")
     if values["UsbStorage"] != "allow":
-        disks = run("lsblk", "-snro", "NAME,TRAN", re.sub(r"\[.*", "", run("findmnt", "-no", "SOURCE", "/").strip()))
+        source = re.sub(r"\[.*", "", run("findmnt", "-no", "SOURCE", "/").strip())
+        if not source.startswith("/dev/"): raise Mistake("UsbStorage must be “allow” until this system is installed: now it runs from the stick or DVD that it was started with")
+        disks = run("lsblk", "-snro", "NAME,TRAN", source)
         if "usb" in disks.split() or any(read(f"/sys/block/{n}/device/type").strip() == "SD" for n in disks.split()):
             raise Mistake("UsbStorage must be “allow”, because this system runs from a USB disk or memory card")
     if values["SecurityLevel"] == "strict" and not values["ScreenLockMinutes"]: values["ScreenLockMinutes"] = "15"

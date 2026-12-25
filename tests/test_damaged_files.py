@@ -96,6 +96,14 @@ class Policy(Case):
             self.assertEqual(done, [{"Camera": "off", "SecurityLevel": "strict"}]); self.assertFalse((self.dir / "status.json").exists())
         done.clear(); self.assertEqual(m["apply_policy"](), 0); self.assertEqual(done, [])  # nothing was ever set
 
+    def test_usb_rule_says_why_it_cannot_apply_to_a_system_that_is_not_installed(self):
+        m = load("policy"); path = self.dir / "p.conf"; path.write_text("[Policy]\nUsbStorage = block\n")
+        for source, disks, wrong in (("/cow", "", "until this system is installed"), ("/dev/sdb2", "sdb2 \nsdb usb\n", "runs from a USB disk"), ("/dev/sda2[/@]", "sda2 \nsda sata\n", None)):
+            m["run"] = lambda *c, **k: source if c[0] == "findmnt" else disks
+            if wrong:
+                with self.assertRaisesRegex(m["Mistake"], wrong): m["load"](str(path), False)
+            else: self.assertEqual(m["load"](str(path), False)["UsbStorage"], "block")
+
 
 class Console(Case):
     def setUp(self): super().setUp(); self.m = load("console"); self.m["HOME"] = str(self.dir)
