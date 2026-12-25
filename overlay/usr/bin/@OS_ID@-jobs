@@ -359,7 +359,7 @@ def service():
 
 
 # ---------- Window ----------
-def window():
+def window(first=""):
     from PyQt6.QtCore import QDate, QSize, QTimer, Qt, QTime
     from PyQt6.QtGui import QIcon
     from PyQt6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDateEdit, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QFileDialog, QTextEdit,
@@ -1077,6 +1077,8 @@ def window():
     package_button.clicked.connect(run_package_diagnosis)
     package_open_button.clicked.connect(open_discover)
 
+    for row in range(tabs.list.count()):
+        if tabs.list.item(row).text() == first: tabs.setCurrentIndex(row)
     tabs.show(); return app.exec()
 
 
@@ -1090,4 +1092,5 @@ if __name__ == "__main__":
                 if str(rule["id"]) == number: automations.carry_out({**rule, "tried": True}, [], ourselves())
         case ["--tell", title, text, path, stay]: show(title, text, path, stay)
         case []: sys.exit(window())
+        case ["--page", name]: sys.exit(window(name))
         case _: sys.exit(__doc__)

@@ -14,13 +14,14 @@ if "--autostart" in sys.argv:
         if busy < 30: break
         time.sleep(3)
 
-from PyQt6.QtCore import QEvent, QFile, QFileSystemWatcher, Qt, QProcess, QThread, QSettings, QSize, pyqtSignal
-from PyQt6.QtGui import QIcon
+from PyQt6.QtCore import QEvent, QFile, QFileSystemWatcher, Qt, QProcess, QThread, QTimer, QSettings, QSize, pyqtSignal
+from PyQt6.QtGui import QIcon, QKeySequence, QShortcut
 from PyQt6.QtNetwork import QLocalServer, QLocalSocket
-from PyQt6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QDialog, QDialogButtonBox, QLabel, QListWidget, QMessageBox,
+from PyQt6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QDialog, QDialogButtonBox, QLabel, QLineEdit, QListWidget, QMessageBox,
     QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QTabWidget, QToolButton, QVBoxLayout, QWidget)
 
 OS_NAME, OS_ID = "@OS_NAME@", "@OS_ID@"
+sys.path += [f"/usr/lib/{OS_ID}", "/usr/lib/paksa-ai"]
 HELPER = f"/usr/libexec/{OS_ID}-helper"
 PHONE = f"/var/lib/{OS_ID}/phone-allowed"
 CAMERA_OFF = f"/etc/modprobe.d/{OS_ID}-camera-off.conf"
@@ -96,7 +97,7 @@ PROTECT = {  # what “Protect me” can turn on, in plain words
     "safe-dns-on": ("Block dangerous sites", "Asks Quad9, a free non-profit service, whether a site is known to be harmful. Quad9 then sees the names of the sites that you visit, instead of your internet provider."),
     "usb-lock-on": ("Block new USB devices while the screen is locked", "Nobody can connect a harmful device while you are away. What is already connected keeps working."),
 }
-SECURITY_TAB, ATTACKS_TAB = 2, 4  # places in the window
+SECURITY_TAB, ATTACKS_TAB, REPAIR_TAB = 2, 4, 5  # places in the window
 GOOD, WARN, INFO, BAD = "security-high", "security-medium", "dialog-information", "security-low"
 
 
@@ -365,6 +366,15 @@ class Checker(QThread):
             self.result.emit(i, look(check))
 
 
+class Task(QThread):
+    """Slow work, without freezing the window."""
+    done = pyqtSignal(object)
+    def __init__(self, work, parent): super().__init__(parent); self.work = work
+    def run(self):
+        try: self.done.emit(self.work())
+        except Exception as error: print(f"{type(error).__name__}: {error}", file=sys.stderr); self.done.emit(None)
+
+
 class Card(QFrame):
     def __init__(self, launch):
         super().__init__()
@@ -400,11 +410,106 @@ class Center(QWidget):
         self.tabs.addTab(self.check_page(SECURITY), QIcon.fromTheme("security-high"), "Security")
         self.tabs.addTab(self.check_page(SPEED), QIcon.fromTheme("speedometer"), "Speed")
         self.tabs.addTab(self.attacks_page(), QIcon.fromTheme(GOOD), "Attacks")
-        self.tabs.currentChanged.connect(lambda page: self.show_attacks() if page == ATTACKS_TAB else None)
+        self.tabs.addTab(self.repair_page(), QIcon.fromTheme("configure"), "Repair")
+        self.tabs.currentChanged.connect(lambda page: self.show_attacks() if page == ATTACKS_TAB else self.find_faults() if page == REPAIR_TAB and self.faults is None else None)
         self.log = QPlainTextEdit(); self.log.setReadOnly(True); self.log.setMaximumHeight(130); self.log.hide()
         self.trash = QPushButton(QIcon.fromTheme("edit-delete"), "Move these files to the Trash"); self.trash.clicked.connect(self.move_to_trash); self.trash.hide()
-        box = QVBoxLayout(self); box.addWidget(self.tabs); box.addWidget(self.log); box.addWidget(self.trash)
+        box = QVBoxLayout(self); box.addWidget(self.search_line()); box.addWidget(self.hits); box.addWidget(self.tabs); box.addWidget(self.log); box.addWidget(self.trash)
         self.refresh()
+
+    # ---------- One search for every setting and tool ----------
+    def search_line(self):
+        self.search = QLineEdit(); self.search.setPlaceholderText("Search every setting and tool: printer, dark mode, backup…"); self.search.setClearButtonEnabled(True); self.search.setAccessibleName("Search every setting and tool")
+        self.search.addAction(QIcon.fromTheme("search"), QLineEdit.ActionPosition.LeadingPosition); self.search.setMinimumHeight(38); self.others = None
+        self.hits = QScrollArea(); self.hits.setWidgetResizable(True); self.hits.setFrameShape(QFrame.Shape.NoFrame); self.hits.hide(); self.first_hit = self.shown_hits = None
+        self.wait = QTimer(self); self.wait.setSingleShot(True); self.wait.setInterval(120); self.wait.timeout.connect(self.show_hits)
+        self.search.textChanged.connect(lambda _: self.wait.start()); self.search.returnPressed.connect(self.open_first)
+        QShortcut(QKeySequence.StandardKey.Find, self, self.search.setFocus); QShortcut(QKeySequence("Esc"), self, self.search.clear)
+        return self.search
+
+    def found(self, text):
+        """[(icon, title, text, button, command)] for what was typed. What can be on or off comes from its check, so that the button is right."""
+        import catalogue
+        if self.others is None: self.others = catalogue.others()
+        states = {"safe-dns-on": check_safe_dns, "usb-lock-on": check_usb, "camera-off": check_camera, "camera-on": check_camera, "firewall-on": check_firewall, "powerprofilesctl": check_power}
+        live = [self.results[t[4]] for t in catalogue.find(text, [(r[0], r[1], "", r[2], i) for i, r in self.results.items() if r[3]])]
+        rows = [r for r in live if r[0] == WARN]
+        for thing in catalogue.find(text) + catalogue.find(text, self.others, 8):
+            icon, name, _, how, command = thing
+            check = states.get(command[-1] if command[:2] == ["pkexec", HELPER] else command[0]) if isinstance(command, list) else None
+            if check: rows += [r for r in [self.results.get(CHECKS.index(check))] if r]; continue
+            if LIVE and isinstance(command, list) and not shutil.which(command[0]): continue
+            rows.append((icon, name, how, "Turn on" if command == "protect" else "Scan" if command == "scan" else "Open", command))
+        rows += live; seen = set()
+        return [r for r in rows if not (r[1] in seen or seen.add(r[1]))][:14]
+
+    def show_hits(self):
+        text = self.search.text().strip(); self.hits.setVisible(bool(text)); self.tabs.setVisible(not text); self.first_hit = None
+        rows = self.found(text) if text else []
+        if not text or (text, rows) == self.shown_hits: self.first_hit = rows[0][4] if rows else None; return  # a refresh must not scroll the list back
+        self.shown_hits = text, rows; inner = QWidget(); cards = QVBoxLayout(inner); cards.setContentsMargins(12, 8, 12, 8)
+        if not rows: cards.addWidget(QLabel("Nothing found. Try another word, or ask Paksa AI."))
+        for row in rows + [("internet-web-browser", "Ask Paksa AI", f"“{text[:80]}”", "Ask", ["/usr/bin/python3", "/usr/lib/paksa-ai/paksa_ai.py", "--ask", text])]:
+            card = Card(self.open_hit); card.text.setTextFormat(Qt.TextFormat.PlainText); card.title.setTextFormat(Qt.TextFormat.PlainText); card.show_result(*row); cards.addWidget(card)
+        cards.addStretch(1); self.hits.setWidget(inner); self.first_hit = rows[0][4] if rows else None
+
+    def open_first(self):
+        if self.wait.isActive(): self.wait.stop(); self.show_hits()
+        if self.first_hit and not (isinstance(self.first_hit, list) and self.first_hit[0] in ("pkexec", "powerprofilesctl")): self.open_hit(self.first_hit)  # Enter opens, but never switches something
+
+    def open_hit(self, command):
+        if isinstance(command, str): self.search.clear(); self.wait.stop(); self.show_hits()  # it is in this window
+        self.launch(command)
+
+    # ---------- What is wrong, with a repair button next to it ----------
+    def repair_page(self):
+        page = QWidget(); box = QVBoxLayout(page); box.setContentsMargins(24, 20, 24, 16); box.setSpacing(10); self.faults = None; self.repairing = None
+        head = QHBoxLayout(); self.repair_title = QLabel("Check and repair"); font = self.repair_title.font(); font.setPointSize(16); font.setBold(True); self.repair_title.setFont(font)
+        self.repair_again = QPushButton(QIcon.fromTheme("view-refresh"), "Check again"); self.repair_again.clicked.connect(self.find_faults); head.addWidget(self.repair_title, 1); head.addWidget(self.repair_again); box.addLayout(head)
+        self.repair_area = QScrollArea(); self.repair_area.setWidgetResizable(True); self.repair_area.setFrameShape(QFrame.Shape.NoFrame); box.addWidget(self.repair_area, 1)
+        return page
+
+    def find_faults(self, *_):
+        """Internet, printer, sound, disk, software and so on. Security has its own page."""
+        if self.repairing: return
+        def work():
+            import check_up
+            return check_up.look([n for n in check_up.CHECKS if n != "security"], None)
+        self.faults = {}; self.repair_title.setText("Checking this computer…"); self.repair_again.setEnabled(False)
+        self.repairing = Task(work, self); self.repairing.done.connect(self.show_faults); self.repairing.start()
+
+    def show_faults(self, found, note=None):
+        """note: (part, what the repair said)"""
+        import catalogue, check_up, repair
+        if self.repairing: self.repairing.wait(); self.repairing = None
+        self.repair_again.setEnabled(True)
+        if found is None: self.faults = None; return self.repair_title.setText("The check did not work. Try again.")
+        self.faults = found; inner = QWidget(); cards = QVBoxLayout(inner); cards.setContentsMargins(0, 0, 0, 0); wrong, fine, none = [], [], []
+        for part, results in found.items():
+            trouble = [f for f in results if f[0] == "bad" or f[0] == "look" and not (part in check_up.OPTIONAL and re.match(r"No |This computer has no", f[1]))]
+            if note and note[0] == part and not trouble: wrong.append((0, part, ("good", "Repaired. " + results[0][1], "")))
+            elif not trouble: (fine if all(f[0] == "good" for f in results) else none).append(check_up.CHECKS[part][0])
+            wrong += [(1 if f[0] == "bad" else 2, part, f) for f in trouble]
+        for order, part, (level, what, todo, *more) in sorted(wrong, key=lambda w: w[0]):
+            name = more[0] if more else None; button = repair.label(name); card = Card(self.repair)
+            if note and note[0] == part and order: todo = (note[1] or "The repair did not help.") + (" " + todo if todo and note[1] != "Nothing was changed." else "")
+            card.title.setTextFormat(Qt.TextFormat.PlainText); card.text.setTextFormat(Qt.TextFormat.PlainText); card.text.setVisible(bool(todo))
+            card.show_result({"bad": BAD, "look": WARN}.get(level, GOOD), f"{check_up.CHECKS[part][0]}: {what}", todo, button, (part, name)); cards.addWidget(card)
+        count = sum(1 for w in wrong if w[0]); self.repair_title.setText(f"{count} thing{'s need' if count > 1 else ' needs'} attention" if count else "Everything works")
+        said = [f"{word}: {', '.join(parts)}." for word, parts in (("Fine", fine), ("Not here", none)) if parts]
+        if said: words = QLabel("\n".join(said)); words.setWordWrap(True); cards.addWidget(words)
+        cards.addStretch(1); self.repair_area.setWidget(inner)
+
+    def repair(self, wanted):
+        import catalogue, check_up, repair
+        part, name = wanted
+        if name.startswith("open:"): return self.launch(next(t[4] for t in catalogue.THINGS if t[1] == name[5:]))
+        if self.repairing: return
+        def work():
+            said = repair.run(name); return said, check_up.look([part], None)
+        self.repair_title.setText("Repairing…"); self.repair_again.setEnabled(False); self.repair_area.widget().setEnabled(False)
+        def done(result): self.show_faults({**self.faults, **result[1]} if result else None, (part, result[0]) if result else None)
+        self.repairing = Task(work, self); self.repairing.done.connect(done); self.repairing.start()
 
     def launch(self, command):
         if command == "scan":
@@ -415,6 +520,8 @@ class Center(QWidget):
             return self.protect()
         if command == "security":
             return self.tabs.setCurrentIndex(SECURITY_TAB)
+        if command == "repair":
+            return self.tabs.setCurrentIndex(REPAIR_TAB)
         if command == "attacks":
             return self.tabs.setCurrentIndex(ATTACKS_TAB)
         if not shutil.which(command[0]) and os.path.exists(APPS_WANTED):
@@ -518,11 +625,11 @@ class Center(QWidget):
             ("wine", "Run Windows apps", ["xdg-open", "appstream://com.usebottles.bottles"]),
             ("internet-web-browser", "Ask Paksa AI", ["/usr/bin/python3", "/usr/lib/paksa-ai/paksa_ai.py"]),
             ("office-calendar", "Daily jobs", [f"{OS_ID}-jobs"]), ("libreoffice-calc", "Make a spreadsheet", ["libreoffice", "--calc"]),
-            ("application-pdf", "Sign or edit a PDF", [f"{OS_ID}-pdf"]), ("scanner", "Scan a document", ["skanlite"]),
+            ("application-pdf", "Sign or edit a PDF", [f"{OS_ID}-pdf"]), ("configure", "Check and repair", "repair"),
         ]
         if LIVE:
             tiles[7] = (f"/usr/share/{OS_ID}/logo.svg", f"Install {OS_NAME}", ["sudo", "-E", "calamares"])
-            tiles = [t for t in tiles if t[2] == "phone" or shutil.which(t[2][0])]  # the others come with the installation
+            tiles = [t for t in tiles if isinstance(t[2], str) or shutil.which(t[2][0])]  # the others come with the installation
         grid = QGridLayout(); grid.setSpacing(10)
         for i, (icon, text, command) in enumerate(tiles):
             tile = QToolButton(); tile.setText(text); tile.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
@@ -599,18 +706,19 @@ class Center(QWidget):
 
     def show_check(self, i, result):
         self.cards[i].show_result(*result); self.warnings[i >= len(SECURITY)] += result[0] == WARN
-        if i < len(SECURITY): self.results[i] = result
+        self.results[i] = result
 
     def show_summary(self):
         for n, summary in zip(self.warnings, self.summaries):
             summary.setText("No problems found" if not n else f"{n} item{'s need' if n > 1 else ' needs'} attention")
         self.looked = time.monotonic(); self.show_steps()
+        if self.search.text().strip(): self.show_hits()
         if self.welcome_new and not LIVE and not self.settings.value("first_steps", False, bool): self.first_steps()
         self.welcome_new = False
         cards = self.cards[0].parentWidget().layout()  # what needs attention comes first
-        for place, i in enumerate(sorted(self.results, key=lambda i: (self.results[i][0] != WARN, i))): cards.insertWidget(place, self.cards[i])
+        for place, i in enumerate(sorted((i for i in self.results if i < len(SECURITY)), key=lambda i: (self.results[i][0] != WARN, i))): cards.insertWidget(place, self.cards[i])
         able = can_protect(self.results.values()); wrong = self.warnings[0]; self.shield.setVisible(bool(able))
-        names = [r[1] for _, r in sorted(self.results.items()) if r[0] == WARN]
+        names = [r[1] for i, r in sorted(self.results.items()) if r[0] == WARN and i < len(SECURITY)]
         if wrong: self.status.show_result(WARN, f"{wrong} item{'s need' if wrong > 1 else ' needs'} attention", ". ".join(names) + ".", *(("Protect me", "protect") if any(bad for _, bad in able) else ("Show", "security")))
         elif able: self.status.show_result(GOOD, "Your protections are on", f"You can add {len(able)} more protection{'s' if len(able) > 1 else ''}.", "Show me", "protect")
         else: self.status.show_result(GOOD, "Your protections are on", "Everything that this computer can turn on is on.", "Details", "security")
@@ -676,7 +784,7 @@ class Center(QWidget):
         self.log.setPlainText("These files could not be moved. Don’t open them:\n\n" + "\n".join(left) if left else "The files are in the Trash. Empty the Trash to delete them for good.")
 
     def open_at(self, wanted):
-        if isinstance(wanted.get("page"), int): self.tabs.setCurrentIndex(wanted["page"])
+        if isinstance(wanted.get("page"), int): self.search.clear(); self.tabs.setCurrentIndex(wanted["page"])
         if wanted.get("scan") is not None: self.tabs.setCurrentIndex(SECURITY_TAB); self.start_scan([str(p) for p in wanted["scan"]])
 
     def start_scan(self, paths=None):
@@ -744,7 +852,7 @@ def main():
         return notify("A USB device was blocked while you were away", f"{', '.join(n for n in names if n)}. If it is yours, unplug it and connect it again. If not, remove it.")
     app = QApplication(sys.argv[:1])
     app.setApplicationName(f"{OS_ID}-center"); app.setDesktopFileName(f"{OS_ID}-center"); app.setWindowIcon(QIcon(f"/usr/share/{OS_ID}/logo.svg"))
-    wanted = {"page": next((page for word, page in (("--security", SECURITY_TAB), ("--attacks", ATTACKS_TAB)) if word in sys.argv), None),
+    wanted = {"page": next((page for word, page in (("--security", SECURITY_TAB), ("--attacks", ATTACKS_TAB), ("--repair", REPAIR_TAB)) if word in sys.argv), None),
               "scan": [os.path.abspath(p) for p in sys.argv[sys.argv.index("--scan") + 1:]] if "--scan" in sys.argv else None}
     if hand_over(wanted): return 0
     window = Center(); window.welcome_new = "--autostart" in sys.argv

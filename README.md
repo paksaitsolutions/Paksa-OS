@@ -69,11 +69,14 @@ Every installed computer gets Evolution, LibreOffice, Okular, PDF tools, PDF Arr
 
 ### Paksa OS Center
 
-Paksa OS Center is the desktop's human-readable control and status hub. Its tabs cover:
+Paksa OS Center is the desktop's human-readable control and status hub. **One search box at the top finds every setting and tool.** Type a word that you would use yourself, such as “dark mode”, “wifi password”, “excel” or “delete junk files”: typing mistakes are fine. Each result says in one sentence what it does and has the button that opens it or turns it on.
+
+Its tabs cover:
 
 - **Welcome:** whether anything needs attention, and shortcuts to common tasks and applications.
 - **Security:** firewall, updates, AppArmor, Secure Boot, malware signatures, Guard status, safe DNS, phone access, USB controls, camera state, encryption and backup/restore status.
 - **Speed:** power mode, memory pressure, disk space, startup time and startup applications.
+- **Repair:** checks internet, printer, scanner, Bluetooth, sound, screen, battery, start-up, disk, speed and software, and puts a repair button next to each problem that it can repair: connect again, restart sound, turn a stopped printer on, start what did not start, finish an interrupted update, or clean up. Afterwards it checks that part again and says whether it helped.
 - **Attacks:** recent Guard events, frozen programs awaiting a decision, and the ability to stop or allow a frozen process after reviewing the warning.
 
 **Protect me** turns on the protections that are off, with one password. It first shows what each one does, so you can leave some out. “Block dangerous sites” starts unticked, because the Quad9 service then sees the names of the sites you visit. If a scan of Downloads finds harmful files, one button moves them to the Trash.
@@ -168,6 +171,23 @@ Each result is a new file, and nothing is sent anywhere. Files are opened locked
 ### Paksa AI: assistance without unrestricted command execution
 
 Paksa AI is a native Python/PyQt6 application. Its local mode can launch allowlisted apps, inspect selected system status, check available package updates without installing them, adjust supported desktop controls, toggle Wi-Fi/Bluetooth, lock the screen and perform guarded file operations.
+
+**The private AI answers anything without an account, and nothing leaves the computer.** Choose **Private AI** in Paksa AI and press Install. It suggests the size that suits the computer:
+
+| Size | Download | Needs | Good for |
+| --- | --- | --- | --- |
+| Light | 1.3 GB | 6 GB of memory | Short texts and simple questions. Makes more mistakes |
+| Standard | 2.7 GB | 8 GB, better 12 GB | Everyday questions, letters and summaries, in many languages |
+| Strong | 5.7 GB | 16 GB and a fast processor | The best answers of the three |
+
+- After the download it needs no internet. The AI engine runs locked in: it has no network at all and can't see your files, only what you type or attach.
+- The model is used only if its fingerprint (SHA-256) is the one built into Paksa OS. A broken-off download goes on where it stopped.
+- What you said to the private AI is never sent along if you later ask a cloud AI, and if the private AI is missing, Paksa AI never switches to a cloud by itself.
+- For questions about Paksa OS itself, such as “How do I back up my files?”, the exact text from the built-in guide comes first, because small AIs can make up menus.
+- It gives its memory back when it is not used. It can't see pictures, knows nothing about recent events, and like every AI it can be wrong: check what matters.
+- For companies: `sudo python3 /usr/lib/paksa-ai/private_ai.py --install standard` installs it for everyone on a computer. It also works when company rules block online AI services. **Use a file** installs a model from a USB stick on computers without internet.
+
+The engine is [llama.cpp](https://github.com/ggml-org/llama.cpp) from Ubuntu, and the models are Qwen 3.5 (Apache License 2.0), which are downloaded from Docker Hub and are not part of the ISO.
 
 Its cloud mode is optional. Users can use the ChatGPT sign-in integration when eligible, or provide their own OpenAI API key. API usage is billed separately by OpenAI. No shared Paksa API key is embedded in the image.
 

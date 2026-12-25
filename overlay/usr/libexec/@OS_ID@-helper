@@ -58,5 +58,14 @@ case "${1:-}" in
     apt-get -y autoremove
     journalctl --vacuum-size=50M
     if command -v flatpak >/dev/null; then flatpak uninstall --system --unused -y || true; fi ;;
+  restart-failed)  # parts of the system that did not start
+    failed=$(systemctl list-units --failed --type=service --plain --no-legend | awk '{print $1}')
+    systemctl reset-failed; bad=0
+    for unit in $failed; do timeout 60 systemctl restart -- "$unit" || bad=1; done
+    exit "$bad" ;;
+  repair-packages)  # finishes what was interrupted. It never removes an app
+    export DEBIAN_FRONTEND=noninteractive
+    dpkg --configure -a --force-confdef --force-confold || true
+    exec apt-get -y --no-remove -o DPkg::Lock::Timeout=120 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold --fix-broken install ;;
   *) echo "Unknown action" >&2; exit 2 ;;
 esac

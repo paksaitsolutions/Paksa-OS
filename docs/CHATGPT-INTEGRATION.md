@@ -219,7 +219,18 @@ The **Review script** action lets a user select a script inside their home folde
 Findings include line numbers and severity, but are not proof of malicious intent. Benign administration scripts may trigger indicators, and new or obfuscated threats may evade them. If a script may already have run, users should review Paksa Guard alerts and make any process decision through the existing Paksa OS Center → Attacks controls. Paksa AI does not independently contain processes.
 
 
-## Optional local AI provider
+## Private AI
+
+`private_ai.py` installs and runs a language model on this computer; `private_ai_window.py` is its window. It uses `llama-server` from Ubuntu's `llama.cpp-tools`.
+
+- **Model:** three sizes of Qwen 3.5, with their size and SHA-256 fixed in the source. The file is fetched over HTTPS from Docker Hub by that fingerprint, checked while it is read, and only then gets the name under which it is used. It is kept in `~/.local/share/paksa-ai/models` (not backed up), or in `/var/lib/paksa/private-ai` when an administrator runs `private_ai.py --install NAME` as root.
+- **Isolation:** `paksa-private-ai.service` (one per user, started on demand) runs the engine in bubblewrap with `--unshare-all`: no network, no home folder, no environment, only the model and one folder with a Unix socket that belongs to the user. It listens on no port.
+- **Memory:** the engine lets go of the model after five idle minutes, and stops when the last Paksa AI window closes. If memory runs out it is ended before other apps.
+- **Privacy:** the engine's log is off. Questions and answers are marked `local`, also when saved, and are left out of every later cloud request. If the private AI was chosen but is missing, no cloud is used instead.
+- **What it knows about Paksa OS** comes from `catalogue.py`, the same list that Center searches: the entries that fit a question are added to it. For “How do I …?” questions about the system, the exact text from the list is shown first, because a small model may make up menus.
+- **Limits:** no pictures, no internet, about 10,000 words of conversation; older parts are forgotten, and only the beginning and end of a longer text are read. It can be wrong, and the light size more often.
+
+## Optional local AI provider (Ollama)
 
 Paksa AI supports an optional local Ollama provider. When selected in Settings, text requests are sent only to the fixed loopback endpoint `127.0.0.1:11434`; no OpenAI API key or ChatGPT sign-in is used for those requests. Users must install Ollama and download a model themselves. Paksa AI does not install models, execute setup commands or accept a remote Ollama endpoint.
 

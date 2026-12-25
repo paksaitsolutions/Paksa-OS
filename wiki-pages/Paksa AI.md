@@ -14,7 +14,7 @@ For cloud-assisted defensive interpretation, the user can explicitly ask **analy
 
 Use the exact local command **review security alerts** to inspect the latest personal alerts without a cloud request. For frozen processes, use Paksa OS Center → **Attacks**; Paksa AI does not make stop/continue decisions.
 
-## Two ways to use Paksa AI
+## Three ways to use Paksa AI
 
 ### Local assistance
 
@@ -32,6 +32,15 @@ Basic OS help works without an API key, ChatGPT login or internet connection. Su
 - Save desktop workflows made from allowlisted applications.
 
 Type `help` in Paksa AI to view commands supported by the installed build. Local commands use dedicated handlers; Paksa AI does not expose arbitrary shell command execution.
+
+### Private AI
+
+Choose **Private AI** at the top of the window and press **Install**. The size that suits your computer is already chosen. After the download you can ask anything, without an account and without internet, and what you type stays on your computer.
+
+- The first answer after opening takes longest. Press **Stop** to end a long answer.
+- It can't see pictures and knows nothing about recent events. It can be wrong, so check what matters.
+- To use it on a computer without internet, get the model file from another computer that has it (`~/.local/share/paksa-ai/models`) and choose **Use a file**. A file that was changed is refused.
+- **Private AI → Remove** frees the space again.
 
 ### Optional cloud AI
 

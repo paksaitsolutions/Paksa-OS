@@ -53,32 +53,33 @@ def wanted_checks(text):
 
 
 # ---------- What was found, in plain words ----------
-# Each check gives a list of (level, what is the matter, what to do). Level: "bad", "look" (worth a look) or "good".
+# Each check gives a list of (level, what is the matter, what to do, repair). Level: "bad", "look" (worth a look) or "good".
+# The repair is optional: a name from repair.py, or “open:” and a name from catalogue.py. Center shows it as a button.
 NETWORK = {
     "network_manager_unavailable": ("The network service of this computer does not answer.", "Restart the computer. If it stays like this, ask whoever looks after this computer."),
     "hardware_radio_block": ("Wi-Fi is switched off with a button or key on this computer.", "Press the Wi-Fi or airplane key, or use the switch on the side of the laptop."),
-    "software_radio_block": ("Wi-Fi is switched off.", "Say “turn on Wi-Fi”, or click the network icon at the bottom right."),
-    "link_not_connected": ("This computer is not connected to any network.", "Click the network icon at the bottom right and choose your Wi-Fi, or check the network cable."),
-    "no_global_address": ("It is connected, but the router gives this computer no address.", "Turn the router off, wait 30 seconds and turn it on again. At work, tell your network administrator."),
-    "no_default_route": ("It is connected, but the network shows no way to the internet.", "Disconnect and connect again. If that does not help, restart the router."),
-    "dns_failure": ("The internet itself works, but the names of websites can't be looked up.", "Restart the router. You can also turn on “Block dangerous sites” in Center → Security, which looks names up elsewhere. At work, ask first."),
-    "upstream_or_policy": ("Names can be looked up, but the internet can't be reached.", "In a hotel, café or office, open Firefox: there may be a sign-in page. Otherwise your internet provider may have a fault."),
-    "inconclusive": ("The internet can't be reached, and it isn't clear where it stops.", "See whether your phone has internet on the same Wi-Fi. If not, restart the router; if it does, disconnect this computer and connect it again."),
+    "software_radio_block": ("Wi-Fi is switched off.", "Say “turn on Wi-Fi”, or click the network icon at the bottom right.", "wifi-on"),
+    "link_not_connected": ("This computer is not connected to any network.", "Click the network icon at the bottom right and choose your Wi-Fi, or check the network cable.", "open:Wi-Fi and network"),
+    "no_global_address": ("It is connected, but the router gives this computer no address.", "Turn the router off, wait 30 seconds and turn it on again. At work, tell your network administrator.", "reconnect"),
+    "no_default_route": ("It is connected, but the network shows no way to the internet.", "Disconnect and connect again. If that does not help, restart the router.", "reconnect"),
+    "dns_failure": ("The internet itself works, but the names of websites can't be looked up.", "Restart the router. You can also turn on “Block dangerous sites” in Center → Security, which looks names up elsewhere. At work, ask first.", "reconnect"),
+    "upstream_or_policy": ("Names can be looked up, but the internet can't be reached.", "In a hotel, café or office, open Firefox: there may be a sign-in page. Otherwise your internet provider may have a fault.", "reconnect"),
+    "inconclusive": ("The internet can't be reached, and it isn't clear where it stops.", "See whether your phone has internet on the same Wi-Fi. If not, restart the router; if it does, disconnect this computer and connect it again.", "reconnect"),
 }
 SOUND = {
-    "audio_services_unavailable": ("The sound service is not running.", "Open Daily jobs → Audio Diagnostics and choose the button that restarts sound."),
-    "audio_server_unavailable": ("The sound service does not answer.", "Open Daily jobs → Audio Diagnostics and choose the button that restarts sound."),
-    "no_output_device": ("No speakers or headphones were found.", "Check the plug or cable. With HDMI, turn the screen on first."),
-    "default_output_missing": ("Sound goes to a device that is no longer there.", "Click the speaker icon at the bottom right and choose your speakers or headphones."),
-    "output_muted": ("The sound is off or at zero.", "Say “unmute” or “volume up”, or click the speaker icon at the bottom right."),
-    "no_input_device": ("Speakers work, but no microphone was found.", "Check its plug, and whether it has a mute switch."),
-    "default_input_missing": ("The chosen microphone is no longer there.", "Click the speaker icon at the bottom right and choose another microphone."),
+    "audio_services_unavailable": ("The sound service is not running.", "Open Daily jobs → Audio Diagnostics and choose the button that restarts sound.", "sound-restart"),
+    "audio_server_unavailable": ("The sound service does not answer.", "Open Daily jobs → Audio Diagnostics and choose the button that restarts sound.", "sound-restart"),
+    "no_output_device": ("No speakers or headphones were found.", "Check the plug or cable. With HDMI, turn the screen on first.", "open:Sound"),
+    "default_output_missing": ("Sound goes to a device that is no longer there.", "Click the speaker icon at the bottom right and choose your speakers or headphones.", "open:Sound"),
+    "output_muted": ("The sound is off or at zero.", "Say “unmute” or “volume up”, or click the speaker icon at the bottom right.", "unmute"),
+    "no_input_device": ("Speakers work, but no microphone was found.", "Check its plug, and whether it has a mute switch.", "open:Sound"),
+    "default_input_missing": ("The chosen microphone is no longer there.", "Click the speaker icon at the bottom right and choose another microphone.", "open:Sound"),
 }
 SCREEN = {
     "display_probe_unavailable": ("The screen settings could not be read.", "Sign out and in again, then ask once more."),
-    "no_display_detected": ("No connected screen was reported.", "Check that the screen is on, its cable, and the input chosen on the screen itself."),
-    "connected_display_disabled": ("A connected screen is turned off in the settings.", "Press the Windows key and P, or turn it on in System Settings → Display."),
-    "gpu_driver_unbound": ("The graphics chip has no driver.", "Install all updates in Discover, then restart. Do not use driver scripts from websites."),
+    "no_display_detected": ("No connected screen was reported.", "Check that the screen is on, its cable, and the input chosen on the screen itself.", "open:Screens"),
+    "connected_display_disabled": ("A connected screen is turned off in the settings.", "Press the Windows key and P, or turn it on in System Settings → Display.", "open:Screens"),
+    "gpu_driver_unbound": ("The graphics chip has no driver.", "Install all updates in Discover, then restart. Do not use driver scripts from websites.", "open:Hardware drivers"),
 }
 
 
@@ -103,13 +104,13 @@ def check_printer():
     from device_doctor import _printers
     result = _printers()
     if result.get("service") != "active" or not result.get("scheduler_ready"):
-        return [("bad", "The print service is not running.", "Open Daily jobs → Device Doctor and choose the button that starts it.")]
+        return [("bad", "The print service is not running.", "Open Daily jobs → Device Doctor and choose the button that starts it.", "printing-start")]
     queues = [line.split()[1] for line in result.get("queues") or [] if line.split()[:1] == ["printer"] and len(line.split()) > 1]
-    if not queues: return [("look", "No printer has been added yet.", "Turn the printer on, then choose “Add a printer” in Center.")]
-    found = [("bad", f"The printer “{name}” is stopped.", "Check paper, ink and its cable or Wi-Fi. Then open Daily jobs → Device Doctor to turn it on again.") for name in result.get("disabled_queues") or []]
-    found += [("bad", f"The printer “{name}” refuses new pages.", "Open System Settings → Printers and allow it to accept jobs.") for name in result.get("rejecting_queues") or [] if name not in (result.get("disabled_queues") or [])]
+    if not queues: return [("look", "No printer has been added yet.", "Turn the printer on, then choose “Add a printer” in Center.", "open:Add a printer")]
+    found = [("bad", f"The printer “{name}” is stopped.", "Check paper, ink and its cable or Wi-Fi. Then open Daily jobs → Device Doctor to turn it on again.", f"printer-on:{name}") for name in result.get("disabled_queues") or []]
+    found += [("bad", f"The printer “{name}” refuses new pages.", "Open System Settings → Printers and allow it to accept jobs.", "open:Add a printer") for name in result.get("rejecting_queues") or [] if name not in (result.get("disabled_queues") or [])]
     waiting = len(result.get("pending_jobs") or [])
-    if waiting: found.append(("look", f"{waiting} document{'s are' if waiting > 1 else ' is'} waiting to be printed.", "Check that the printer is on and has paper. You can cancel old ones in System Settings → Printers."))
+    if waiting: found.append(("look", f"{waiting} document{'s are' if waiting > 1 else ' is'} waiting to be printed.", "Check that the printer is on and has paper. You can cancel old ones in System Settings → Printers.", "open:Add a printer"))
     return found or [("good", f"Printing is ready: {', '.join(queues[:3])}.", "If nothing comes out, check that the printer is on, and its paper and ink.")]
 
 
@@ -126,9 +127,9 @@ def check_bluetooth():
     result = _bluetooth()
     if result.get("adapter_inventory_available") and not result.get("adapters"): return [("look", "This computer has no Bluetooth.", "A small USB Bluetooth adapter adds it.")]
     if result.get("hard_blocked"): return [("bad", "Bluetooth is switched off with a key or switch.", "Press the airplane or Bluetooth key of this computer.")]
-    if result.get("service") != "active": return [("bad", "The Bluetooth service is not running.", "Open Daily jobs → Device Doctor and choose the button that starts it.")]
-    if result.get("soft_blocked") or result.get("powered") == "no": return [("bad", "Bluetooth is off.", "Say “turn on Bluetooth”.")]
-    if result.get("paired_not_connected") and not result.get("connected_devices"): return [("look", "Bluetooth is on, but none of your devices is connected.", "Turn the device on, bring it close, and click it under the Bluetooth icon at the bottom right.")]
+    if result.get("service") != "active": return [("bad", "The Bluetooth service is not running.", "Open Daily jobs → Device Doctor and choose the button that starts it.", "bluetooth-start")]
+    if result.get("soft_blocked") or result.get("powered") == "no": return [("bad", "Bluetooth is off.", "Say “turn on Bluetooth”.", "bluetooth-on")]
+    if result.get("paired_not_connected") and not result.get("connected_devices"): return [("look", "Bluetooth is on, but none of your devices is connected.", "Turn the device on, bring it close, and click it under the Bluetooth icon at the bottom right.", "open:Bluetooth")]
     return [("good", "Bluetooth is on.", "")]
 
 
@@ -158,9 +159,9 @@ def check_startup():
     from startup_diagnostics import collect_startup
     result = collect_startup(); found = []; seconds = result.get("boot_duration_seconds")
     failed = result.get("system_failed_units") or []
-    if failed: found.append(("bad", f"{len(failed)} part{'s' if len(failed) > 1 else ''} of the system did not start: {', '.join(failed[:4])}.", "Install all updates and restart. If it stays, show this to whoever looks after this computer."))
+    if failed: found.append(("bad", f"{len(failed)} part{'s' if len(failed) > 1 else ''} of the system did not start: {', '.join(failed[:4])}.", "Install all updates and restart. If it stays, show this to whoever looks after this computer.", "services"))
     if result.get("fstab_check") == "issues": found.append(("look", "A disk in the list of disks to open at start-up has a problem.", "Open Daily jobs → Startup Diagnostics for details."))
-    if isinstance(seconds, (int, float)) and seconds > 60: found.append(("look", f"The last start took {round(seconds)} seconds.", "Open Daily jobs → Performance to see which apps start by themselves, and turn off what you don't need."))
+    if isinstance(seconds, (int, float)) and seconds > 60: found.append(("look", f"The last start took {round(seconds)} seconds.", "Open Daily jobs → Performance to see which apps start by themselves, and turn off what you don't need.", "open:Apps that start by themselves"))
     return found or [("good", f"The last start went well{f' and took {round(seconds)} seconds' if isinstance(seconds, (int, float)) else ''}.", "")]
 
 
@@ -169,9 +170,9 @@ def check_disk():
     from performance import snapshot
     found, space = [], snapshot()["disk"]
     for disk in disk_health().get("devices") or []:
-        if disk.get("status") == "warning": found.append(("bad", f"The disk {str(disk.get('detail') or disk.get('device')).split(' · ')[0]} reports that it is failing.", "Back up your files today (Center → Back up my files), then have the disk replaced."))
+        if disk.get("status") == "warning": found.append(("bad", f"The disk {str(disk.get('detail') or disk.get('device')).split(' · ')[0]} reports that it is failing.", "Back up your files today (Center → Back up my files), then have the disk replaced.", "open:Back up my files"))
     free = space["free"] / space["total"] if space.get("total") else 1
-    if free < .10: found.append(("bad" if free < .05 else "look", f"Only {space['free'] / 1e9:.1f} GB is free.", "Open Daily jobs → Storage Analyzer to see what takes the space, and empty the Trash."))
+    if free < .10: found.append(("bad" if free < .05 else "look", f"Only {space['free'] / 1e9:.1f} GB is free.", "Open Daily jobs → Storage Analyzer to see what takes the space, and empty the Trash.", "clean-up"))
     return found or [("good", f"No disk reports a fault, and {space['free'] / 1e9:.0f} GB is free.", "")]
 
 
@@ -182,9 +183,9 @@ def check_speed():
     programs = process_usage(before, now); total = memory.get("total", 0)
     if total and memory.get("available", 0) / total < .10:
         largest = max(programs, key=lambda p: p.get("rss", 0), default={}).get("name")
-        found.append(("bad", "The memory is nearly full." + (f" “{largest}” uses the most." if largest else ""), "Close apps and browser tabs that you don't need."))
+        found.append(("bad", "The memory is nearly full." + (f" “{largest}” uses the most." if largest else ""), "Close apps and browser tabs that you don't need.", "open:What makes the computer busy"))
     heavy = max(programs, key=lambda p: p.get("cpu_percent", 0), default={})
-    if heavy.get("cpu_percent", 0) >= 40: found.append(("look", f"“{heavy.get('name')}” keeps the computer busy ({round(heavy['cpu_percent'])}% of its power).", "If you aren't using it, close it."))
+    if heavy.get("cpu_percent", 0) >= 40: found.append(("look", f"“{heavy.get('name')}” keeps the computer busy ({round(heavy['cpu_percent'])}% of its power).", "If you aren't using it, close it.", "open:What makes the computer busy"))
     elif busy >= 85: found.append(("look", f"The computer is very busy ({round(busy)}%).", "Wait a moment: updates or a virus scan may be running."))
     found += [f for f in check_disk() if f[0] != "good"]
     return found or [("good", f"The computer has room to work: {round(busy)}% busy, {memory.get('available', 0) / 1e9:.1f} GB of memory free.", "If one app is slow, close it and open it again.")]
@@ -193,7 +194,7 @@ def check_speed():
 def check_software():
     from package_diagnostics import collect_package_health, diagnose_package_health
     bad = [f for f in diagnose_package_health(collect_package_health()) if f.get("level") == "warning"]
-    if bad: return [("bad", "Installing or updating apps was interrupted, or something is missing.", "Restart the computer and open Discover → Updates. Details: Daily jobs → Software Diagnostics.")]
+    if bad: return [("bad", "Installing or updating apps was interrupted, or something is missing.", "Restart the computer and open Discover → Updates. Details: Daily jobs → Software Diagnostics.", "packages")]
     return [("good", "Installed software is in order.", "")]
 
 
@@ -221,7 +222,7 @@ def answer(wanted, security):
         label = CHECKS[name][0]
         trouble = [f for f in found if f[0] == "bad" or (f[0] == "look" and not (everything and name in OPTIONAL and re.match(r"No |This computer has no", f[1])))]
         if everything and not trouble: fine.append(label); continue
-        for level, what, todo in sorted(trouble or found, key=lambda f: ("bad", "look", "good").index(f[0])):
+        for level, what, todo, *_ in sorted(trouble or found, key=lambda f: ("bad", "look", "good").index(f[0])):
             lines.append(f"{'✗' if level == 'bad' else '!' if level == 'look' else '✓'} {label}: {what}" + (f"\n   → {todo}" if todo else ""))
     if everything:
         start = f"I checked {len(results)} parts of this computer. " + (f"{len(lines)} thing{'s need' if len(lines) != 1 else ' needs'} attention:" if lines else "Everything looks fine.")

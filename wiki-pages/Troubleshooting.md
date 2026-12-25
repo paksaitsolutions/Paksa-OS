@@ -2,6 +2,10 @@
 
 Use this guide to collect useful evidence before reporting an issue. Hardware and firmware problems may require testing on the actual target device.
 
+## Something does not work: start here
+
+Open **Paksa OS Center → Repair**. It checks internet, printer, sound, disk, software and more, and shows a repair button next to each problem that it can repair. The search box at the top of Center finds every setting and tool.
+
 ## Black screen or graphics issue
 
 1. Reboot to the ISO boot menu.

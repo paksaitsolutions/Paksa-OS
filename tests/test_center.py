@@ -70,8 +70,8 @@ class Center(unittest.TestCase):
         for what in allowed: self.assertIn(f"\n  {what})", helper); self.assertIn(f'HELPER, "{what}"]', TEXT)
 
     def test_tab_numbers_match_the_tabs(self):
-        names = re.findall(r'self\.tabs\.addTab\(.*"([A-Z]\w+)"\)$', TEXT, re.M); places = re.search(r"SECURITY_TAB, ATTACKS_TAB = (\d), (\d)", TEXT)
-        self.assertEqual([names[int(n)] for n in places.groups()], ["Security", "Attacks"]); self.assertNotRegex(TEXT, r"(setCurrentIndex|setTabIcon)\(\d")
+        names = re.findall(r'self\.tabs\.addTab\(.*"([A-Z]\w+)"\)$', TEXT, re.M); places = re.search(r"SECURITY_TAB, ATTACKS_TAB, REPAIR_TAB = (\d), (\d), (\d)", TEXT)
+        self.assertEqual([names[int(n)] for n in places.groups()], ["Security", "Attacks", "Repair"]); self.assertNotRegex(TEXT, r"(setCurrentIndex|setTabIcon)\(\d")
 
     def test_infected_files(self):
         with tempfile.TemporaryDirectory() as d:

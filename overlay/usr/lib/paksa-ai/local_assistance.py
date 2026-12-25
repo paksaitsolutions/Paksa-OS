@@ -187,6 +187,7 @@ def local_help_text():
         "Free Paksa OS assistant — available without an API key:\n"
         "• Open approved apps: try “open browser”, “open files” or “open calculator”.\n"
         "• Find out what is wrong: “check my computer”, “why is my internet slow?”, “my printer doesn’t work”, “I have no sound”.\n"
+        "• Questions about anything: “Private AI” installs an AI that runs on this computer. No account, and nothing leaves it.\n"
         "• Computer and network: “show my computer status”, “network status”, “turn on Wi-Fi”.\n"
         "• Desktop controls: “make it louder”, “mute”, “make screen brighter”, “lock my PC”.\n"
         "• Folders: “open my Downloads”, “open Documents” or “open Desktop”.\n"

@@ -1,0 +1,10 @@
+[Unit]
+Description=Private AI on this computer
+ConditionUser=!@system
+
+[Service]
+ExecStart=/usr/bin/python3 /usr/lib/paksa-ai/private_ai.py --serve
+# The other apps come first, and if memory runs out, this goes before them.
+Nice=5
+OOMScoreAdjust=500
+MemoryMax=80%

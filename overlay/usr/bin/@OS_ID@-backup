@@ -22,7 +22,7 @@ VIEW = f"{os.environ.get('XDG_RUNTIME_DIR') or f'/run/user/{os.getuid()}'}/{OS_I
 FOLDER = f"{OS_NAME} Backup"
 DAY = 86400
 # Not worth keeping, or in the way: Guard freezes programs that touch its decoys.
-SKIP = [f"{HOME}/.cache", f"{HOME}/.var/app/*/cache", f"{HOME}/.local/share/Trash", f"{HOME}/.local/share/flatpak", f"{HOME}/.local/share/containers", f"{HOME}/.local/share/baloo", ".000-accounts.xlsx", ".zzz-payroll.docx"]
+SKIP = [f"{HOME}/.cache", f"{HOME}/.var/app/*/cache", f"{HOME}/.local/share/Trash", f"{HOME}/.local/share/flatpak", f"{HOME}/.local/share/containers", f"{HOME}/.local/share/paksa-ai/models", f"{HOME}/.local/share/baloo", ".000-accounts.xlsx", ".zzz-payroll.docx"]
 
 
 class Problem(Exception): """Something to tell the user, in plain words."""
