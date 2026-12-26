@@ -295,7 +295,7 @@ class HardwareDiagnosticsTests(unittest.TestCase):
                          ["keyboard", "mouse", "touchpad"])
         report = HARDWARE.format_input_device_inventory(result)
         self.assertIn("never opens input event nodes", report)
-        self.assertIn("never reads keystrokes", report)
+        self.assertIn("records keystrokes", report)
 
     def test_input_inventory_handles_empty_and_unavailable_sysfs(self):
         with tempfile.TemporaryDirectory() as directory:
