@@ -479,9 +479,70 @@ def format_input_device_inventory(result):
               "Privacy: this diagnostic reads device names, driver links and access metadata only. It never opens input event nodes or records keystrokes, pointer movement or touch activity."]
     return "\n".join(lines)
 
+
+def cooling_fan_inventory(root="/sys/class/hwmon"):
+    """Read fan tachometer and fault metadata; never changes cooling controls."""
+    try:
+        devices = sorted(os.listdir(root))
+    except OSError:
+        return {"available": False, "fans": [],
+                "detail": "Hardware-monitor sysfs inventory is unavailable."}
+    fans = []
+    for device in devices[:64]:
+        base = os.path.join(root, device)
+        chip = read_text(os.path.join(base, "name"), 80) or device
+        try:
+            names = sorted(os.listdir(base))
+        except OSError:
+            continue
+        for filename in names:
+            match = re.fullmatch(r"fan([0-9]+)_input", filename)
+            if not match:
+                continue
+            index = match.group(1)
+            rpm = read_int(os.path.join(base, filename))
+            if rpm is None or rpm > 100000:
+                continue
+            label = read_text(os.path.join(base, "fan" + index + "_label"), 80)
+            fault = read_int(os.path.join(base, "fan" + index + "_fault"))
+            fans.append({"chip": chip[:80], "label": (label or "Fan " + index)[:80],
+                         "rpm": rpm, "fault": fault == 1 if fault in (0, 1) else None,
+                         "status": "fault" if fault == 1 else "zero_rpm" if rpm == 0 else "reported"})
+            if len(fans) >= 64:
+                break
+        if len(fans) >= 64:
+            break
+    return {"available": True, "fans": fans,
+            "detail": "Read-only fan tachometer and fault metadata. No fan or thermal controls are changed."}
+
+
+def format_cooling_fan_inventory(result):
+    """Present cooling telemetry conservatively; zero RPM may be a normal fan-stop mode."""
+    result = result if isinstance(result, dict) else {}
+    lines = ["COOLING AND FAN DIAGNOSTICS"]
+    if not result.get("available"):
+        return "\\n".join(lines + ["  Fan telemetry is unavailable; this does not establish a cooling fault."])
+    fans = result.get("fans", [])
+    if not fans:
+        lines.append("  No readable fan tachometers were exposed by hardware-monitor drivers.")
+        lines.append("  Some laptops and desktops do not expose fan RPM to Linux; check firmware or vendor diagnostics.")
+    for fan in fans[:64]:
+        rpm = fan.get("rpm")
+        lines.append("  {} / {} · {} RPM".format(fan.get("chip", "Hardware monitor"),
+                     fan.get("label", "Fan"), rpm if isinstance(rpm, int) else "unavailable"))
+        if fan.get("fault") is True:
+            lines.append("    [WARNING] Hardware reports a fan fault. Check the fan and manufacturer service guidance.")
+        elif rpm == 0:
+            lines.append("    [NOTICE] Zero RPM reported. Fan-stop modes can be normal at low temperatures; compare temperature and firmware status.")
+    lines += ["", "If temperatures remain high, check unobstructed vents, dust buildup and fan operation; power down before physical cleaning.",
+              "Do not open the power supply. Stop demanding workloads and seek service if the system overheats, shuts down or reports a fan fault.",
+              "Safety: telemetry only. Paksa does not set PWM values, change firmware fan curves or run stress tests."]
+    return "\\n".join(lines)
+
+
 def collect_hardware():
     return {"cpu": cpu_info(), "memory": memory_info(), "batteries": battery_info(),
-            "temperatures": temperatures(), "disks": disk_health(), "usb": usb_inventory(), "cameras": camera_inventory(), "audio": audio_inventory(), "input_devices": input_device_inventory()}
+            "temperatures": temperatures(), "disks": disk_health(), "usb": usb_inventory(), "cameras": camera_inventory(), "audio": audio_inventory(), "input_devices": input_device_inventory(), "cooling": cooling_fan_inventory()}
 
 
 def format_hardware(result):
@@ -506,7 +567,7 @@ def format_hardware(result):
     disks = result.get("disks", {}).get("devices", [])
     if not disks: lines.append("  SMART data unavailable. No disk reported its health; disks in virtual machines and many USB sticks do not.")
     for item in disks: lines.append("  {} · {} · {}".format(item["device"], item["status"].upper(), item["detail"]))
-    lines += ["", format_usb_inventory(result.get("usb", {})), "", format_camera_inventory(result.get("cameras", {})), "", format_audio_inventory(result.get("audio", {})), "", format_input_device_inventory(result.get("input_devices", {})), "", "INTERPRETATION", "  SMART status is an overall device self-assessment, not a guarantee against failure.",
+    lines += ["", format_usb_inventory(result.get("usb", {})), "", format_camera_inventory(result.get("cameras", {})), "", format_audio_inventory(result.get("audio", {})), "", format_input_device_inventory(result.get("input_devices", {})), "", format_cooling_fan_inventory(result.get("cooling", {})), "", "INTERPRETATION", "  SMART status is an overall device self-assessment, not a guarantee against failure.",
               "  Temperature thresholds are generic warnings; consult the hardware manufacturer for model-specific limits.",
               "  Missing sensor or battery data is reported as unavailable, not as a hardware fault.",
               "  No tests write to disks, change firmware settings or stress-test hardware."]
