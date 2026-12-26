@@ -55,6 +55,7 @@ class Window(QWidget):
         tabs.addSection("THIS COMPUTER")
         tabs.addTab(self.performance_page(), icon("utilities-system-monitor"), "Performance")
         tabs.addTab(self.storage_page(), icon("folder-search"), "Storage Analyzer")
+        tabs.addTab(self.renamer_page(), icon("edit-rename"), "Bulk File Renamer")
         tabs.addTab(self.maintenance_page(), icon("drive-harddisk"), "Maintenance")
         tabs.addSection("CHECK A PART")
         checks_window.add_pages(self, tabs)
