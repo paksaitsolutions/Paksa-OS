@@ -1,5 +1,5 @@
 """Read-only boot, systemd startup, mount and autostart diagnostics."""
-import os, re, shutil, subprocess
+import configparser, os, re, shutil, subprocess
 
 def _run(args, timeout=6):
     try:
@@ -32,13 +32,51 @@ def _bootloader_inventory():
     b=_run(["bootctl","is-installed"],4) if shutil.which("bootctl") else {"returncode":None}
     return {"grub_config_present":grub_present,"systemd_boot_installed":b["returncode"]==0,"query_available":shutil.which("bootctl") is not None or grub_present}
 
+def desktop_autostart_inventory(directories=None):
+    """Inventory desktop autostart entries without executing their commands."""
+    if directories is None:
+        directories = [
+            (os.path.expanduser("~/.config/autostart"), "User"),
+            ("/etc/xdg/autostart", "System"),
+            ("/usr/share/xdg/autostart", "System"),
+        ]
+    entries=[]; seen=set()
+    for directory,scope in directories:
+        try: names=sorted(os.listdir(directory))
+        except OSError: continue
+        for filename in names:
+            if len(entries)>=80: break
+            if not filename.endswith(".desktop") or not re.fullmatch(r"[A-Za-z0-9_.+-]{1,180}\\.desktop",filename): continue
+            if filename in seen: continue
+            path=os.path.join(directory,filename)
+            try:
+                if os.path.islink(path) or not os.path.isfile(path) or os.path.getsize(path)>32768: continue
+                parser=configparser.ConfigParser(interpolation=None,strict=False)
+                parser.optionxform=str
+                with open(path,encoding="utf-8",errors="replace") as stream:
+                    parser.read_file(stream)
+                data=parser["Desktop Entry"]
+            except (OSError,ValueError,KeyError,configparser.Error):
+                continue
+            seen.add(filename)
+            hidden=data.get("Hidden","false").strip().lower()=="true"
+            gnome_enabled=data.get("X-GNOME-Autostart-enabled","true").strip().lower()!="false"
+            name=(data.get("Name") or filename[:-8]).replace("\\n"," ").strip()[:120]
+            try_exec=(data.get("TryExec") or "").strip()
+            missing_try_exec=bool(try_exec and shutil.which(try_exec) is None)
+            entries.append({"name":name or filename[:-8],"filename":filename,"scope":scope,
+                            "enabled":not hidden and gnome_enabled,
+                            "hidden":hidden,"try_exec_missing":missing_try_exec})
+    return entries[:80]
+
+
 def collect_startup(autostart_entries=None):
     system=_run(["systemctl","list-units","--failed","--no-legend","--no-pager","--plain"])
     user=_run(["systemctl","--user","list-units","--failed","--no-legend","--no-pager","--plain"])
     timing=_run(["systemd-analyze","time"],5) if shutil.which("systemd-analyze") else {"returncode":None,"stdout":""}
     blame=_run(["systemd-analyze","blame","--no-pager"],20) if timing["returncode"]==0 else {"returncode":None,"stdout":""}
     mounts=_run(["findmnt","--verify","--tab-file","/etc/fstab"]) if shutil.which("findmnt") else {"returncode":None}
-    return {"system_failed_units":_failed_units(system),"user_failed_units":_failed_units(user),"boot_time_available":timing["returncode"]==0,"boot_time_text":timing["stdout"].strip()[:500] if timing["returncode"]==0 else None,"boot_duration_seconds":_boot_duration(timing["stdout"]) if timing["returncode"]==0 else None,"slow_units":_slow_units(blame["stdout"]) if blame["returncode"]==0 else [],"fstab_check":"passed" if mounts["returncode"]==0 else ("issues" if mounts["returncode"] is not None else "unavailable"),"bootloader":_bootloader_inventory(),"autostart_entries":[x for x in (autostart_entries or []) if isinstance(x,dict)][:80]}
+    if autostart_entries is None: autostart_entries=desktop_autostart_inventory()\n    return {"system_failed_units":_failed_units(system),"user_failed_units":_failed_units(user),"boot_time_available":timing["returncode"]==0,"boot_time_text":timing["stdout"].strip()[:500] if timing["returncode"]==0 else None,"boot_duration_seconds":_boot_duration(timing["stdout"]) if timing["returncode"]==0 else None,"slow_units":_slow_units(blame["stdout"]) if blame["returncode"]==0 else [],"fstab_check":"passed" if mounts["returncode"]==0 else ("issues" if mounts["returncode"] is not None else "unavailable"),"bootloader":_bootloader_inventory(),"autostart_entries":[x for x in (autostart_entries or []) if isinstance(x,dict)][:80]}
 
 def diagnose_startup(r):
     r=r if isinstance(r,dict) else {}
