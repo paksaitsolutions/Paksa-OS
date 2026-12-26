@@ -381,8 +381,7 @@ class Card(QFrame):
         super().__init__()
         self.launch, self.command = launch, None
         self.setObjectName("card")
-        self.icon, self.title, self.text, self.button = QLabel(), QLabel(), QLabel(), QPushButton()
-        self.icon.setFixedSize(32, 32)
+        self.icon, self.title, self.text, self.button = looks.Picture(size=32), QLabel(), QLabel(), QPushButton()
         self.title.setObjectName("cardtitle"); self.text.setObjectName("cardtext"); self.title.setWordWrap(True); self.text.setWordWrap(True)
         self.button.clicked.connect(lambda: self.launch(self.command))
         words = QVBoxLayout(); words.setSpacing(3); words.addWidget(self.title); words.addWidget(self.text)
@@ -391,7 +390,7 @@ class Card(QFrame):
         self.show_result("view-refresh", "Checking…", "", None, None)
 
     def show_result(self, icon, title, text, label, command):
-        self.icon.setPixmap(QIcon.fromTheme(icon).pixmap(32, 32))
+        self.icon.show_icon(icon)
         self.title.setText(title); self.text.setText(text); self.command = command
         self.button.setVisible(bool(label)); self.button.setText(label or "")
         self.button.setAccessibleName(f"{label}: {title}")
@@ -608,7 +607,7 @@ class Center(QWidget):
             if wanted and entry["category"] != wanted: continue
             here = self.application_states.get(entry["package_id"]) == "Installed"; card = Card(self.launch); card.title.setTextFormat(Qt.TextFormat.PlainText); card.text.setTextFormat(Qt.TextFormat.PlainText)
             card.show_result("applications-other", entry["name"], entry["summary"] + ("\nInstalled" if here else ""), None if here else "Get", ["plasma-discover", "--search", entry["name"]])
-            card.icon.setPixmap(QIcon.fromTheme(entry["package_id"], QIcon.fromTheme("applications-other")).pixmap(32, 32))
+            card.icon.show_icon((entry["package_id"], "applications-other"))
             details = self.second(QPushButton("Details")); details.setAccessibleName("Details: " + entry["name"]); details.clicked.connect(lambda _, entry=entry: self.show_application_details(entry)); card.layout().insertWidget(2, details); cards.addWidget(card)
         cards.addStretch(1); self.application_area.setWidget(inner)
 
@@ -632,7 +631,7 @@ class Center(QWidget):
         title = self.heading(f"Welcome to {OS_NAME}" if LIVE else f"{greeting}, {name}" if name else greeting, True); title.setTextFormat(Qt.TextFormat.PlainText); box.addWidget(title)
         box.addWidget(self.about("Try everything. Nothing changes on this computer until you install it." if LIVE else "This is how your computer is doing.")); box.addSpacing(4)
         self.status = Card(self.launch); box.addWidget(self.status)
-        if LIVE: self.status.show_result("system-software-install", f"Install {OS_NAME}", "Like what you see? Put it on this computer. You choose the disk, and are asked before anything is erased.", "Install", ["sudo", "-E", "calamares"]); self.status.icon.setPixmap(QIcon(f"/usr/share/{OS_ID}/logo.svg").pixmap(32, 32)); self.status.button.setObjectName("main")
+        if LIVE: self.status.show_result("system-software-install", f"Install {OS_NAME}", "Like what you see? Put it on this computer. You choose the disk, and are asked before anything is erased.", "Install", ["sudo", "-E", "calamares"]); self.status.icon.show_icon(QIcon(f"/usr/share/{OS_ID}/logo.svg")); self.status.button.setObjectName("main")
         self.apps = Card(self.launch); self.apps.hide(); box.addWidget(self.apps)
         glance = QWidget(); em = self.fontMetrics().horizontalAdvance("n"); glance.setLayout(looks.Cards(26 * em)); self.overview = {}
         for key, icon, text, place in (("speed", "speedometer", "Speed", SPEED_TAB), ("attacks", GOOD, "Attacks", ATTACKS_TAB), ("backup", "document-save-all", "Backup", SECURITY_TAB)):

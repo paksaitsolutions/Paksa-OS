@@ -141,7 +141,7 @@ def _printers():
                 disabled_queues.append(name)
     driverless_supported = any("everywhere" in line.lower() or "driverless" in line.lower()
                                for line in models["stdout"].splitlines())
-    scheduler_ready = scheduler["returncode"] == 0 and "running" in scheduler["stdout"].lower()
+    scheduler_ready = scheduler["returncode"] == 0 and "is running" in scheduler["stdout"].lower()  # not “scheduler is not running”
     accepting = _run(["lpstat", "-a"], timeout=6) if scheduler_ready else {"returncode": None, "stdout": ""}
     if "no destinations added" in accepting.get("stderr", "").lower():
         accepting = {"returncode": 0, "stdout": ""}  # no printer yet is no fault
@@ -278,15 +278,15 @@ def bluetooth_pairing_guidance(bluetooth_status):
     if status.get("service") != "active" and status.get("adapter_inventory_available") is False:
         lines.append("1. This computer reports no Bluetooth adapter. If it has one, check the wireless switch or key, airplane mode and the BIOS/UEFI setting; otherwise a USB Bluetooth adapter adds it.")
     elif status.get("service") != "active":
-        lines.append("1. The Bluetooth service is not active. Use Start Bluetooth service with administrator approval, then run diagnostics again.")
+        lines.append("1. The Bluetooth service is not active. Choose “Start Bluetooth” in Device Doctor, then check again.")
     elif not status.get("controller_detected"):
         lines.append("1. No Bluetooth controller was detected. Check the adapter connection, USB port, airplane-mode switch and firmware support.")
     elif status.get("hard_blocked"):
         lines.append("1. The adapter is blocked by a physical switch or firmware setting. Paksa cannot override a hardware block; check the laptop switch, function key or firmware settings.")
     elif status.get("soft_blocked"):
-        lines.append("1. Bluetooth is software-blocked. Use Restore Bluetooth radio with administrator approval, then run diagnostics again.")
+        lines.append("1. Bluetooth is software-blocked. Choose “Turn on Bluetooth” in Device Doctor, then check again.")
     elif status.get("powered") == "no":
-        lines.append("1. The adapter is powered off. Use Restore Bluetooth radio with administrator approval, then run diagnostics again.")
+        lines.append("1. The adapter is powered off. Choose “Turn on Bluetooth” in Device Doctor, then check again.")
     else:
         lines.append("1. The Bluetooth service and adapter appear available.")
     adapters = status.get("adapters", []) if isinstance(status.get("adapters", []), list) else []

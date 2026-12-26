@@ -163,7 +163,7 @@ def diagnose_network_path(result):
     if radio.get("soft_blocked") is True:
         return {"cause": "software_radio_block", "title": "Wi-Fi software block detected",
                 "detail": "The Wi-Fi radio is blocked by software.",
-                "next_step": "Use the approved Unblock Wi-Fi radio action, then run diagnostics again."}
+                "next_step": "Choose “Turn on Wi-Fi”, then check again."}
     active = any(is_connected(item) for item in devices)
     if not active:
         return {"cause": "link_not_connected", "title": "No network link is connected",
@@ -438,7 +438,7 @@ def format_diagnostics(result):
     if radio.get("hard_blocked") is True:
         lines.append("  Wi-Fi is blocked by a physical hardware switch or firmware setting. Use the laptop's wireless key/switch or firmware settings; Paksa will not override it.")
     elif radio.get("soft_blocked") is True:
-        lines.append("  Wi-Fi has a software radio block. Use the approved Unblock Wi-Fi action below if you want to clear it.")
+        lines.append("  Wi-Fi has a software radio block. Choose “Turn on Wi-Fi” if you want to clear it.")
     if wifi_power.get("enabled") is False and radio.get("hard_blocked") is not True:
         lines.append("  NetworkManager Wi-Fi radio is switched off. You can explicitly approve turning it on.")
     if networking.get("enabled") is False:

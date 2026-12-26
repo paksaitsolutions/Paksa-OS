@@ -1,10 +1,15 @@
 """The page “Automations” in Daily jobs."""
-import subprocess
+import subprocess, sys
 
 import automations as a
-from PyQt6.QtCore import Qt, QTime
+from PyQt6.QtCore import Qt, QTime, QTimer
 from PyQt6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
-                             QListWidget, QListWidgetItem, QMenu, QMessageBox, QPushButton, QScrollArea, QSpinBox, QTimeEdit, QVBoxLayout, QWidget)
+                             QMessageBox, QPushButton, QScrollArea, QSpinBox, QTimeEdit, QVBoxLayout, QWidget)
+
+sys.path.append("/usr/lib/paksa-ai")
+import look as looks
+
+ICONS = {"time": "appointment-new", "file": "folder-download", "usb": "drive-removable-media-usb", "network": "network-wireless", "new_network": "network-wireless", "battery": "battery-low", "power": "battery-full-charging", "disk": "drive-harddisk", "login": "system-users"}
 
 
 class Pick(QComboBox):
@@ -99,36 +104,24 @@ class Editor(QDialog):
 
 def page(parent, restart):
     """The page itself. restart: starts the service again, so that it reads the rules."""
-    w = QWidget(); box = QVBoxLayout(w); box.setContentsMargins(24, 20, 24, 16); box.setSpacing(10)
-    title = QLabel("When this happens, do that"); f = title.font(); f.setPointSize(16); f.setBold(True); title.setFont(f); box.addWidget(title)
-    about = QLabel(f"Describe it in your own words, or choose a ready-made one. For example: “{a.EXAMPLES[2]}”."); about.setWordWrap(True); box.addWidget(about)
-    row = QHBoxLayout(); words = QLineEdit(); words.setMaxLength(400); words.setPlaceholderText(a.EXAMPLES[0]); words.setAccessibleName("Describe an automation"); make = QPushButton("Create"); row.addWidget(words, 1); row.addWidget(make); box.addLayout(row)
-    answer = QLabel(); answer.setWordWrap(True); answer.hide(); box.addWidget(answer)
-    listing = QListWidget(); listing.setWordWrap(True); listing.setAccessibleName("Your automations"); listing.setMinimumHeight(140); listing.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-    ready, new, edit, now, gone = (QPushButton(t) for t in ("Ready-made", "Choose from lists…", "Change…", "Try now", "Remove"))
-    for group in ((ready, new), (edit, now, gone)):  # in two rows, so that they fit on a small screen
-        if edit in group: box.addWidget(listing, 1)
-        line = QHBoxLayout(); [line.addWidget(b) for b in group]; line.addStretch(1); box.addLayout(line)
-    menu = QMenu(ready); ready.setMenu(menu); menu.setToolTipsVisible(True)
+    w = QWidget(); box = QVBoxLayout(w); box.setContentsMargins(24, 20, 24, 20); box.setSpacing(10); box.addWidget(looks.heading("When this happens, do that"))
+    box.addWidget(looks.note(f"Describe it in your own words, or choose a ready-made one. For example: “{a.EXAMPLES[2]}”."))
+    row = QHBoxLayout(); row.setSpacing(8); words = QLineEdit(); words.setObjectName("search"); words.setMaxLength(400); words.setPlaceholderText(a.EXAMPLES[0]); words.setAccessibleName("Describe an automation"); row.addWidget(words, 1); box.addLayout(row)
+    answer = looks.note(""); answer.hide(); box.addWidget(answer); box.addWidget(looks.section("YOUR AUTOMATIONS")); rules = QVBoxLayout(); rules.setSpacing(8); box.addLayout(rules)
 
     def say(text): answer.setText(text); answer.setVisible(bool(text))
 
-    def show(chosen=None):
-        listing.blockSignals(True); listing.clear(); rules = a.load()
-        for r in rules:
-            item = QListWidgetItem(a.sentence(r)); item.setData(Qt.ItemDataRole.UserRole, r); item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable); item.setCheckState(Qt.CheckState.Checked if r["on"] else Qt.CheckState.Unchecked); listing.addItem(item)
-            if r["id"] == chosen: listing.setCurrentItem(item)
-        if not rules: item = QListWidgetItem("No automations yet."); item.setFlags(Qt.ItemFlag.NoItemFlags); listing.addItem(item)
-        listing.blockSignals(False); chose()
-
-    def current(): item = listing.currentItem(); return item.data(Qt.ItemDataRole.UserRole) if item else None
-
-    def chose():
-        r = current(); edit.setEnabled(bool(r)); gone.setEnabled(bool(r)); now.setEnabled(bool(r) and r["when"]["kind"] != "file"); now.setToolTip("Put a file in the folder to try this one." if r and r["when"]["kind"] == "file" else "")
+    def show():
+        looks.empty(rules); found = a.load()
+        for r in found:
+            on = looks.Switch(a.sentence(r), r["on"]); on.toggled.connect(lambda now, r=r: turned(r, now)); test = looks.push("Try now", lambda r=r: try_now(r), about=a.sentence(r))
+            if r["when"]["kind"] == "file": test.setEnabled(False); test.setToolTip("Put a file in the folder to try this one.")
+            rules.addWidget(looks.Row(ICONS.get(r["when"]["kind"], "system-run"), a.sentence(r), "", [on], [test, looks.push("Change…", lambda r=r: open_editor(r), about=a.sentence(r)), looks.push("Remove", lambda r=r: remove(r), about=a.sentence(r))]))
+        if not found: rules.addWidget(looks.Row("system-run", "No automations yet", "Choose one of the ready-made ones below, or describe your own above."))
 
     def open_editor(rule):
         d = Editor(parent, rule)
-        if d.exec(): restart(); show(d.rule["id"]); say("Saved. It is on."  if d.rule["on"] else "Saved. It is turned off."); return True
+        if d.exec(): restart(); show(); say("Saved. It is on." if d.rule["on"] else "Saved. It is turned off."); return True
 
     def from_words():
         if not words.text().strip(): return words.setFocus()
@@ -137,20 +130,16 @@ def page(parent, restart):
         say("")
         if open_editor(rule): words.clear()
 
-    def turned(item):
-        r = item.data(Qt.ItemDataRole.UserRole)
-        if not r: return
-        try: a.put({**r, "on": item.checkState() == Qt.CheckState.Checked}); restart()
-        except (a.Mistake, OSError): say("It could not be saved. Is the disk full?")
-        show(r["id"])
+    def turned(rule, on):
+        try: a.put({**rule, "on": on}); restart(); say("")
+        except (a.Mistake, OSError) as e: say(str(e) if isinstance(e, a.Mistake) else "It could not be saved. Is the disk full?")
+        QTimer.singleShot(0, show)  # not at once: this switch is still busy with the click
 
-    def remove():
-        r = current()
-        if r and QMessageBox.question(parent, "Automations", f"Remove this automation?\n\n{a.sentence(r)}") == QMessageBox.StandardButton.Yes: a.remove(r["id"]); restart(); show(); say("")
+    def remove(rule):
+        if QMessageBox.question(parent, "Automations", f"Remove this automation?\n\n{a.sentence(rule)}") == QMessageBox.StandardButton.Yes: a.remove(rule["id"]); restart(); show(); say("")
 
-    def try_now():
-        r = current(); subprocess.Popen([f"/usr/bin/{a.OS_ID}-jobs", "--try", str(r["id"])], start_new_session=True); say("Started. What it did appears in History.")
-    for name, text, rule in a.READY: act = menu.addAction(name); act.setToolTip(text or name); act.triggered.connect(lambda _=False, rule=rule: open_editor(rule))
-    make.clicked.connect(from_words); words.returnPressed.connect(from_words); new.clicked.connect(lambda: open_editor({"when": {"kind": "time"}, "do": [{"kind": "notify"}]}))
-    edit.clicked.connect(lambda: open_editor(current())); listing.itemDoubleClicked.connect(lambda _: current() and open_editor(current())); gone.clicked.connect(remove); now.clicked.connect(try_now)
-    listing.itemChanged.connect(turned); listing.currentItemChanged.connect(lambda *_: chose()); show(); return w
+    def try_now(rule): subprocess.Popen([f"/usr/bin/{a.OS_ID}-jobs", "--try", str(rule["id"])], start_new_session=True); say("Started. What it did appears in History.")
+    row.addWidget(looks.push("Create", from_words, main=True, about="Automation")); row.addWidget(looks.push("Choose from lists…", lambda: open_editor({"when": {"kind": "time"}, "do": [{"kind": "notify"}]}))); words.returnPressed.connect(from_words)
+    box.addWidget(looks.section("READY-MADE")); holder = QWidget(); cards = looks.Cards(30 * w.fontMetrics().horizontalAdvance("n"), 10, 3); holder.setLayout(cards); box.addWidget(holder); box.addStretch(1)
+    for name, text, rule in a.READY: card = looks.Card("", name, text); card.say(ICONS.get(rule["when"]["kind"], "system-run"), text); card.clicked.connect(lambda _=False, rule=rule: open_editor(rule)); cards.addWidget(card)
+    show(); return looks.middle(w)

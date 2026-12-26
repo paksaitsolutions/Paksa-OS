@@ -1,4 +1,4 @@
-"""The repairs behind the buttons in Center → Repair. Each one is fixed here: nothing from a check-up's text is ever run."""
+"""The repairs behind the buttons in Center → Repair and Daily jobs. Each one is fixed here: nothing from a check-up's text is ever run."""
 import re, subprocess, time
 
 HELPER = "/usr/libexec/@OS_ID@-helper"
@@ -9,6 +9,7 @@ def _root(*action): return ["pkexec", HELPER, *action]
 
 REPAIRS = {  # name: (what the button says, the steps). A step is allowed to fail if a later one works; the part is checked again afterwards.
     "wifi-on": ("Turn on Wi-Fi", [["rfkill", "unblock", "wifi"], ["nmcli", "radio", "wifi", "on"], ["nm-online", "-q", "-t", "20"]]),
+    "network-on": ("Turn networks on", [_root("network-on"), ["nm-online", "-q", "-t", "25"]]),
     "reconnect": ("Connect again", [["nmcli", "networking", "off"], ["sleep", "2"], ["nmcli", "networking", "on"], ["nm-online", "-q", "-t", "25"]]),
     "sound-restart": ("Restart sound", [["systemctl", "--user", "restart", "wireplumber.service", "pipewire-pulse.service", "pipewire.service"], ["sleep", "2"]]),
     "unmute": ("Turn sound on", [["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "0"], ["wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", "40%"]]),

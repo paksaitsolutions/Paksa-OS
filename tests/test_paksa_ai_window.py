@@ -91,7 +91,7 @@ class Look(unittest.TestCase):
         schemes.update({"light": ["#eff0f1", "#ffffff", "#232629", "#2f9e8f"], "dark": ["#202326", "#141618", "#fcfcfc", "#2f9e8f"], "contrast": ["#000000", "#000000", "#ffffff", "#ffff00"], "pale accent": ["#eff0f1", "#ffffff", "#232629", "#f5d76e"], "breeze": ["#eff0f1", "#ffffff", "#232629", "#3daee9"]})
         for name, scheme in schemes.items():
             c = scope["colours"](type("Pal", (), {"color": lambda s, g, r: Colour(scheme[r])})()); ratio = lambda a, b: scope["contrast"](Colour(c[a]), Colour(c[b]))
-            for a, b in (("text", "page"), ("text", "side"), ("text", "soft"), ("text", "chosen"), ("text", "card"), ("muted", "side"), ("on_accent", "accent"), ("on_accent", "accent_hover")): self.assertGreaterEqual(ratio(a, b), 4.5, (name, a, b))
+            for a, b in (("text", "page"), ("text", "side"), ("text", "soft"), ("text", "chosen"), ("text", "card"), ("muted", "side"), ("on_accent", "accent"), ("on_accent", "accent_hover"), ("text", "warn"), ("text", "bad"), ("text", "chosen")): self.assertGreaterEqual(ratio(a, b), 4.5, (name, a, b))
             self.assertGreaterEqual(ratio("muted", "page"), 4.0, name)
 
     def test_dialogs_keep_the_look_of_the_desktop(self):

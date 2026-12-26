@@ -53,7 +53,7 @@ def wanted_checks(text):
 
 
 # ---------- What was found, in plain words ----------
-# Each check gives a list of (level, what is the matter, what to do, repair). Level: "bad", "look" (worth a look) or "good".
+# A check looks for itself, or judges the result that it is given. It gives a list of (level, what is the matter, what to do, repair). Level: "bad", "look" (worth a look) or "good".
 # The repair is optional: a name from repair.py, or “open:” and a name from catalogue.py. Center shows it as a button.
 NETWORK = {
     "network_manager_unavailable": ("The network service of this computer does not answer.", "Restart the computer. If it stays like this, ask whoever looks after this computer."),
@@ -89,9 +89,11 @@ def _from(table, diagnosis, good):
     return [("good", good, "")]
 
 
-def check_network():
+def check_network(result=None):
     from network_diagnostics import diagnose_network_path, run_diagnostics
-    result = run_diagnostics(); found = _from(NETWORK, diagnose_network_path(result), "The internet works.")
+    result = result or run_diagnostics(); found = _from(NETWORK, diagnose_network_path(result), "The internet works.")
+    if found[0][0] == "bad" and result.get("networking", {}).get("repair") == "network-on": found = [("bad", "All networks are switched off on this computer.", "Turn them on again. Your Wi-Fi then connects by itself.", "network-on")]
+    elif found[0][0] == "bad" and result.get("wifi_power", {}).get("repair") == "connectivity-wifi-on" and result.get("wifi_radio", {}).get("hard_blocked") is not True: found = [("bad", *NETWORK["software_radio_block"])]
     signals = [x["signal_dbm"] for x in result.get("wifi_link", {}).get("interfaces", []) if isinstance(x.get("signal_dbm"), (int, float))]
     if signals and max(signals) < -72: found.append(("look", "The Wi-Fi signal is weak. That makes the internet slow.", "Go closer to the router, take away what stands in between, or use a cable."))
     delay = result.get("gateway", {}).get("latency_ms")
@@ -100,13 +102,13 @@ def check_network():
     return found
 
 
-def check_printer():
+def check_printer(result=None):
     from device_doctor import _printers
-    result = _printers()
+    result = result or _printers()
     if result.get("service") != "active" or not result.get("scheduler_ready"):
         return [("bad", "The print service is not running.", "Open Daily jobs → Device Doctor and choose the button that starts it.", "printing-start")]
     queues = [line.split()[1] for line in result.get("queues") or [] if line.split()[:1] == ["printer"] and len(line.split()) > 1]
-    if not queues: return [("look", "No printer has been added yet.", "Turn the printer on, then choose “Add a printer” in Center.", "open:Add a printer")]
+    if not queues: return [("look", "No printer has been added yet.", "Turn the printer on, then add it.", "open:Add a printer")]
     found = [("bad", f"The printer “{name}” is stopped.", "Check paper, ink and its cable or Wi-Fi. Then open Daily jobs → Device Doctor to turn it on again.", f"printer-on:{name}") for name in result.get("disabled_queues") or []]
     found += [("bad", f"The printer “{name}” refuses new pages.", "Open System Settings → Printers and allow it to accept jobs.", "open:Add a printer") for name in result.get("rejecting_queues") or [] if name not in (result.get("disabled_queues") or [])]
     waiting = len(result.get("pending_jobs") or [])
@@ -114,17 +116,17 @@ def check_printer():
     return found or [("good", f"Printing is ready: {', '.join(queues[:3])}.", "If nothing comes out, check that the printer is on, and its paper and ink.")]
 
 
-def check_scanner():
+def check_scanner(result=None):
     from device_doctor import _scanners
-    result = _scanners()
+    result = result or _scanners()
     if result.get("devices"): return [("good", "A scanner is ready.", "")]
     if result.get("usb_scanner_interfaces"): return [("look", "A scanner is connected, but no driver answers.", "Turn it off and on. If it stays like this, see whether its maker has a Linux driver.")]
     return [("look", "No scanner was found.", "Turn it on and check its cable. A network scanner must be on the same Wi-Fi as this computer.")]
 
 
-def check_bluetooth():
+def check_bluetooth(result=None):
     from device_doctor import _bluetooth
-    result = _bluetooth()
+    result = result or _bluetooth()
     if result.get("adapter_inventory_available") and not result.get("adapters"): return [("look", "This computer has no Bluetooth.", "A small USB Bluetooth adapter adds it.")]
     if result.get("hard_blocked"): return [("bad", "Bluetooth is switched off with a key or switch.", "Press the airplane or Bluetooth key of this computer.")]
     if result.get("service") != "active": return [("bad", "The Bluetooth service is not running.", "Open Daily jobs → Device Doctor and choose the button that starts it.", "bluetooth-start")]
@@ -133,19 +135,19 @@ def check_bluetooth():
     return [("good", "Bluetooth is on.", "")]
 
 
-def check_sound():
+def check_sound(result=None):
     from audio_diagnostics import collect_audio, diagnose_audio
-    return _from(SOUND, diagnose_audio(collect_audio()), "Sound is on, and speakers were found.")
+    return _from(SOUND, diagnose_audio(result or collect_audio()), "Sound is on, and speakers were found.")
 
 
-def check_screen():
+def check_screen(result=None):
     from display_diagnostics import collect_display, diagnose_display
-    return _from(SCREEN, diagnose_display(collect_display()), "A screen is connected and turned on.")
+    return _from(SCREEN, diagnose_display(result or collect_display()), "A screen is connected and turned on.")
 
 
-def check_battery():
+def check_battery(result=None):
     from power_diagnostics import collect_power
-    result, found = collect_power(), []
+    result, found = result or collect_power(), []
     for battery in result.get("batteries") or []:
         health, charge = battery.get("health_percent"), battery.get("capacity_percent")
         if isinstance(health, (int, float)) and health < 80:
@@ -155,9 +157,9 @@ def check_battery():
     return found or [("good", "The battery is in good shape." if result.get("batteries") else "This computer has no battery.", "")]
 
 
-def check_startup():
+def check_startup(result=None):
     from startup_diagnostics import collect_startup
-    result = collect_startup(); found = []; seconds = result.get("boot_duration_seconds")
+    result = result or collect_startup(); found = []; seconds = result.get("boot_duration_seconds")
     failed = result.get("system_failed_units") or []
     if failed: found.append(("bad", f"{len(failed)} part{'s' if len(failed) > 1 else ''} of the system did not start: {', '.join(failed[:4])}.", "Install all updates and restart. If it stays, show this to whoever looks after this computer.", "services"))
     if result.get("fstab_check") == "issues": found.append(("look", "A disk in the list of disks to open at start-up has a problem.", "Open Daily jobs → Startup Diagnostics for details."))
@@ -165,11 +167,11 @@ def check_startup():
     return found or [("good", f"The last start went well{f' and took {round(seconds)} seconds' if isinstance(seconds, (int, float)) else ''}.", "")]
 
 
-def check_disk():
+def check_disk(health=None):
     from hardware_diagnostics import disk_health
     from performance import snapshot
     found, space = [], snapshot()["disk"]
-    for disk in disk_health().get("devices") or []:
+    for disk in (health or disk_health()).get("devices") or []:
         if disk.get("status") == "warning": found.append(("bad", f"The disk {str(disk.get('detail') or disk.get('device')).split(' · ')[0]} reports that it is failing.", "Back up your files today (Center → Back up my files), then have the disk replaced.", "open:Back up my files"))
     free = space["free"] / space["total"] if space.get("total") else 1
     if free < .10: found.append(("bad" if free < .05 else "look", f"Only {space['free'] / 1e9:.1f} GB is free.", "Open Daily jobs → Storage Analyzer to see what takes the space, and empty the Trash.", "clean-up"))
@@ -191,9 +193,9 @@ def check_speed():
     return found or [("good", f"The computer has room to work: {round(busy)}% busy, {memory.get('available', 0) / 1e9:.1f} GB of memory free.", "If one app is slow, close it and open it again.")]
 
 
-def check_software():
+def check_software(result=None):
     from package_diagnostics import collect_package_health, diagnose_package_health
-    bad = [f for f in diagnose_package_health(collect_package_health()) if f.get("level") == "warning"]
+    bad = [f for f in diagnose_package_health(result or collect_package_health()) if f.get("level") == "warning"]
     if bad: return [("bad", "Installing or updating apps was interrupted, or something is missing.", "Restart the computer and open Discover → Updates. Details: Daily jobs → Software Diagnostics.", "packages")]
     return [("good", "Installed software is in order.", "")]
 

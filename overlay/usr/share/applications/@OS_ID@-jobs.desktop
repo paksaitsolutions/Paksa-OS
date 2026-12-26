@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
-Name=Paksa Maintenance & Daily Jobs
-Comment=Manage storage, clean old caches, sort downloads, make PDFs and schedule reminders
+Name=Daily Jobs
+Comment=Chores that this computer does by itself, reminders, storage, speed, and checks of every part
 Exec=@OS_ID@-jobs
 Icon=office-calendar
 Categories=Office;Utility;

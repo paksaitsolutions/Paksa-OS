@@ -110,7 +110,7 @@ For vulnerabilities, use private reporting rather than a public issue.
 
 ## Printer Setup Assistant
 
-Open Paksa OS Center → Device Doctor, run **Diagnose printers and Bluetooth**, and select **Set up a printer** when CUPS is ready. The assistant opens the packaged system-config-printer application; it does not add queues, fetch drivers or alter firewall settings itself.
+Open Daily Jobs → Device Doctor, choose **Check now**, and then **Add a printer** when CUPS is ready. The assistant opens the packaged system-config-printer application; it does not add queues, fetch drivers or alter firewall settings itself.
 
 - **USB:** power on the printer, connect its USB cable and choose the discovered USB device.
 - **Network:** connect the printer and computer to the same trusted local network. Prefer IPP Everywhere/AirPrint when offered; secure IPP is preferred when the printer supports it.
@@ -122,7 +122,7 @@ If CUPS is inactive, start the print service with the explicit administrator-app
 
 ## Scanner Setup Assistant
 
-Open Paksa OS Center → Device Doctor and select **Diagnose printers and Bluetooth**. The report now includes SANE scanner discovery and a **Set up a scanner** action.
+Open Daily Jobs → Device Doctor and choose **Check now**. The report now includes SANE scanner discovery and a **Set up a scanner** action.
 
 - **USB scanner:** connect the powered-on device directly. Device Doctor distinguishes a USB device visible to the hardware probe from a scanner that SANE can actually use.
 - **Network scanner:** connect the scanner and computer to the same trusted local network. Driverless eSCL/AirScan discovery is preferred when supported.
@@ -224,7 +224,7 @@ The checks are read-only. Paksa does not restart or disable services, edit mount
 
 ## Battery drains quickly, will not charge or power profile seems wrong
 
-Open **Paksa Maintenance & Daily Jobs → Battery & Power**. Review current charge, estimated full-charge capacity relative to design capacity, charge cycles when exposed, adapter status and active power profile.
+Open **Daily Jobs → Battery & Power**. Review current charge, estimated full-charge capacity relative to design capacity, charge cycles when exposed, adapter status and active power profile.
 
 - **Low estimated battery health:** back up work and arrange a battery health assessment. The estimate comes from kernel-reported capacity and is not a calibrated laboratory test.
 - **Adapter detected but battery discharges:** check adapter rating, cable and port. Review any vendor charging limit or smart-charging feature; this reading alone does not prove a fault.
@@ -237,7 +237,7 @@ Paksa only reads hardware and power-policy status. It does not alter firmware, c
 
 ## Applications fail to install, update or open after an update
 
-1. Open **Paksa Maintenance & Daily Jobs → Software Diagnostics**.
+1. Open **Daily Jobs → Software Diagnostics**.
 2. Run the read-only checks and review dpkg state, APT dependency consistency and the simulated repair summary.
 3. If another package operation is running, let it finish and repeat the check.
 4. If repository signatures or metadata are reported as invalid, do not disable signature verification. Verify the configured Ubuntu or publisher repository and its signing key.

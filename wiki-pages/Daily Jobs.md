@@ -4,6 +4,16 @@ Daily Jobs is a built-in desktop utility for recurring personal computer chores.
 
 **Every job is off by default.** Users choose which jobs to enable and can change their options at any time.
 
+![Daily Jobs](images/daily-jobs.png)
+
+The pages are in the panel at the side, in three groups:
+
+- **Every day:** Jobs, Automations, Reminders and History. The first page shows how many jobs and automations are on, the next reminder and what was done last. Every job has a switch.
+- **This computer:** Performance, Storage Analyzer and Maintenance.
+- **Check a part:** network, printer and Bluetooth, sound, screens, hardware, battery, start-up and software.
+
+A check starts when you choose **Check now**, and only reads. It first says in plain words what is wrong, with a button that repairs it where one is possible. All details follow below, and **Copy report** copies them, for example for whoever helps you. After a repair, the part is checked again. In a small window the panel shows only the icons, and **Ctrl+Tab** goes to the next page.
+
 ## Available jobs
 
 ### Sort Downloads
@@ -52,11 +62,11 @@ Create one-time, daily, weekday or selected-weekday reminders. Notifications are
 
 ## Storage and cache maintenance
 
-Paksa Maintenance is integrated into the existing Daily Jobs utility. Its optional daily cache job is **off by default** and can also be run manually after a preview. The age threshold is user-selectable (7, 14, 30, 60 or 90 days).
+The page **Maintenance** cleans old caches. Its optional daily cache job is **off by default** and can also be run manually after a preview. The age threshold is user-selectable (7, 14, 30, 60 or 90 days).
 
 Only old regular files in four explicitly allowlisted user cache directories are eligible: thumbnails, fontconfig, Mesa shader cache and Vulkan cache. The scan skips symlinks, non-regular files, lock/database sidecar files and files newer than the selected threshold. It is bounded to 5,000 files and 2 GiB per scan. Before removal, the app re-scans and checks device, inode and modification time so changed files are skipped. It never scans personal documents, Downloads, browser profiles, arbitrary directories or system temporary folders.
 
-System temporary directories remain under systemd-tmpfiles policy. Package archive cleanup remains under APT maintenance policy. Paksa Maintenance does not run autoremove, uninstall packages, clear browser profiles, delete logs or change startup services. Clearing caches can cause applications to rebuild them and may temporarily increase CPU or disk activity; it is not presented as a guaranteed CPU-speed improvement.
+System temporary directories remain under systemd-tmpfiles policy. Package archive cleanup remains under APT maintenance policy. Daily Jobs does not run autoremove, uninstall packages, clear browser profiles, delete logs or change startup services. Clearing caches can cause applications to rebuild them and may temporarily increase CPU or disk activity; it is not presented as a guaranteed CPU-speed improvement.
 
 Paksa AI can open this app with the explicit command **open maintenance**. The AI does not directly delete cache files or run the cleanup job; the user reviews and controls it in the Maintenance interface.
 
@@ -64,6 +74,8 @@ Paksa AI can open this app with the explicit command **open maintenance**. The A
 ## Performance monitor
 
 The **Performance** tab provides read-only live telemetry from Linux procfs and filesystem metadata:
+
+The page measures only while you can see it.
 
 - Overall CPU utilization, sampled every two seconds.
 - Physical memory use, available memory and swap use.
@@ -123,21 +135,21 @@ Daily Jobs is intentionally a small, transparent automation tool. It does not ov
 
 Network Diagnostics runs bounded, user-triggered, read-only checks of active NetworkManager devices, the IPv4 default gateway, DNS resolution for example.com, and a verified TLS handshake to Cloudflare's public DNS endpoint at 1.1.1.1:443. It distinguishes gateway, DNS and external TLS failures and provides cautious troubleshooting guidance. A successful probe confirms only that specific path; it does not guarantee that every website, VPN or application is reachable. Firewalls, proxies, captive portals and network policy can affect results.
 
-The tool does not change network configuration, restart NetworkManager, scan ports, collect credentials or send application data. It is not a continuous monitor. The DNS query and external TLS handshake occur only after the user selects Run network diagnostics.
+The tool does not change network configuration, restart NetworkManager, scan ports, collect credentials or send application data. It is not a continuous monitor. The DNS query and external TLS handshake occur only after the user selects Check now.
 
 
 ## Hardware Diagnostics
 
-Hardware Diagnostics is a manual, read-only check in Paksa Maintenance. It reports CPU model and logical core count, memory capacity and availability, battery charge and estimated wear when firmware exposes design/full-capacity values, hardware temperature sensors, and disk SMART overall-health status when smartmontools and device permissions permit. SMART queries use health-only read operations; no self-tests or stress tests are started.
+Hardware Diagnostics is a manual, read-only check in Daily Jobs. It reports CPU model and logical core count, memory capacity and availability, battery charge and estimated wear when firmware exposes design/full-capacity values, hardware temperature sensors, and disk SMART overall-health status when smartmontools and device permissions permit. SMART queries use health-only read operations; no self-tests or stress tests are started.
 
 A missing battery is normal on desktops. Missing temperature sensors, SMART support or permissions are reported as unavailable, not as a hardware failure. Generic temperature and battery-wear thresholds are advisory; consult the device manufacturer for model-specific limits. This utility does not write to disks, change firmware settings, or modify power/thermal policies.
 
 
 ## Device Doctor
 
-Device Doctor checks printer and Bluetooth problems from a single tab in Paksa Maintenance. For printing it checks the CUPS service and scheduler, configured printer queues, pending jobs and printer connection discovery. For Bluetooth it checks the system service, adapter visibility, radio power/block state and paired devices.
+Device Doctor checks printer and Bluetooth problems from a single page in Daily Jobs. For printing it checks the CUPS service and scheduler, configured printer queues, pending jobs and printer connection discovery. For Bluetooth it checks the system service, adapter visibility, radio power/block state and paired devices.
 
-If the print or Bluetooth service is inactive, Device Doctor offers a narrowly scoped **Start service** repair. The user must approve the action and authenticate as an administrator. It then reruns diagnostics to verify the result. It does not clear print queues, delete jobs, remove pairings, install third-party drivers, unblock radios or change device power automatically. When a printer or Bluetooth adapter is not detected, it provides hardware, cable, radio and desktop-settings checks rather than claiming a software repair will fix it.
+If the print or Bluetooth service is inactive, Device Doctor offers the button **Start printing** or **Start Bluetooth**. The user must approve the action and authenticate as an administrator. It then reruns diagnostics to verify the result. It does not clear print queues, delete jobs, remove pairings, install third-party drivers, unblock radios or change device power automatically. When a printer or Bluetooth adapter is not detected, it provides hardware, cable, radio and desktop-settings checks rather than claiming a software repair will fix it.
 
 
 ### Printer queue recovery and driverless detection

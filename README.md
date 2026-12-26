@@ -130,7 +130,9 @@ The exact installed executable name follows `OS_ID`. The source path shown here 
 
 ### Daily Jobs: small chores with a history
 
-Daily Jobs is an optional user-session service. Every job is off by default and can be enabled separately.
+Daily Jobs is an optional user-session service. Every job is off by default and has its own switch. The same window has automations, reminders and history, live performance, a search for large files, and a check for each part of the computer that says in plain words what is wrong, with a button that repairs it where one is possible.
+
+![Daily Jobs](docs/images/daily-jobs.png)
 
 | Job | Behavior |
 |---|---|
@@ -476,4 +478,4 @@ A read-only battery and power utility reports current charge, estimated capacity
 
 ### Software and package diagnostics
 
-Paksa Maintenance includes read-only dpkg and APT dependency checks plus a no-download simulated repair summary. Package changes remain under KDE Discover and the existing Ubuntu package-management and administrator-approval controls.
+Daily Jobs includes read-only dpkg and APT dependency checks plus a no-download simulated repair summary. Package changes remain under KDE Discover and the existing Ubuntu package-management and administrator-approval controls.

@@ -10,7 +10,7 @@ def load(name):
 
 
 C, R = load("catalogue"), load("repair")
-HELPER = (OVERLAY / "libexec/@OS_ID@-helper").read_text(); CENTER = (OVERLAY / "bin/@OS_ID@-center").read_text(); JOBS = (OVERLAY / "bin/@OS_ID@-jobs").read_text()
+HELPER = (OVERLAY / "libexec/@OS_ID@-helper").read_text(); CENTER = (OVERLAY / "bin/@OS_ID@-center").read_text(); JOBS = "".join((OVERLAY / f"lib/@OS_ID@/{name}_window.py").read_text() for name in ("jobs", "checks"))
 CHECK_UP = (OVERLAY / "lib/paksa-ai/check_up.py").read_text()
 
 

@@ -59,14 +59,14 @@ READY = [  # name, explanation, rule
     ("Back up when I connect my drive", "Connect your backup drive and the rest goes by itself.", {"when": {"kind": "usb"}, "do": [{"kind": "backup"}]}),
     ("File my invoices", "PDFs with “invoice” in the name go to Documents, one folder for each year.", {"when": {"kind": "file", "folder": "Downloads", "type": "pdf", "name": "invoice"}, "do": [{"kind": "move", "folder": "Documents/Invoices", "sort": "year"}]}),
     ("Sort my pictures by month", "New pictures in Downloads go to Pictures.", {"when": {"kind": "file", "folder": "Downloads", "type": "picture"}, "do": [{"kind": "move", "folder": "Pictures", "sort": "month"}]}),
-    ("Save power when the battery is low", "", {"when": {"kind": "battery", "below": 25}, "do": [{"kind": "power", "mode": "power-saver"}, {"kind": "notify", "text": "The battery is getting low. Power saving is on."}]}),
-    ("Normal speed when the charger is connected", "", {"when": {"kind": "power", "state": "plugged"}, "do": [{"kind": "power", "mode": "balanced"}]}),
+    ("Save power when the battery is low", "Below 25% it switches to saving power and tells you.", {"when": {"kind": "battery", "below": 25}, "do": [{"kind": "power", "mode": "power-saver"}, {"kind": "notify", "text": "The battery is getting low. Power saving is on."}]}),
+    ("Normal speed when the charger is connected", "Goes back from saving power by itself.", {"when": {"kind": "power", "state": "plugged"}, "do": [{"kind": "power", "mode": "balanced"}]}),
     ("Warn me on an unknown network", "For cafés, hotels and airports.", {"when": {"kind": "new_network"}, "do": [{"kind": "notify", "text": "This network is new. Don't accept warnings about certificates, and use Safe banking for your bank."}]}),
     ("Check my computer every Monday", "You only hear from it if something is wrong.", {"when": {"kind": "time", "time": "10:00", "days": [0]}, "do": [{"kind": "check"}]}),
-    ("Dark colours in the evening", "", {"when": {"kind": "time", "time": "19:00", "days": list(range(7))}, "do": [{"kind": "look", "mode": "dark"}]}),
-    ("Light colours in the morning", "", {"when": {"kind": "time", "time": "07:00", "days": list(range(7))}, "do": [{"kind": "look", "mode": "light"}]}),
-    ("Tell me before the disk is full", "", {"when": {"kind": "disk", "below": 10}, "do": [{"kind": "notify", "text": "The disk is nearly full. Daily jobs → Storage Analyzer shows what takes the space."}]}),
-    ("Open my mail when work starts", "", {"when": {"kind": "time", "time": "09:00", "days": list(range(5))}, "do": [{"kind": "open", "app": "org.gnome.Evolution"}]}),
+    ("Dark colours in the evening", "Every day at 19:00.", {"when": {"kind": "time", "time": "19:00", "days": list(range(7))}, "do": [{"kind": "look", "mode": "dark"}]}),
+    ("Light colours in the morning", "Every day at 07:00.", {"when": {"kind": "time", "time": "07:00", "days": list(range(7))}, "do": [{"kind": "look", "mode": "light"}]}),
+    ("Tell me before the disk is full", "When less than 10% is free.", {"when": {"kind": "disk", "below": 10}, "do": [{"kind": "notify", "text": "The disk is nearly full. Daily jobs → Storage Analyzer shows what takes the space."}]}),
+    ("Open my mail when work starts", "Monday to Friday at 09:00.", {"when": {"kind": "time", "time": "09:00", "days": list(range(5))}, "do": [{"kind": "open", "app": "org.gnome.Evolution"}]}),
 ]
 
 
