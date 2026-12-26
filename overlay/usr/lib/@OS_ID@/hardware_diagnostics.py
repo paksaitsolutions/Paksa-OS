@@ -313,7 +313,7 @@ def format_removable_storage_inventory(result):
     result = result if isinstance(result, dict) else {}
     lines = ["REMOVABLE STORAGE AND USB DRIVE DIAGNOSTICS"]
     if not result.get("available"):
-        return "\\n".join(lines + ["  Block-device inventory is unavailable; storage visibility could not be determined."])
+        return "\n".join(lines + ["  Block-device inventory is unavailable; storage visibility could not be determined."])
     devices = result.get("devices", [])
     if not devices:
         lines.append("  No removable block devices were reported. Check the USB port, cable, drive power and device compatibility.")
@@ -330,7 +330,7 @@ def format_removable_storage_inventory(result):
             lines.append("    No filesystem reported. Do not format unless you have verified the device and backed up its data.")
     lines += ["  If a drive is absent, test another port and cable, then check USB diagnostics and Disk Management/partition tools.",
               "  Paksa does not mount, format, repair, eject or modify removable storage."]
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 
 def usb_inventory(root="/sys/bus/usb/devices", resolve_alias=True):
