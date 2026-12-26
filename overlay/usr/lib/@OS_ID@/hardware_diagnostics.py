@@ -648,7 +648,7 @@ def format_thunderbolt_inventory(result):
     result = result if isinstance(result, dict) else {}
     lines = ["THUNDERBOLT AND USB-C DOCK DIAGNOSTICS"]
     if not result.get("available"):
-        return "\\n".join(lines + ["  " + str(result.get("detail") or "Thunderbolt inventory unavailable.")])
+        return "\n".join(lines + ["  " + str(result.get("detail") or "Thunderbolt inventory unavailable.")])
     controllers = result.get("controllers", [])
     devices = result.get("devices", [])
     if not controllers and not devices:
@@ -669,7 +669,7 @@ def format_thunderbolt_inventory(result):
     lines += ["", "For a dock that is not detected, check that the USB-C port supports the required display/data mode, reconnect the dock, inspect its power supply and try a known-good certified cable.",
               "A USB-C connector does not guarantee Thunderbolt, USB4, DisplayPort Alt Mode or laptop charging support. Check the computer and dock specifications.",
               "Security: Paksa never authorizes devices, changes Thunderbolt security levels or bypasses DMA protection."]
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 def collect_hardware():
     return {"cpu": cpu_info(), "memory": memory_info(), "batteries": battery_info(),
