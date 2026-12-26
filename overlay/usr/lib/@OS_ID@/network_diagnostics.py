@@ -107,6 +107,50 @@ def wifi_link_status(devices=None):
             "detail": "Current association only; no nearby-network scan was performed."}
 
 
+
+def ethernet_link_status(devices=None, root="/sys/class/net"):
+    """Read wired carrier and negotiated link metadata without changing interface state."""
+    devices = devices if isinstance(devices, dict) else active_devices()
+    if devices.get("status") != "ok":
+        return {"status": "unknown", "interfaces": []}
+    names = [item.get("device", "") for item in devices.get("devices", [])
+             if item.get("type", "").lower() in ("ethernet", "802-3-ethernet")
+             and isinstance(item.get("device"), str)
+             and 0 < len(item["device"]) <= 32
+             and all(ch.isalnum() or ch in "_.-" for ch in item["device"])]
+    interfaces = []
+    for name in names[:16]:
+        base = os.path.join(root, name)
+        try:
+            with open(os.path.join(base, "carrier"), encoding="ascii") as stream:
+                carrier_raw = stream.read(16).strip()
+            carrier = int(carrier_raw) if carrier_raw in ("0", "1") else None
+        except (OSError, ValueError):
+            carrier = None
+        def read_value(filename, allowed):
+            try:
+                with open(os.path.join(base, filename), encoding="ascii") as stream:
+                    value = stream.read(64).strip()
+                return value if value in allowed else None
+            except (OSError, UnicodeError):
+                return None
+        speed = None
+        try:
+            with open(os.path.join(base, "speed"), encoding="ascii") as stream:
+                raw = stream.read(32).strip()
+            parsed = int(raw)
+            if 0 < parsed <= 100000:
+                speed = parsed
+        except (OSError, ValueError):
+            pass
+        interfaces.append({"interface": name, "carrier": carrier,
+                           "operstate": read_value("operstate", ("up", "down", "unknown", "dormant", "lowerlayerdown", "notpresent", "testing")),
+                           "speed_mbps": speed,
+                           "duplex": read_value("duplex", ("half", "full", "unknown"))})
+    return {"status": "ok" if interfaces else "unavailable", "interfaces": interfaces,
+            "detail": "Read-only wired link metadata; no interface settings are changed."}
+
+
 def address_status(devices=None):
     """Report whether interfaces have global IP addresses without exposing address values."""
     devices = devices if isinstance(devices, dict) else active_devices()
@@ -335,7 +379,7 @@ def run_diagnostics():
     radio = wifi_radio_status()
     wifi_power = wifi_power_status()
     networking = networking_status()
-    return {"network_manager": network, "active_connections": connections, "wifi_link": wifi_link_status(network), "addresses": address_status(network), "vpn": vpn_status(connections),
+    return {"network_manager": network, "active_connections": connections, "wifi_link": wifi_link_status(network), "ethernet_link": ethernet_link_status(network), "addresses": address_status(network), "vpn": vpn_status(connections),
             "wifi_radio": radio, "wifi_power": wifi_power, "networking": networking,
             "gateway": {"address": gateway, **check_gateway(gateway)},
             "dns": check_dns(), "internet_tls": check_tls()}
@@ -357,6 +401,20 @@ def format_diagnostics(result):
     else:
         for item in nm["devices"]:
             lines.append("  {device} · {type} · {state} · {connection}".format(**item))
+    wired = result.get("ethernet_link", {})
+    lines += ["", "ETHERNET LINK STATUS"]
+    if wired.get("status") != "ok":
+        lines.append("  Wired link details unavailable or no Ethernet interface reported.")
+    for item in wired.get("interfaces", []):
+        carrier = item.get("carrier")
+        state = "physical link detected" if carrier == 1 else "no physical link" if carrier == 0 else "carrier status unavailable"
+        lines.append("  {} · {}".format(item.get("interface", "Ethernet"), state))
+        lines.append("    State: {} · Speed: {} · Duplex: {}".format(
+            item.get("operstate") or "unknown",
+            "{} Mbps".format(item["speed_mbps"]) if item.get("speed_mbps") else "unavailable",
+            item.get("duplex") or "unavailable"))
+        if carrier == 0:
+            lines.append("    Check the cable, router/switch port and link LEDs. This does not prove the adapter is faulty.")
     link_quality = result.get("wifi_link", {})
     lines += ["", "WI-FI LINK QUALITY"]
     if link_quality.get("status") != "ok":
