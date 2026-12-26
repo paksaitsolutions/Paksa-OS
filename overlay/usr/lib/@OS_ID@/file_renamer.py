@@ -4,7 +4,6 @@ Only regular files directly inside a user-selected directory are considered.
 No recursion, overwrite, symlink following, or shell execution is permitted.
 """
 import os
-import re
 import stat
 
 MAX_FILES = 500
@@ -50,7 +49,7 @@ def build_plan(directory, find_text="", replace_text="", prefix="", suffix="", n
             if number_start is not None:
                 updated = f"{number_start + len(entries):03d}_{updated}"
             target = updated + extension
-            if target in ("", ".", "..") or not _NAME_RE.fullmatch(target):
+            if target in ("", ".", "..") or "/" in target or "\\" in target or "\x00" in target:
                 raise ValueError(f"Generated an invalid filename from {name!r}.")
             if target != name:
                 entries.append({"source": os.path.join(directory, name), "target": os.path.join(directory, target),
