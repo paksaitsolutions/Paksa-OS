@@ -34,6 +34,39 @@ class HardwareDiagnosticsTests(unittest.TestCase):
             self.assertEqual(result[0]["wear_percent"], 30.0)
             self.assertEqual(result[0]["health"], "warning")
 
+    def test_battery_info_reports_cycles_voltage_and_power_safely(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory) / "BAT0"; base.mkdir()
+            for key, value in {"type": "Battery", "capacity": "82", "status": "Charging",
+                               "energy_full": "800", "energy_full_design": "1000",
+                               "cycle_count": "245", "voltage_now": "12000000",
+                               "power_now": "18000000"}.items():
+                (base / key).write_text(value)
+            result = HARDWARE.battery_info(directory)[0]
+        self.assertEqual(result["cycle_count"], 245)
+        self.assertEqual(result["voltage_volts"], 12.0)
+        self.assertEqual(result["power_watts"], 18.0)
+        self.assertEqual(result["capacity_percent"], 82)
+
+    def test_power_source_inventory_reports_adapter_connection_state(self):
+        with tempfile.TemporaryDirectory() as directory:
+            ac = Path(directory) / "AC"; ac.mkdir()
+            (ac / "type").write_text("Mains")
+            (ac / "online").write_text("1")
+            usb = Path(directory) / "USB"; usb.mkdir()
+            (usb / "type").write_text("USB")
+            (usb / "online").write_text("0")
+            result = HARDWARE.power_source_inventory(directory)
+        self.assertEqual(result["sources"][0]["online"], 1)
+        self.assertEqual(result["sources"][1]["online"], 0)
+        report = HARDWARE.format_power_source_inventory(result)
+        self.assertIn("connected", report)
+        self.assertIn("does not control charging", report)
+
+    def test_power_source_inventory_handles_unavailable_telemetry(self):
+        result = HARDWARE.power_source_inventory("/path/missing")
+        self.assertFalse(result["available"])
+
     def test_temperature_sensor_thresholds(self):
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory) / "hwmon0"; base.mkdir()
