@@ -23,7 +23,7 @@ class Window(unittest.TestCase):
     def test_everything_it_opens_exists(self):
         names = [t[1] for t in catalogue.THINGS]; asked = re.findall(r'open_from_catalogue\((?:self|window), "([^"]+)"\)', WINDOW + CHECKS) + re.findall(r'place\("([^"]+)"\)', CHECKS) + re.findall(r'guided\([^)]*, "([^"]+)"\)', CHECKS)
         self.assertGreater(len(asked), 8); self.assertEqual([n for n in asked if n not in names], [])
-        pages = re.findall(r'addTab\([^\n]*?"([A-Z][\w &]+)"\)', WINDOW + CHECKS); self.assertEqual(len(pages), 15); self.assertEqual([n for n in re.findall(r'tabs\.open\("([^"]+)"\)', WINDOW) if n not in pages], [])
+        pages = re.findall(r'addTab\([^\n]*?"([A-Z][\w &]+)"\)', WINDOW + CHECKS); self.assertEqual(len(pages), 16); self.assertEqual([n for n in re.findall(r'tabs\.open\("([^"]+)"\)', WINDOW) if n not in pages], [])
         for told in re.findall(r"Daily jobs → ([A-Z][a-z]+(?: [A-Z][a-z]+)*)", (LIB / "paksa-ai/check_up.py").read_text()): self.assertIn(told, pages)
 
     def test_measures_only_while_it_is_seen(self): self.assertIn('if name == "Performance": self.measure(); self.show_startup(); self.timer.start()\n        else: self.timer.stop()', WINDOW); self.assertIn("if self.isMinimized(): return", WINDOW)
