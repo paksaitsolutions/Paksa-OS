@@ -268,4 +268,48 @@ class HardwareDiagnosticsTests(unittest.TestCase):
         self.assertIn("AUDIO DEVICES AND MICROPHONE DIAGNOSTICS", report)
 
 
+    def test_input_inventory_reports_keyboard_mouse_and_permissions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "sys" / "input"
+            dev = Path(directory) / "dev" / "input"
+            hardware = Path(directory) / "devices" / "platform"
+            for event, label, caps in (("event0", "USB Keyboard", ("1", "", "")),
+                                       ("event1", "USB Optical Mouse", ("1", "7", "")),
+                                       ("event2", "I2C Touchpad", ("1", "0", "3"))):
+                device = hardware / event
+                (device / "capabilities").mkdir(parents=True)
+                (device / "name").write_text(label)
+                (device / "capabilities" / "key").write_text(caps[0])
+                (device / "capabilities" / "rel").write_text(caps[1])
+                (device / "capabilities" / "abs").write_text(caps[2])
+                event_dir = root / event
+                event_dir.mkdir(parents=True)
+                (event_dir / "device").symlink_to(device, target_is_directory=True)
+                dev.mkdir(parents=True, exist_ok=True)
+                (dev / event).touch()
+            with patch.object(HARDWARE.os, "stat", return_value=type("Info", (), {"st_mode": 0o020000})()):
+                with patch.object(HARDWARE.os, "access", return_value=True):
+                    result = HARDWARE.input_device_inventory(str(root), str(dev))
+        self.assertTrue(result["available"])
+        self.assertEqual([item["kind"] for item in result["devices"]],
+                         ["keyboard", "mouse", "touchpad"])
+        report = HARDWARE.format_input_device_inventory(result)
+        self.assertIn("never opens input event nodes", report)
+        self.assertIn("never reads keystrokes", report)
+
+    def test_input_inventory_handles_empty_and_unavailable_sysfs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            result = HARDWARE.input_device_inventory(directory, directory)
+        self.assertTrue(result["available"])
+        self.assertEqual(result["devices"], [])
+        self.assertIn("No Linux input event nodes", HARDWARE.format_input_device_inventory(result))
+        unavailable = HARDWARE.input_device_inventory("/path/missing", "/path/missing")
+        self.assertFalse(unavailable["available"])
+        self.assertIn("could not be determined", HARDWARE.format_input_device_inventory(unavailable))
+
+    def test_hardware_report_includes_input_device_diagnostics(self):
+        report = HARDWARE.format_hardware({"input_devices": {"available": True, "devices": []}})
+        self.assertIn("KEYBOARD, MOUSE AND TOUCH INPUT DIAGNOSTICS", report)
+
+
 if __name__ == "__main__": unittest.main()
