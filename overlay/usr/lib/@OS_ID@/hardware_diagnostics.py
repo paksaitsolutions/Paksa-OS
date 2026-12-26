@@ -967,7 +967,7 @@ def format_hardware(result):
         lines.append("  {} · {}% · {}".format(item["name"], item.get("capacity_percent", "unknown"), item["status"]))
         lines.append("    Estimated capacity wear: {}{}".format(str(item["wear_percent"]) + "%" if item["wear_percent"] is not None else "not reported by firmware", " · review battery replacement" if item["health"] == "warning" else ""))
         if item.get("estimated_hours") is not None:
-            lines.append("    Approximate {} time: {} hours (firmware rate estimate; actual runtime varies).".format("time remaining" if item.get("status") == "Discharging" else "time to full", item["estimated_hours"]))
+            lines.append("    Approximate {}: {} hours (firmware rate estimate; actual runtime varies).".format("time remaining" if item.get("status") == "Discharging" else "time to full", item["estimated_hours"]))
         if item.get("charge_start_threshold") is not None or item.get("charge_end_threshold") is not None:
             lines.append("    Charge limit thresholds: start {}% · stop {}%.".format(item.get("charge_start_threshold", "not reported"), item.get("charge_end_threshold", "not reported")))
         if item.get("temperature_celsius") is not None:
