@@ -1,5 +1,5 @@
 """Tests for read-only Paksa boot and startup diagnostics."""
-import importlib.util, unittest
+import importlib.util, tempfile, unittest
 from pathlib import Path
 from unittest.mock import patch
 SOURCE=Path(__file__).resolve().parents[1]/"overlay/usr/lib/@OS_ID@/startup_diagnostics.py"
