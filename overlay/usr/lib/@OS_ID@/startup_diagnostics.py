@@ -79,9 +79,9 @@ def _timer_units(result):
         fields=line.split()
         if len(fields)<2: continue
         unit=next((x for x in fields if x.endswith(".timer")),None)
-        if not unit or not re.fullmatch(r"[A-Za-z0-9_.@:-]{1,180}\\.timer",unit): continue
+        if not unit or not re.fullmatch(r"[A-Za-z0-9_.@:-]{1,180}\.timer",unit): continue
         target=fields[fields.index(unit)+1] if fields.index(unit)+1<len(fields) else ""
-        if not re.fullmatch(r"[A-Za-z0-9_.@:-]{1,180}\\.(?:service|target|mount|socket)",target): target=""
+        if not re.fullmatch(r"[A-Za-z0-9_.@:-]{1,180}\.(?:service|target|mount|socket)",target): target=""
         units.append({"unit":unit,"activates":target})
         if len(units)>=60: break
     return units
