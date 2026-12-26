@@ -350,10 +350,10 @@ class HardwareDiagnosticsTests(unittest.TestCase):
 
 
     def test_pci_inventory_parses_bound_and_unbound_devices(self):
-        output = ("00:1f.6 Ethernet controller [0200]: Intel Ethernet [8086:1234]\\n"
-                  "\\tSubsystem: Example\\n\\tKernel driver in use: e1000e\\n"
-                  "03:00.0 Network controller [0280]: Example WiFi [1234:5678]\\n"
-                  "\\tKernel modules: iwlwifi\\n")
+        output = ("00:1f.6 Ethernet controller [0200]: Intel Ethernet [8086:1234]\n"
+                  "\tSubsystem: Example\n\tKernel driver in use: e1000e\n"
+                  "03:00.0 Network controller [0280]: Example WiFi [1234:5678]\n"
+                  "\tKernel modules: iwlwifi\n")
         completed = type("Result", (), {"returncode": 0, "stdout": output})()
         with patch.object(HARDWARE.shutil, "which", return_value="/usr/bin/lspci"):
             with patch.object(HARDWARE.subprocess, "run", return_value=completed):
