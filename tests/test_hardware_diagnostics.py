@@ -380,5 +380,38 @@ class HardwareDiagnosticsTests(unittest.TestCase):
         report = HARDWARE.format_hardware({"pci": {"available": True, "devices": []}})
         self.assertIn("PCI DEVICES AND DRIVER DIAGNOSTICS", report)
 
+ 
+    def test_thunderbolt_inventory_reports_controller_and_authorization(self):
+        with tempfile.TemporaryDirectory() as directory:
+            domain = Path(directory) / "domain0"; domain.mkdir()
+            (domain / "security").write_text("user")
+            (domain / "iommu_dma_protection").write_text("1")
+            device = Path(directory) / "0-1"; device.mkdir()
+            (device / "authorized").write_text("0")
+            (device / "vendor_name").write_text("Example")
+            (device / "device_name").write_text("Dock")
+            (device / "rx_speed").write_text("20.0 Gb/s")
+            result = HARDWARE.thunderbolt_inventory(directory)
+        self.assertTrue(result["available"])
+        self.assertEqual(result["controllers"][0]["security"], "user")
+        self.assertEqual(result["devices"][0]["authorized"], 0)
+        report = HARDWARE.format_thunderbolt_inventory(result)
+        self.assertIn("authorize only a device you recognize", report)
+        self.assertIn("never authorizes devices", report)
+
+    def test_thunderbolt_inventory_handles_missing_and_empty_sysfs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            empty = HARDWARE.thunderbolt_inventory(directory)
+        self.assertTrue(empty["available"])
+        self.assertEqual(empty["devices"], [])
+        missing = HARDWARE.thunderbolt_inventory("/path/that/does/not/exist")
+        self.assertFalse(missing["available"])
+        self.assertIn("unavailable", HARDWARE.format_thunderbolt_inventory(missing).lower())
+
+    def test_hardware_report_includes_thunderbolt_diagnostics(self):
+        report = HARDWARE.format_hardware({"thunderbolt": {"available": True, "controllers": [], "devices": []}})
+        self.assertIn("THUNDERBOLT AND USB-C DOCK DIAGNOSTICS", report)
+
+
 
 if __name__ == "__main__": unittest.main()
