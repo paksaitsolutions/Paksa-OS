@@ -130,11 +130,12 @@ def format_power_source_inventory(result):
 def cpu_performance_inventory(root="/sys/devices/system/cpu", thermal_root="/sys/class/thermal"):
     """Read CPU frequency policy and thermal-zone telemetry without changing performance settings."""
     policies = []
-    try: names = sorted(os.listdir(root))
+    policy_root = os.path.join(root, "cpufreq")
+    try: names = sorted(os.listdir(policy_root))
     except OSError: names = []
     for name in names:
-        if not re.fullmatch(r"cpufreq/policy[0-9]+", name): continue
-        base = os.path.join(root, name)
+        if not re.fullmatch(r"policy[0-9]+", name): continue
+        base = os.path.join(policy_root, name)
         current = read_int(os.path.join(base, "scaling_cur_freq"))
         minimum = read_int(os.path.join(base, "scaling_min_freq"))
         maximum = read_int(os.path.join(base, "scaling_max_freq"))
