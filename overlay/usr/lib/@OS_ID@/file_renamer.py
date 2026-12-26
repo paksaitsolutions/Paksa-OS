@@ -114,10 +114,8 @@ def apply_plan(plan):
                 raise FileExistsError("A temporary rename path already exists.")
             _move_no_replace(e["source"], temp)
             staged.append((temp, e))
-        completed = []
         for temp, e in staged:
             _move_no_replace(temp, e["target"])
-            completed.append(e)
     except Exception:
         for temp, e in reversed(staged):
             current = e["target"] if os.path.lexists(e["target"]) else temp
