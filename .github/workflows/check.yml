@@ -26,6 +26,7 @@ jobs:
       - run: python3 tests/test_network_diagnostics.py
       - run: python3 tests/test_hardware_diagnostics.py
       - run: python3 tests/test_startup_diagnostics.py
+      - run: python3 tests/test_file_renamer.py
       - run: python3 tests/test_power_diagnostics.py
       - run: python3 tests/test_package_diagnostics.py
       - run: python3 tests/test_device_doctor.py
