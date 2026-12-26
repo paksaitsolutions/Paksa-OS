@@ -115,6 +115,15 @@ English is understood very well. In Urdu some words still come out wrong, even w
 
 Other languages are read by a simple voice that is always there and sounds like a machine. Without internet, choose **Use a file** and take the files from a USB stick. An administrator can install it for everyone with `sudo python3 /usr/lib/paksa-ai/private_voice.py --install base en`.
 
+### Speak to type, in any app
+
+Press **Meta+H** (the Windows key and H) in a letter, an email or a web page, and say what you want to write. When you stop speaking, your words appear where the cursor is. Pressing Meta+H again, or Enter, means “I have finished”; Esc cancels.
+
+- **The first time** the desktop asks whether “Speak to type” may control the keyboard. Allow it once and it will not ask again. If you do not allow it, your words go to the clipboard and you paste them with Ctrl+V.
+- **To change this later,** open **Settings** in its window. You can take the permission away in System Settings → Application Permissions.
+- Your words come as one line. Paksa OS leaves line breaks out on purpose, so that dictation can never start a command in a terminal.
+- If the cursor was in no text field, press Ctrl+V within 30 seconds: your words are still there. After that the clipboard has its old content again, and nothing of what you said stays in its history.
+
 **How it stays private.** The microphone is on only while you see “Listening”. The sound is kept in memory, never in a file. The programs that understand and speak ([whisper.cpp](https://github.com/ggml-org/whisper.cpp) and ONNX Runtime, both from Ubuntu) are locked in: they have no network and cannot see your files. Downloaded files are used only if their fingerprint is right.
 
 **Your voice cannot approve anything.** If you ask for a change, such as turning off Wi-Fi, the same question appears as when you type, and only a click or a key allows it. So a video or someone in the room cannot change your computer.
@@ -155,6 +164,7 @@ Chat history is not saved automatically unless local Auto-save is enabled. Expor
 - **Cloud request fails:** check connectivity, model access, API project billing and key permissions, or ChatGPT plan eligibility.
 - **Document content missing:** confirm the format is supported and the PDF has selectable text.
 - **Screenshot unavailable:** Wayland portal/compositor support varies; selected-window capture fails closed and does not fall back to full-screen capture.
+- **Speak to type does not write:** click in the text first, then press Meta+H. If you once chose not to allow it, open **Settings** in its window to be asked again.
 - **Voice does not hear you:** open Sound settings, check that the right microphone is chosen and not muted, and speak closer to it. If it writes the wrong language, choose yours under **Voice → Language I speak**.
 
 For protocol, OAuth, limits and implementation detail, read [docs/CHATGPT-INTEGRATION.md](https://github.com/paksaitsolutions/Paksa-OS/blob/main/docs/CHATGPT-INTEGRATION.md).

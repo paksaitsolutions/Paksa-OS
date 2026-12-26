@@ -16,6 +16,9 @@ rm -f "$FS"/etc/ssh/ssh_host_* "$FS/var/lib/systemd/random-seed"
 # Tell systemd that its lists are up to date, so the first start doesn't build them again.
 chroot "$FS" ldconfig; touch -r "$FS/usr" "$FS/etc/.updated" "$FS/var/.updated"
 
+# Leaving out firmware must not break what stays: without it the screen of a computer with an NVIDIA card can stay black.
+broken=$(find "$FS/usr/lib/firmware/nvidia" -xtype l); [ -z "$broken" ] || { echo "ERROR: firmware links to a file that was left out: $broken" >&2; exit 1; }
+
 say "Compressing the system"
 # zstd is slightly bigger than xz, but starts and installs much faster
 if [ "${FAST:-0}" = 1 ]; then comp=(-comp zstd -Xcompression-level 3); else comp=(-comp zstd -b 1M -Xcompression-level 19); fi
@@ -80,4 +83,4 @@ xorriso -as mkisofs -quiet -r -J -joliet-long -iso-level 3 -V "$vol" -o "$file" 
   -eltorito-alt-boot -e '--interval:appended_partition_2:::' -no-emul-boot "$ISO"
 (cd "$OUT" && sha256sum "$(basename "$file")" > "$(basename "$file").sha256")
 ls -lh "$file"
-[ "$(stat -c %s "$file")" -lt 2147483648 ] || echo "WARNING: this is 2 GB or more, too big for a GitHub release. Move big apps from config/packages.list to config/download.list"
+[ "$(stat -c %s "$file")" -lt 2000000000 ] || { echo "ERROR: this is 2 GB or more. Move big apps from config/packages.list to config/download.list" >&2; exit 1; }

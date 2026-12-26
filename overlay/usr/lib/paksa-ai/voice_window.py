@@ -161,7 +161,7 @@ class PrivateVoice(QDialog):
     def showEvent(self, event): super().showEvent(event); fit(self)
 
     def refresh(self, first=False):
-        best = private_voice.suggested(); have = private_voice.ears()
+        best = private_voice.suggested(); have = next((n for n in ("small", "base") if private_voice.installed(n)), None)
         for name, choice in (*self.ears.items(), *self.voices.items()):
             model = private_voice.MODELS[name]; there = bool(private_voice.installed(name)); choice.setText(f"{model['label']} ({'installed' if there else str(round(model['size'] / 1e6)) + ' MB'}{', best for this computer' if name == best[0] and not have else ''})")
             choice.setEnabled(name in self.ears or not there); choice.setChecked(there or (name == (have or best[0]) if name in self.ears else first and name in best))
@@ -174,15 +174,15 @@ class PrivateVoice(QDialog):
     def chosen(self): return [n for n, c in (*self.ears.items(), *self.voices.items()) if c.isChecked() and not private_voice.installed(n)]
 
     def update_button(self):
-        size = sum(private_voice.MODELS[n]["size"] for n in self.chosen()); self.install.setText(f"Install ({size / 1e6:.0f} MB)" if size else "Use it"); self.install.setEnabled(self.work is None and bool(size or private_voice.ready()))
+        size = sum(private_voice.MODELS[n]["size"] for n in self.chosen()); self.install.setText(f"Install ({size / 1e6:.0f} MB)" if size else "Use it" if private_voice.here() else "Install"); self.install.setEnabled(self.work is None and not private_ai.LIVE)
 
     def get(self):
-        if not (names := self.chosen()): return self.accept()
-        self.begin(lambda progress, cancelled: private_voice.download(names, progress, cancelled), sum(private_voice.MODELS[n]["size"] for n in names), "Downloading")
+        if not (names := self.chosen()) and private_voice.here(): return self.accept()
+        self.begin(lambda progress, cancelled: (private_ai.need("private-voice", *private_voice.ENGINES), private_voice.download(names, progress, cancelled)), sum(private_voice.MODELS[n]["size"] for n in names), "Downloading")
 
     def from_file(self):
         path, _ = QFileDialog.getOpenFileName(self, "Choose a file", os.path.expanduser("~"), "Voice files (*.bin *.bz2);;All files (*)")
-        if path: self.begin(lambda progress, cancelled: private_voice.bring(path, progress, cancelled), os.path.getsize(path), "Checking and copying")
+        if path: self.begin(lambda progress, cancelled: (private_ai.need("private-voice", *private_voice.ENGINES), private_voice.bring(path, progress, cancelled)), os.path.getsize(path), "Checking and copying")
 
     def begin(self, job, size, doing):
         for w in (*self.ears.values(), *self.voices.values(), self.file, self.away, self.install): w.setEnabled(False)

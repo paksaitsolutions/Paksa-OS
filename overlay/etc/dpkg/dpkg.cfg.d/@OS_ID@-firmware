@@ -8,6 +8,11 @@ path-exclude=/usr/lib/firmware/ath11k/QCN9074/*
 path-exclude=/usr/lib/firmware/ath11k/WCN6750/*
 path-exclude=/usr/lib/firmware/ath10k/WCN3990/*
 path-exclude=/usr/lib/firmware/ath12k/QCN9274/*
+path-exclude=/usr/lib/firmware/dpaa2/*
+path-exclude=/usr/lib/firmware/netronome/*
+# The big file of the old version of NVIDIA's firmware. The driver takes 570, which is there for every card, and 535 only when that is missing.
+# Only this file: the small 535 files next to it are needed, because parts of 570 are links to them.
+path-exclude=/usr/lib/firmware/nvidia/*/gsp/gsp-535.*
 # KDE's own wallpaper for extra wide screens and phones
 path-exclude=/usr/share/wallpapers/Next/contents/images*/1440x2960.*
 path-exclude=/usr/share/wallpapers/Next/contents/images*/7680x2160.*

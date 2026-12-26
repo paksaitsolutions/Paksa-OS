@@ -30,6 +30,20 @@ class Problem(Exception): """Something to tell the user, in plain words."""
 class Stopped(Exception): """The user pressed Stop."""
 
 
+# ---------- The engines: not on the ISO, to keep it small ----------
+LIVE = "boot=casper" in open("/proc/cmdline", encoding="ascii", errors="replace").read()
+
+
+def need(part, *paths):
+    """Downloads a part of the system that has not arrived yet. Asks for an administrator's password; Ubuntu's signature is checked as always."""
+    if all(map(os.path.exists, paths)): return
+    if LIVE: raise Problem(f"This is possible after you install {OS_NAME}.")
+    script = ["get-apps", "part"] if os.geteuid() == 0 else ["helper", "get-part"]
+    done = subprocess.run([*([] if os.geteuid() == 0 else ["pkexec"]), f"/usr/libexec/{OS_ID}-{script[0]}", script[1], part], stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    if done.returncode in (126, 127): raise Problem("Nothing was installed, because no administrator allowed it.")
+    if not all(map(os.path.exists, paths)): raise Problem("A part of the system could not be downloaded. Check the internet connection and try again.")
+
+
 # ---------- The model ----------
 def folder(): return os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "paksa-ai", "models")
 
@@ -231,7 +245,7 @@ def awake(timeout=3):
 
 def start(cancelled=lambda: False):
     if awake(): return
-    if not os.path.exists(ENGINE): raise Problem("The engine of the private AI is missing. Install all updates in Discover, then try again.")
+    if not os.path.exists(ENGINE): raise Problem("The engine of the private AI is not here yet. Open “Install or change the private AI” and press Install.")
     if not installed(): raise Problem("No private AI is installed.")
     asked = subprocess.run(["systemctl", "--user", "start", UNIT], capture_output=True, text=True, timeout=30)
     if asked.returncode: raise Problem("The private AI could not be started: " + asked.stderr.strip()[:200])
@@ -362,7 +376,7 @@ def main():
             place = SHARED if os.geteuid() == 0 else folder(); shown = [-1]
             def progress(done, size):
                 if (now := done * 100 // size) != shown[0]: shown[0] = now; print(f"\r{now}%", end="", flush=True)
-            download(name, progress, place=place)
+            need("private-ai", ENGINE); download(name, progress, place=place)
             os.chmod(os.path.join(place, f"{name}.gguf"), 0o644); print(f"\rInstalled in {place}")
         case _: raise Problem(__doc__)
 

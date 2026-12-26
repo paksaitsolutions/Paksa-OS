@@ -121,8 +121,8 @@ class Talking(unittest.TestCase):
         self.assertIn("finally: mic.kill()", WINDOW); self.assertIn("self.talk.close()", AI[AI.index("    def closeEvent"):]); self.assertIn("self.talk.end()", AI[AI.index("    def leave_answer"):][:400]); self.assertIn("self.end() if self.missed > 1", WINDOW)
 
     def test_every_word_and_part_exists(self):
-        packages = (ROOT / "config/packages.list").read_text(); pack = (ROOT / "scripts/package.sh").read_text()
-        for name in ("whisper.cpp", "libonnxruntime1.23"): self.assertRegex(packages, rf"(?m)^{re.escape(name)}\s"); self.assertIn(name + ",", pack)
+        packages = (ROOT / "config/download.list").read_text(); pack = (ROOT / "scripts/package.sh").read_text()
+        for name in ("whisper.cpp", "libonnxruntime1.23"): self.assertRegex(packages, rf"(?m)^{re.escape(name)}\s"); self.assertIn(name, pack)
         for text in (WINDOW, VOICE, (LIB / "voice_engine.py").read_text()): ast.parse(text)
 
 

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Speak to type
+Comment=Say what you want to write, in any app. Understood on this computer
+Exec=/usr/bin/python3 /usr/lib/paksa-ai/dictate.py
+Icon=audio-input-microphone
+Terminal=false
+Categories=Utility;Accessibility;
+Keywords=dictate;dictation;voice;speech;microphone;type;write;talk;
+StartupNotify=true
+X-KDE-Shortcuts=Meta+H

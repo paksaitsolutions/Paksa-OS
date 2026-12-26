@@ -78,7 +78,7 @@ chmod -R u=rwX,go=rX "$T"; chmod 600 "$D"/etc/netplan/*.yaml; chmod 440 "$D"/etc
 mkdir -p "$D/etc/$OS_ID"  # for policy.conf
 chmod 755 "$D"/DEBIAN/p* "$D"/usr/bin/* "$D"/usr/libexec/* "$I"/usr/libexec/* "$I"/usr/share/initramfs-tools/scripts/casper-bottom/*
 pack() {
-  local dir=$1 name=$2 depends=$3 about=$4
+  local dir=$1 name=$2 depends=$3 about=$4 later=${5:-}
   (cd "$dir" && find etc -type f ! -name lsb-release | sed 's|^|/|' | sort > DEBIAN/conffiles)
   cat > "$dir/DEBIAN/control" <<C
 Package: $name
@@ -90,10 +90,12 @@ Section: misc
 Priority: optional
 Installed-Size: $(du -sk "$dir" | cut -f1)
 Depends: $depends
+Recommends: $later
 Description: $about
 C
   dpkg-deb --root-owner-group -Zxz -b "$dir" "$OUT/${name}_${VERSION}_all.deb"
 }
-pack "$D" "$OS_ID-desktop" "python3-pyqt6, python3-keyring, python3-pypdf, publicsuffix, python3-pikepdf, ocrmypdf, tesseract-ocr-eng, tesseract-ocr-osd, ghostscript, poppler-utils, libnss3-tools, python3-openpyxl, python3-docx, python3-websocket, python3-jwt, python3-cryptography, libnotify-bin, brightnessctl, bubblewrap, file, kdialog, python3-gi, gir1.2-glib-2.0, plasma-desktop, breeze, sddm-theme-breeze, plymouth-theme-spinner, papirus-icon-theme, polkitd, restic, llama.cpp-tools, whisper.cpp, libonnxruntime1.23, libespeak-ng1, alsa-utils, pipewire-alsa, fuse3, udisks2, ufw, nftables, dnsmasq-base, chrony, libpam-modules, libpam-runtime, libpam-pwquality, initramfs-tools, systemd-zram-generator, clamav-freshclam" \
-  "$OS_NAME desktop, defaults and tools"
+pack "$D" "$OS_ID-desktop" "python3-pyqt6, python3-keyring, python3-pypdf, publicsuffix, python3-pikepdf, ghostscript, poppler-utils, libnss3-tools, python3-openpyxl, python3-docx, python3-websocket, python3-jwt, python3-cryptography, libnotify-bin, brightnessctl, bubblewrap, file, kdialog, python3-gi, gir1.2-glib-2.0, plasma-desktop, breeze, sddm-theme-breeze, plymouth-theme-spinner, papirus-icon-theme, polkitd, restic, libespeak-ng1, alsa-utils, pipewire-alsa, fuse3, udisks2, ufw, nftables, dnsmasq-base, chrony, libpam-modules, libpam-runtime, libpam-pwquality, initramfs-tools, systemd-zram-generator, clamav-freshclam" \
+  "$OS_NAME desktop, defaults and tools" \
+  "ocrmypdf, tesseract-ocr-eng, tesseract-ocr-osd, llama.cpp-tools, whisper.cpp, libonnxruntime1.23"   # not on the ISO: see config/download.list
 pack "$I" "$OS_ID-installer" "$OS_ID-desktop, calamares, casper" "$OS_NAME installer and live session"

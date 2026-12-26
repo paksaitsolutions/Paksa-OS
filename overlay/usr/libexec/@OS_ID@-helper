@@ -53,6 +53,7 @@ case "${1:-}" in
   connectivity-wifi-unblock) exec rfkill unblock wifi ;;
   connectivity-wifi-on) exec nmcli radio wifi on ;;
   get-apps) exec /usr/libexec/@OS_ID@-get-apps now ;;
+  get-part) exec /usr/libexec/@OS_ID@-get-apps part "${2:?}" ;;
   clean-up)
     apt-get clean
     apt-get -y autoremove

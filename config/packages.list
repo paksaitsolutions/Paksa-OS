@@ -1,5 +1,5 @@
 # What is on the ISO. One package per line. Add or remove apps here, then rebuild.
-# The ISO must stay under 2 GB, the most that GitHub allows for a download. Big apps that are not needed to start, protect or install the system go in download.list.
+# The ISO must stay under 2 GB (2,000,000,000 bytes; the build stops above that). Big apps that are not needed to start, protect or install the system go in download.list.
 
 # --- Kernel, drivers, boot ---
 linux-image-generic-hwe-26.04
@@ -167,9 +167,6 @@ libglib2.0-bin
 python3-keyring
 python3-pypdf
 python3-pikepdf
-ocrmypdf
-tesseract-ocr-eng
-tesseract-ocr-osd
 ghostscript
 poppler-utils
 libnss3-tools
@@ -215,10 +212,6 @@ clamav-freshclam
 mat2                      # right-click a file in Dolphin to remove hidden details such as location
 kdialog                   # asks for confirmation when removing them
 bubblewrap                # keeps files opened with "Open safely" locked in
-whisper.cpp               # turns speech into text on this computer (its model too is downloaded only when someone wants it)
-libonnxruntime1.23        # makes the natural voice that reads aloud
-llama.cpp-tools           # runs the private AI on this computer (the model is downloaded only when someone wants it)
-keepassxc
 plasma-vault
 gocryptfs
 timeshift

@@ -40,6 +40,8 @@ def installed(name):
 
 
 def ears(): return next((n for n in ("small", "base") if installed(n)), None) if os.path.exists(EARS) else None
+ENGINES = EARS, RUNTIME
+def here(): return all(map(os.path.exists, ENGINES))  # the engines are not on the ISO, and come after the installation
 def ready(): return bool(ears())
 
 
@@ -168,7 +170,7 @@ def clean(text):
 def understand(recording, language="auto", cancelled=lambda: False):
     """The words in a sound file (its content, not its name)."""
     name = ears()
-    if not name: raise Problem("Install the private voice first." if os.path.exists(EARS) else "The engine of the private voice is missing. Install all updates in Discover, then try again.")
+    if not name: raise Problem("Install the private voice first." if os.path.exists(EARS) else "The engine of the private voice is not here yet. Open “Install or change the private voice” and press Install.")
     command = private_ai.cage("private-voice") + ["--ro-bind", installed(name)[0], "/model.bin", "--", EARS, "--model", "/model.bin", "--language", language if language in LANGUAGES else "auto", "--threads", str(min(private_ai.real_cores(), 8)),
                                                   "--no-timestamps", "--no-prints", "--suppress-nst", "--no-gpu", "--output-txt", "--file", "-"]
     # Whisper always works through 30 seconds, even for one word. Only the part with speech, and 8 seconds more, is two to three times as fast.
@@ -259,7 +261,7 @@ def main():
             place = SHARED if os.geteuid() == 0 else folder(); shown = [-1]
             def progress(done, size):
                 if (now := done * 100 // size) != shown[0]: shown[0] = now; print(f"\r{now}%", end="", flush=True)
-            download(names, progress, place=place)
+            private_ai.need("private-voice", EARS, RUNTIME); download(names, progress, place=place)
             for name in names:
                 for f in files(name): os.path.exists(os.path.join(place, f)) and os.chmod(os.path.join(place, f), 0o644)
             print(f"\rInstalled in {place}")

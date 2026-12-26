@@ -6,7 +6,7 @@ from PyQt6.QtWidgets import QButtonGroup, QDialog, QFileDialog, QHBoxLayout, QLa
 
 import private_ai
 
-LIVE = "boot=casper" in open("/proc/cmdline", encoding="ascii", errors="replace").read()
+LIVE = private_ai.LIVE
 
 
 class Work(QThread):
@@ -29,7 +29,7 @@ def wide(window): return min(max(560, window.fontMetrics().averageCharWidth() * 
 
 def fit(window):
     """Wrapped text needs more height with larger letters; Qt does not see to that by itself."""
-    box = window.layout(); box.activate(); need = min(box.totalHeightForWidth(window.width()), window.screen().availableGeometry().height() - 40)
+    box = window.layout(); box.activate(); need = min(max(0, box.totalHeightForWidth(window.width())), window.screen().availableGeometry().height() - 40)
     window.setMinimumHeight(need); window.resize(window.width(), max(window.height(), need))
 
 
@@ -76,17 +76,20 @@ class PrivateAI(QDialog):
     def chosen(self): return next((n for n, c in self.choices.items() if c.isChecked() and c.isEnabled()), None)
 
     def update_button(self):
-        name = self.chosen(); same = bool(name) and name == self.have; self.install.setEnabled(bool(name) and self.work is None)
+        name = self.chosen(); same = bool(name) and name == self.have and os.path.exists(private_ai.ENGINE); self.install.setEnabled(bool(name) and self.work is None)
         self.install.setText("Use it" if same else f"Install ({private_ai.MODELS[name]['size'] / 1e9:.1f} GB)" if name else "Install")
 
     def get(self):
         name = self.chosen()
-        if name == self.have: return self.accept()
-        self.begin(lambda progress, cancelled: private_ai.download(name, progress, cancelled), private_ai.MODELS[name]["size"], "Downloading")
+        if name == self.have and os.path.exists(private_ai.ENGINE): return self.accept()
+        def job(progress, cancelled):
+            private_ai.need("private-ai", private_ai.ENGINE)
+            if name != self.have: private_ai.download(name, progress, cancelled)
+        self.begin(job, private_ai.MODELS[name]["size"], "Downloading")
 
     def from_file(self):
         path, _ = QFileDialog.getOpenFileName(self, "Choose a model file", os.path.expanduser("~"), "Models (*.gguf);;All files (*)")
-        if path: self.begin(lambda progress, cancelled: private_ai.bring(path, progress, cancelled), os.path.getsize(path), "Checking and copying")
+        if path: self.begin(lambda progress, cancelled: (private_ai.need("private-ai", private_ai.ENGINE), private_ai.bring(path, progress, cancelled)), os.path.getsize(path), "Checking and copying")
 
     def begin(self, job, size, doing):
         for w in (*self.choices.values(), self.file, self.away, self.install): w.setEnabled(False)

@@ -11,6 +11,17 @@ skanlite
 kamoso
 pdfarranger
 
+# --- Passwords, reading the text in scans ---
+keepassxc
+ocrmypdf                  # brings 36 MB of colour profiles along
+tesseract-ocr-eng
+tesseract-ocr-osd
+
+# --- The engines of the private AI and the private voice (what they need besides is downloaded only when someone wants it) ---
+llama.cpp-tools           # runs the private AI on this computer
+whisper.cpp               # turns speech into text on this computer
+libonnxruntime1.23        # makes the natural voice that reads aloud
+
 # --- All common audio and video formats, RAR archives ---
 gstreamer1.0-libav
 gstreamer1.0-plugins-bad

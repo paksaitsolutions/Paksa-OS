@@ -1,7 +1,7 @@
 """Shared by Daily jobs and PDF tools: works on documents that may be harmful, locked in.
 
 The program that reads the document gets no internet, no screen, and only the files it is given."""
-import ctypes, errno, os, subprocess, sys, tempfile
+import ctypes, errno, os, shutil, subprocess, sys, tempfile
 
 OS_ID = "@OS_ID@"
 HOME = "/home/safe"
@@ -111,6 +111,7 @@ def languages_of(path, out):
 
 def searchable(path, out, languages=None):
     """Recognises the text in a scan or photo, so it can be searched and copied. Pages that already have text stay as they are."""
+    if not (shutil.which("ocrmypdf") and shutil.which("tesseract")): raise Problem("Reading the text in scans is one of the parts that are downloaded after the installation. Go online and open @OS_NAME@ Center → “Download now”, then try again.")
     inside = f"{HOME}/document.{ending(path)}"
     command = ["ocrmypdf", "--quiet", "--skip-text", "--rotate-pages", "--output-type", "pdf", "--jobs", str(max(1, (os.cpu_count() or 2) // 2)), "--language", languages or languages_of(path, out)]
     if ending(path) in PICTURES: command += ["--image-dpi", "200"]  # only used if the picture does not say it

@@ -2,6 +2,7 @@
 # Installs the apps that are not on the ISO, to keep its download small: /usr/share/@OS_ID@/download-apps.list
 #   installer  run by the installer, inside the new system. Always succeeds: what is missing comes after the first start.
 #   later      run by a timer on the installed computer until everything is there
+#   part NAME  one part that somebody needs at this moment: private-ai, private-voice or scans
 #   now        asked for in the Center: also uses a connection that is paid by the amount used
 set -u
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin
@@ -24,11 +25,14 @@ work() {
 }
 case "${1:-}" in
   installer) mkdir -p "${wanted%/*}"; : > "$wanted"; limit=2400; work || echo "The other apps come after the first start." >&2; exit 0 ;;
+  part)
+    case "${2:-}" in private-ai) set -- llama.cpp-tools ;; private-voice) set -- whisper.cpp libonnxruntime1.23 ;; scans) set -- ocrmypdf tesseract-ocr-eng tesseract-ocr-osd ;; *) echo "Unknown part" >&2; exit 2 ;; esac
+    dpkg --configure -a; get update; get install --no-install-recommends "$@" ;;
   now) : > "$now"; exec systemctl start --no-block @OS_ID@-get-apps.service ;;   # does nothing when it is already running
   later)
     [ -e "$wanted" ] || exit 0
     # 1 and 3: NetworkManager knows or thinks that this connection is paid by the amount used
     if [ ! -e "$now" ]; then case "$(busctl get-property org.freedesktop.NetworkManager /org/freedesktop/NetworkManager org.freedesktop.NetworkManager Metered 2>/dev/null)" in "u 1"|"u 3") echo "Waiting for a connection without a data limit"; exit 0 ;; esac; fi
     limit=7200; work ;;
-  *) echo "Usage: $0 installer|later|now" >&2; exit 2 ;;
+  *) echo "Usage: $0 installer|later|now|part NAME" >&2; exit 2 ;;
 esac

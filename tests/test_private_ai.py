@@ -86,7 +86,7 @@ class Engine(unittest.TestCase):
         self.assertTrue(command[command.index("--host") + 1].endswith(".sock"))
 
     def test_is_installed_and_stays_out_of_backups(self):
-        self.assertRegex((ROOT / "config/packages.list").read_text(), r"(?m)^llama\.cpp-tools\b"); self.assertIn("llama.cpp-tools", (ROOT / "scripts/package.sh").read_text())
+        self.assertRegex((ROOT / "config/download.list").read_text(), r"(?m)^llama\.cpp-tools\b"); self.assertIn("llama.cpp-tools", (ROOT / "scripts/package.sh").read_text())
         self.assertIn("paksa-ai/models", (ROOT / "overlay/usr/bin/@OS_ID@-backup").read_text())
         self.assertIn("private_ai.py --serve", (ROOT / "overlay/usr/lib/systemd/user/@OS_ID@-private-ai.service").read_text())
 

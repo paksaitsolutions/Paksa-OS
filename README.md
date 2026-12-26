@@ -201,6 +201,8 @@ Its cloud mode is optional. Users can use the ChatGPT sign-in integration when e
 
 **Talk with it, privately.** Speak a question and hear the answer, hands-free. It understands English very well, and many other languages, among them Urdu, with some mistakes. Speech is understood and spoken on the computer itself, by programs that are locked in without network. Nothing you say leaves the computer or is stored, and a voice alone can never approve a change.
 
+**Speak to type, in any app.** Press Meta+H in a letter, an email or a web page and say what you want to write. The desktop asks once whether it may type for you.
+
 **A clear, professional window.** The start page shows what to ask. The panel at the left has the tools and your earlier conversations, and the button at the top right always says who answers: this computer or an online service. It follows light mode, dark mode and large text.
 
 Paksa AI supports:
@@ -309,10 +311,10 @@ If a release only shows "Source code", it was made by hand without an ISO. Choos
 
 ### What the installer downloads
 
-The ISO has everything to start, protect and install the system, with Firefox and LibreOffice. It leaves out other apps so that it stays under 2 GB, the most that GitHub allows: mail, media players, more video formats, more printers, and more languages for spell checking, scans and typing. The list is [config/download.list](https://github.com/paksaitsolutions/Paksa-OS/blob/main/config/download.list).
+The ISO has everything to start, protect and install the system, with Firefox and LibreOffice. It leaves out other apps so that it stays under 2 GB: mail, the password manager, the engines of the private AI and the private voice, reading the text in scans, media players, more video formats, more printers, and more languages for spell checking, scans and typing. The list is [config/download.list](https://github.com/paksaitsolutions/Paksa-OS/blob/main/config/download.list).
 
 - **With internet:** the installer downloads them from Ubuntu's signed archive, so installing takes longer.
-- **Without internet, or on a slow connection:** the system installs without them. They come by themselves when the installed computer is online, but not over a connection with a data limit. To start it yourself, choose **Download now** in Paksa OS Center.
+- **Without internet, or on a slow connection:** the system installs without them. They come by themselves when the installed computer is online, but not over a connection with a data limit. To start it yourself, choose **Download now** in Paksa OS Center. If you need the private AI or the private voice before that, its **Install** button brings its engine along.
 
 ### Build with GitHub Actions
 

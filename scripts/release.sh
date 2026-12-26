@@ -7,7 +7,7 @@ cd "$1"; tag=$2 commit=$3
 isos=(*.iso); iso=${isos[0]}; [ ${#isos[@]} = 1 ] && [ -f "$iso" ] || { echo "There must be exactly one ISO in $1" >&2; exit 1; }
 sha256sum -c "$iso.sha256"
 sum=$(cut -d' ' -f1 "$iso.sha256"); size=$(stat -c %s "$iso")
-[ "$size" -lt "${LIMIT:-2147483648}" ] || { echo "GitHub does not accept files of 2 GB or more. Move big apps from config/packages.list to config/download.list" >&2; exit 1; }
+[ "$size" -lt "${LIMIT:-2000000000}" ] || { echo "The ISO must stay under 2 GB. Move big apps from config/packages.list to config/download.list" >&2; exit 1; }
 cat > notes.md <<N
 > **Early version.** Try it in a virtual machine or on a spare computer first, and keep a copy of your files. It has only been tested in virtual machines so far.
 
