@@ -260,6 +260,79 @@ def disk_health():
 
 
 
+
+def removable_storage_inventory():
+    """Read block-device and mount metadata to diagnose removable storage visibility."""
+    executable = shutil.which("lsblk")
+    if not executable:
+        return {"available": False, "devices": [], "detail": "lsblk is unavailable."}
+    if not os.path.isabs(executable):
+        return {"available": False, "devices": [], "detail": "lsblk executable path is not trusted."}
+    columns = "NAME,PATH,TYPE,TRAN,RM,RO,SIZE,FSTYPE,LABEL,MOUNTPOINTS,MODEL"
+    try:
+        result = subprocess.run([executable, "--json", "--bytes", "--output", columns],
+                                capture_output=True, text=True, timeout=8, check=False,
+                                env={**os.environ, "LC_ALL": "C"})
+    except (OSError, subprocess.TimeoutExpired):
+        return {"available": False, "devices": [], "detail": "Block-device inventory failed or timed out."}
+    if result.returncode != 0:
+        return {"available": False, "devices": [], "detail": "Block-device inventory returned an error."}
+    try:
+        roots = json.loads(result.stdout).get("blockdevices", [])
+    except (ValueError, TypeError, AttributeError):
+        return {"available": False, "devices": [], "detail": "Block-device inventory returned invalid data."}
+    devices = []
+    def visit(items, depth=0):
+        if depth > 8 or not isinstance(items, list): return
+        for item in items[:128]:
+            if not isinstance(item, dict): continue
+            name = str(item.get("name") or "")[:80]
+            path = str(item.get("path") or "")[:160]
+            transport = str(item.get("tran") or "").lower()[:24]
+            kind = str(item.get("type") or "")[:24]
+            removable = item.get("rm") in (True, 1, "1") or transport == "usb"
+            if removable and kind in ("disk", "part", "loop", "rom"):
+                mounts = item.get("mountpoints") or []
+                if isinstance(mounts, str): mounts = [mounts]
+                mounts = [str(value)[:240] for value in mounts if value][:8] if isinstance(mounts, list) else []
+                size = item.get("size")
+                devices.append({"name": name, "path": path, "type": kind, "transport": transport or None,
+                                "read_only": item.get("ro") in (True, 1, "1"),
+                                "size_bytes": size if isinstance(size, int) and 0 <= size <= 10**16 else None,
+                                "filesystem": str(item.get("fstype") or "")[:40] or None,
+                                "label": str(item.get("label") or "")[:100] or None,
+                                "mountpoints": mounts, "model": str(item.get("model") or "")[:100] or None})
+            visit(item.get("children", []), depth + 1)
+            if len(devices) >= 64: return
+    visit(roots)
+    return {"available": True, "devices": devices[:64],
+            "detail": "Read-only block-device metadata. Paksa does not mount, format, repair or eject storage."}
+
+
+def format_removable_storage_inventory(result):
+    result = result if isinstance(result, dict) else {}
+    lines = ["REMOVABLE STORAGE AND USB DRIVE DIAGNOSTICS"]
+    if not result.get("available"):
+        return "\\n".join(lines + ["  Block-device inventory is unavailable; storage visibility could not be determined."])
+    devices = result.get("devices", [])
+    if not devices:
+        lines.append("  No removable block devices were reported. Check the USB port, cable, drive power and device compatibility.")
+    for item in devices[:64]:
+        label = item.get("label") or item.get("model") or "Unnamed removable device"
+        size = "{:.1f} GiB".format(item["size_bytes"] / 1073741824) if item.get("size_bytes") is not None else "size unavailable"
+        lines.append("  {} · {} · {} · {}".format(item.get("path") or item.get("name") or "device",
+                     label, size, "read-only" if item.get("read_only") else "read-write"))
+        lines.append("    Filesystem: {} · Mount: {}".format(item.get("filesystem") or "not detected",
+                     ", ".join(item.get("mountpoints", [])) or "not mounted"))
+        if item.get("read_only"):
+            lines.append("    Device reports read-only state; check its physical lock switch and hardware policy.")
+        if not item.get("filesystem"):
+            lines.append("    No filesystem reported. Do not format unless you have verified the device and backed up its data.")
+    lines += ["  If a drive is absent, test another port and cable, then check USB diagnostics and Disk Management/partition tools.",
+              "  Paksa does not mount, format, repair, eject or modify removable storage."]
+    return "\\n".join(lines)
+
+
 def usb_inventory(root="/sys/bus/usb/devices", resolve_alias=True):
     """Read USB device/interface identity and bound drivers; never loads a module."""
     try:
@@ -846,7 +919,7 @@ def format_filesystem_inventory(result):
 
 def collect_hardware():
     return {"cpu": cpu_info(), "memory": memory_info(), "batteries": battery_info(),
-            "temperatures": temperatures(), "disks": disk_health(), "usb": usb_inventory(), "cameras": camera_inventory(), "audio": audio_inventory(), "input_devices": input_device_inventory(), "cooling": cooling_fan_inventory(), "pci": pci_device_inventory(), "thunderbolt": thunderbolt_inventory(), "filesystems": filesystem_inventory()}
+            "temperatures": temperatures(), "disks": disk_health(), "usb": usb_inventory(), "cameras": camera_inventory(), "audio": audio_inventory(), "input_devices": input_device_inventory(), "cooling": cooling_fan_inventory(), "pci": pci_device_inventory(), "thunderbolt": thunderbolt_inventory(), "filesystems": filesystem_inventory(), "removable_storage": removable_storage_inventory()}
 
 
 def format_hardware(result):
@@ -880,7 +953,7 @@ def format_hardware(result):
     disks = result.get("disks", {}).get("devices", [])
     if not disks: lines.append("  SMART data unavailable. No disk reported its health; disks in virtual machines and many USB sticks do not.")
     for item in disks: lines.append("  {} · {} · {}".format(item["device"], item["status"].upper(), item["detail"]))
-    lines += ["", format_usb_inventory(result.get("usb", {})), "", format_camera_inventory(result.get("cameras", {})), "", format_audio_inventory(result.get("audio", {})), "", format_input_device_inventory(result.get("input_devices", {})), "", format_cooling_fan_inventory(result.get("cooling", {})), "", format_pci_device_inventory(result.get("pci", {})), "", format_thunderbolt_inventory(result.get("thunderbolt", {})), "", format_filesystem_inventory(result.get("filesystems", {})), "", "INTERPRETATION", "  SMART status is an overall device self-assessment, not a guarantee against failure.",
+    lines += ["", format_usb_inventory(result.get("usb", {})), "", format_camera_inventory(result.get("cameras", {})), "", format_audio_inventory(result.get("audio", {})), "", format_input_device_inventory(result.get("input_devices", {})), "", format_cooling_fan_inventory(result.get("cooling", {})), "", format_pci_device_inventory(result.get("pci", {})), "", format_thunderbolt_inventory(result.get("thunderbolt", {})), "", format_filesystem_inventory(result.get("filesystems", {})), "", format_removable_storage_inventory(result.get("removable_storage", {})), "", "INTERPRETATION", "  SMART status is an overall device self-assessment, not a guarantee against failure.",
               "  Temperature thresholds are generic warnings; consult the hardware manufacturer for model-specific limits.",
               "  Missing sensor or battery data is reported as unavailable, not as a hardware fault.",
               "  No tests write to disks, change firmware settings or stress-test hardware."]
