@@ -113,8 +113,13 @@ def format_startup(r):
     boot=r.get("bootloader",{})
     if isinstance(boot,dict): lines += ["  GRUB configuration: "+("present" if boot.get("grub_config_present") else "not identified"),"  systemd-boot: "+("installed" if boot.get("systemd_boot_installed") else "not identified"),"  Inventory only; not a bootloader integrity verification."]
     entries=r.get("autostart_entries",[])
-    lines += ["","DESKTOP AUTOSTART","  {} enabled desktop entries found.".format(len(entries))]
-    lines.extend("  {} ({})".format(x.get("name","Unnamed"),x.get("scope","Unknown")) for x in entries[:12] if isinstance(x,dict))
+    enabled=sum(1 for x in entries if isinstance(x,dict) and x.get("enabled",True))
+    lines += ["","DESKTOP AUTOSTART","  {} enabled · {} disabled entries inventoried.".format(enabled,max(0,len(entries)-enabled))]
+    for x in entries[:20]:
+        if not isinstance(x,dict): continue
+        state="enabled" if x.get("enabled",True) else "disabled"
+        note=" · TryExec target missing" if x.get("try_exec_missing") else ""
+        lines.append("  {} ({}) · {}{}".format(x.get("name","Unnamed"),x.get("scope","Unknown"),state,note))
     d=diagnose_startup(r)
     lines += ["","LIKELY FINDING","  "+d["title"],"  "+d["detail"],"  Recommended next step: "+d["next_step"],"","SAFETY","  Read-only checks. Paksa does not restart/disable services, edit /etc/fstab or modify GRUB/EFI entries.","  Timing and bootloader inventory are partial indicators, not proof of hardware or bootloader integrity.","  Raw journal messages, environment variables, command lines and filesystem configuration contents are not displayed or sent to cloud AI."]
     return "\n".join(lines)
