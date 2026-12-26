@@ -920,6 +920,7 @@ def format_filesystem_inventory(result):
 
 def collect_hardware():
     return {"cpu": cpu_info(), "memory": memory_info(), "batteries": battery_info(),
+            "power_sources": power_source_inventory(), "cpu_performance": cpu_performance_inventory(),
             "temperatures": temperatures(), "disks": disk_health(), "usb": usb_inventory(), "cameras": camera_inventory(), "audio": audio_inventory(), "input_devices": input_device_inventory(), "cooling": cooling_fan_inventory(), "pci": pci_device_inventory(), "thunderbolt": thunderbolt_inventory(), "filesystems": filesystem_inventory(), "removable_storage": removable_storage_inventory()}
 
 
