@@ -75,18 +75,55 @@ def battery_info(root="/sys/class/power_supply"):
     batteries = []
     try: names = sorted(os.listdir(root))
     except OSError: names = []
-    for name in names:
+    for name in names[:64]:
         base = os.path.join(root, name)
         if read_text(os.path.join(base, "type")) != "Battery": continue
-        if read_text(os.path.join(base, "scope")) == "Device": continue  # the battery of a mouse, keyboard or headset
+        if read_text(os.path.join(base, "scope")) == "Device": continue
         capacity = read_int(os.path.join(base, "capacity"))
+        if capacity is not None and not 0 <= capacity <= 100: capacity = None
         status = read_text(os.path.join(base, "status")) or "Unknown"
         full = read_int(os.path.join(base, "energy_full")) or read_int(os.path.join(base, "charge_full"))
         design = read_int(os.path.join(base, "energy_full_design")) or read_int(os.path.join(base, "charge_full_design"))
         wear = round(100 * (1 - full / design), 1) if full and design and design > 0 and full <= design * 1.5 else None
+        cycles = read_int(os.path.join(base, "cycle_count"))
+        voltage = read_int(os.path.join(base, "voltage_now"))
+        power = read_int(os.path.join(base, "power_now"))
         batteries.append({"name": name, "capacity_percent": capacity, "status": status,
-                          "wear_percent": wear, "health": "warning" if wear is not None and wear >= 30 else "info"})
+                          "wear_percent": wear, "cycle_count": cycles if cycles is not None and cycles >= 0 else None,
+                          "voltage_volts": round(voltage / 1000000, 2) if voltage is not None and 0 < voltage < 100000000 else None,
+                          "power_watts": round(power / 1000000, 2) if power is not None and 0 < power < 100000000 else None,
+                          "health": "warning" if wear is not None and wear >= 30 else "info"})
     return batteries
+
+
+def power_source_inventory(root="/sys/class/power_supply"):
+    sources = []
+    try: names = sorted(os.listdir(root))
+    except OSError: return {"available": False, "sources": []}
+    for name in names[:64]:
+        base = os.path.join(root, name)
+        kind = read_text(os.path.join(base, "type"))
+        if kind not in ("Mains", "USB", "USB_C"): continue
+        online = read_int(os.path.join(base, "online"))
+        if online not in (0, 1): online = None
+        sources.append({"name": name, "type": kind, "online": online})
+    return {"available": True, "sources": sources}
+
+
+def format_power_source_inventory(result):
+    result = result if isinstance(result, dict) else {}
+    lines = ["POWER ADAPTER AND EXTERNAL POWER"]
+    if not result.get("available"):
+        return "\\n".join(lines + ["  Power-source telemetry is unavailable."])
+    sources = result.get("sources", [])
+    if not sources:
+        lines.append("  No external power-source telemetry reported; this is normal on some systems.")
+    for item in sources[:64]:
+        state = "connected" if item.get("online") == 1 else "not detected" if item.get("online") == 0 else "state unavailable"
+        lines.append("  {} · {} · {}".format(item.get("name", "Power source"), item.get("type", "unknown"), state))
+    lines += ["  If charging is not working, check the adapter wattage, cable, charging port and manufacturer firmware.",
+              "  Paksa reports firmware telemetry only; it does not control charging or modify power limits."]
+    return "\\n".join(lines)
 
 
 def temperatures(root="/sys/class/hwmon"):
@@ -782,7 +819,7 @@ def format_hardware(result):
     for item in result.get("batteries", []):
         lines.append("  {} · {}% · {}".format(item["name"], item.get("capacity_percent", "unknown"), item["status"]))
         lines.append("    Estimated capacity wear: {}{}".format(str(item["wear_percent"]) + "%" if item["wear_percent"] is not None else "not reported by firmware", " · review battery replacement" if item["health"] == "warning" else ""))
-    lines += ["", "TEMPERATURE SENSORS"]
+    lines += ["", format_power_source_inventory(result.get("power_sources", {})), "", "TEMPERATURE SENSORS"]
     if not result.get("temperatures"): lines.append("  No readable temperature sensors found; this does not prove a cooling fault.")
     for item in result.get("temperatures", []):
         lines.append("  {} / {}: {} °C{}".format(item["device"], item["sensor"], item["celsius"], " · HIGH TEMPERATURE" if item["health"] == "warning" else " · elevated" if item["health"] == "notice" else ""))
