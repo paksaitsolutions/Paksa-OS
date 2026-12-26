@@ -1,5 +1,6 @@
 """Tests for read-only Paksa hardware diagnostics."""
 import importlib.util
+import json
 import tempfile
 import unittest
 from pathlib import Path
