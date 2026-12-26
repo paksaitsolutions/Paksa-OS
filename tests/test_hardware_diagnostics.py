@@ -516,6 +516,39 @@ class HardwareDiagnosticsTests(unittest.TestCase):
         self.assertIn("Critical capacity pressure", report)
         self.assertIn("High inode usage", report)
 
+
+    def test_removable_storage_inventory_reports_usb_drive_and_mount_state(self):
+        payload = {"blockdevices": [{"name": "sdb", "path": "/dev/sdb", "type": "disk",
+            "tran": "usb", "rm": False, "ro": False, "size": 32000000000,
+            "model": "USB Flash", "children": [{"name": "sdb1", "path": "/dev/sdb1",
+            "type": "part", "tran": "usb", "rm": False, "ro": True, "size": 31900000000,
+            "fstype": "vfat", "label": "BACKUP", "mountpoints": ["/media/user/BACKUP"]}]}]}
+        completed = type("Result", (), {"returncode": 0, "stdout": json.dumps(payload)})()
+        with patch.object(HARDWARE.shutil, "which", return_value="/usr/bin/lsblk"):
+            with patch.object(HARDWARE.subprocess, "run", return_value=completed):
+                result = HARDWARE.removable_storage_inventory()
+        self.assertTrue(result["available"])
+        self.assertEqual(len(result["devices"]), 2)
+        partition = result["devices"][1]
+        self.assertTrue(partition["read_only"])
+        self.assertEqual(partition["mountpoints"], ["/media/user/BACKUP"])
+        report = HARDWARE.format_removable_storage_inventory(result)
+        self.assertIn("read-only", report)
+        self.assertIn("does not mount, format", report)
+
+    def test_removable_storage_inventory_handles_missing_tool_and_bad_json(self):
+        with patch.object(HARDWARE.shutil, "which", return_value=None):
+            self.assertFalse(HARDWARE.removable_storage_inventory()["available"])
+        completed = type("Result", (), {"returncode": 0, "stdout": "not-json"})()
+        with patch.object(HARDWARE.shutil, "which", return_value="/usr/bin/lsblk"):
+            with patch.object(HARDWARE.subprocess, "run", return_value=completed):
+                result = HARDWARE.removable_storage_inventory()
+        self.assertFalse(result["available"])
+
+    def test_hardware_report_includes_removable_storage_diagnostics(self):
+        report = HARDWARE.format_hardware({"removable_storage": {"available": True, "devices": []}})
+        self.assertIn("REMOVABLE STORAGE AND USB DRIVE DIAGNOSTICS", report)
+
     def test_filesystem_inventory_handles_unavailable_mountinfo(self):
         result = HARDWARE.filesystem_inventory("/missing/mountinfo")
         self.assertFalse(result["available"])
