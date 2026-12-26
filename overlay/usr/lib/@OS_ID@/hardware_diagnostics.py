@@ -694,9 +694,69 @@ def format_thunderbolt_inventory(result):
               "Security: Paksa never authorizes devices, changes Thunderbolt security levels or bypasses DMA protection."]
     return "\n".join(lines)
 
+
+def filesystem_inventory(mountinfo_path="/proc/self/mountinfo"):
+    """Report capacity, inode pressure and read-only state for mounted filesystems."""
+    try:
+        with open(mountinfo_path, encoding="utf-8") as stream:
+            lines = stream.read(256 * 1024).splitlines()
+    except OSError:
+        return {"available": False, "mounts": []}
+    ignored = {"proc", "sysfs", "devtmpfs", "devpts", "cgroup", "cgroup2", "securityfs",
+               "debugfs", "tracefs", "configfs", "pstore", "mqueue", "hugetlbfs"}
+    mounts = []
+    for line in lines[:512]:
+        left, sep, right = line.partition(" - ")
+        fields, fs = left.split(), right.split()
+        if not sep or len(fields) < 6 or len(fs) < 2 or fs[0] in ignored:
+            continue
+        mountpoint = fields[4].replace("\\040", " ").replace("\\011", "\t").replace("\\134", "\\")
+        try:
+            stats = os.statvfs(mountpoint)
+            total = stats.f_blocks * stats.f_frsize
+            available = stats.f_bavail * stats.f_frsize
+            inode_total, inode_free = stats.f_files, stats.f_favail
+        except (OSError, ValueError):
+            continue
+        if total <= 0:
+            continue
+        used = max(0, total - stats.f_bfree * stats.f_frsize)
+        mounts.append({"mountpoint": mountpoint[:256], "filesystem": fs[0][:32],
+                       "total_bytes": total, "available_bytes": available,
+                       "used_percent": round(100 * used / total, 1),
+                       "inode_used_percent": round(100 * (inode_total - inode_free) / inode_total, 1)
+                       if inode_total > 0 and 0 <= inode_free <= inode_total else None,
+                       "read_only": "ro" in fields[5].split(",")})
+    mounts.sort(key=lambda item: item["mountpoint"])
+    return {"available": True, "mounts": mounts[:64]}
+
+
+def format_filesystem_inventory(result):
+    result = result if isinstance(result, dict) else {}
+    lines = ["FILESYSTEM CAPACITY AND MOUNT DIAGNOSTICS"]
+    if not result.get("available"):
+        lines.append("  Mount information unavailable.")
+        return "\\n".join(lines)
+    mounts = result.get("mounts", [])
+    if not mounts:
+        lines.append("  No readable mounted filesystems found.")
+    for item in mounts[:64]:
+        lines.append("  {0} · {1} · {2:.1f}% used · {3:.1f} GiB available{4}".format(
+            item.get("mountpoint", "?"), item.get("filesystem", "unknown"),
+            item.get("used_percent", 0), item.get("available_bytes", 0) / 1073741824,
+            " · READ-ONLY" if item.get("read_only") else ""))
+        if isinstance(item.get("inode_used_percent"), (int, float)) and item["inode_used_percent"] >= 90:
+            lines.append("    High inode usage: {:.1f}%; creating files may fail even with free space.".format(item["inode_used_percent"]))
+        if item.get("used_percent", 0) >= 95:
+            lines.append("    Critical capacity pressure: review large files and backups before deleting anything.")
+        elif item.get("used_percent", 0) >= 85:
+            lines.append("    Storage is becoming full; review usage and preserve important data.")
+    lines.append("  Read-only inspection; Paksa does not unmount, repair or delete files.")
+    return "\\n".join(lines)
+
 def collect_hardware():
     return {"cpu": cpu_info(), "memory": memory_info(), "batteries": battery_info(),
-            "temperatures": temperatures(), "disks": disk_health(), "usb": usb_inventory(), "cameras": camera_inventory(), "audio": audio_inventory(), "input_devices": input_device_inventory(), "cooling": cooling_fan_inventory(), "pci": pci_device_inventory(), "thunderbolt": thunderbolt_inventory()}
+            "temperatures": temperatures(), "disks": disk_health(), "usb": usb_inventory(), "cameras": camera_inventory(), "audio": audio_inventory(), "input_devices": input_device_inventory(), "cooling": cooling_fan_inventory(), "pci": pci_device_inventory(), "thunderbolt": thunderbolt_inventory(), "filesystems": filesystem_inventory()}
 
 
 def format_hardware(result):
@@ -730,7 +790,7 @@ def format_hardware(result):
     disks = result.get("disks", {}).get("devices", [])
     if not disks: lines.append("  SMART data unavailable. No disk reported its health; disks in virtual machines and many USB sticks do not.")
     for item in disks: lines.append("  {} · {} · {}".format(item["device"], item["status"].upper(), item["detail"]))
-    lines += ["", format_usb_inventory(result.get("usb", {})), "", format_camera_inventory(result.get("cameras", {})), "", format_audio_inventory(result.get("audio", {})), "", format_input_device_inventory(result.get("input_devices", {})), "", format_cooling_fan_inventory(result.get("cooling", {})), "", format_pci_device_inventory(result.get("pci", {})), "", format_thunderbolt_inventory(result.get("thunderbolt", {})), "", "INTERPRETATION", "  SMART status is an overall device self-assessment, not a guarantee against failure.",
+    lines += ["", format_usb_inventory(result.get("usb", {})), "", format_camera_inventory(result.get("cameras", {})), "", format_audio_inventory(result.get("audio", {})), "", format_input_device_inventory(result.get("input_devices", {})), "", format_cooling_fan_inventory(result.get("cooling", {})), "", format_pci_device_inventory(result.get("pci", {})), "", format_thunderbolt_inventory(result.get("thunderbolt", {})), "", format_filesystem_inventory(result.get("filesystems", {})), "", "INTERPRETATION", "  SMART status is an overall device self-assessment, not a guarantee against failure.",
               "  Temperature thresholds are generic warnings; consult the hardware manufacturer for model-specific limits.",
               "  Missing sensor or battery data is reported as unavailable, not as a hardware fault.",
               "  No tests write to disks, change firmware settings or stress-test hardware."]
