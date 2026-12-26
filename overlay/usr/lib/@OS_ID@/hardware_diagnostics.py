@@ -610,9 +610,70 @@ def format_pci_device_inventory(result):
     return "\n".join(lines)
 
 
+
+def thunderbolt_inventory(root="/sys/bus/thunderbolt/devices"):
+    """Read Thunderbolt/USB4 authorization and link metadata without changing trust."""
+    try:
+        names = sorted(os.listdir(root))
+    except OSError:
+        return {"available": False, "controllers": [], "devices": [],
+                "detail": "Thunderbolt sysfs inventory is unavailable."}
+    controllers, devices = [], []
+    for name in names[:128]:
+        base = os.path.join(root, name)
+        if not os.path.isdir(base):
+            continue
+        security = read_text(os.path.join(base, "security"), 80)
+        if name.startswith("domain"):
+            controllers.append({"name": name, "security": security or "not reported",
+                                "iommu_dma_protection": read_text(os.path.join(base, "iommu_dma_protection"), 20) or "not reported",
+                                "generation": read_text(os.path.join(base, "generation"), 20) or "not reported"})
+            continue
+        authorized = read_int(os.path.join(base, "authorized"))
+        if authorized not in (0, 1):
+            authorized = None
+        devices.append({"name": name,
+                        "vendor": read_text(os.path.join(base, "vendor_name"), 100) or "Unknown vendor",
+                        "device": read_text(os.path.join(base, "device_name"), 100) or "Unknown device",
+                        "authorized": authorized,
+                        "generation": read_text(os.path.join(base, "generation"), 20) or "not reported",
+                        "rx_speed": read_text(os.path.join(base, "rx_speed"), 40) or "not reported",
+                        "tx_speed": read_text(os.path.join(base, "tx_speed"), 40) or "not reported"})
+    return {"available": True, "controllers": controllers[:32], "devices": devices[:96],
+            "detail": "Read-only Thunderbolt/USB4 sysfs metadata. Authorization and security settings are never changed."}
+
+
+def format_thunderbolt_inventory(result):
+    """Explain dock/device visibility without silently authorizing hardware."""
+    result = result if isinstance(result, dict) else {}
+    lines = ["THUNDERBOLT AND USB-C DOCK DIAGNOSTICS"]
+    if not result.get("available"):
+        return "\\n".join(lines + ["  " + str(result.get("detail") or "Thunderbolt inventory unavailable.")])
+    controllers = result.get("controllers", [])
+    devices = result.get("devices", [])
+    if not controllers and not devices:
+        lines.append("  No Thunderbolt devices or controllers were exposed by sysfs. This does not rule out USB-C ports or USB-only docks.")
+    for item in controllers[:32]:
+        lines.append("  Controller {} · security: {} · IOMMU DMA protection: {} · generation: {}".format(
+            item.get("name", "unknown"), item.get("security", "not reported"),
+            item.get("iommu_dma_protection", "not reported"), item.get("generation", "not reported")))
+    for item in devices[:96]:
+        state = "authorized" if item.get("authorized") == 1 else "not authorized" if item.get("authorized") == 0 else "not reported"
+        lines.append("  {} · {} · {} · {}".format(item.get("name", "device"),
+                     item.get("vendor", "Unknown vendor"), item.get("device", "Unknown device"), state))
+        lines.append("    Link: RX {} · TX {} · generation {}".format(
+            item.get("rx_speed", "not reported"), item.get("tx_speed", "not reported"),
+            item.get("generation", "not reported")))
+        if item.get("authorized") == 0:
+            lines.append("    Access may be restricted by the current Thunderbolt security policy; authorize only a device you recognize.")
+    lines += ["", "For a dock that is not detected, check that the USB-C port supports the required display/data mode, reconnect the dock, inspect its power supply and try a known-good certified cable.",
+              "A USB-C connector does not guarantee Thunderbolt, USB4, DisplayPort Alt Mode or laptop charging support. Check the computer and dock specifications.",
+              "Security: Paksa never authorizes devices, changes Thunderbolt security levels or bypasses DMA protection."]
+    return "\\n".join(lines)
+
 def collect_hardware():
     return {"cpu": cpu_info(), "memory": memory_info(), "batteries": battery_info(),
-            "temperatures": temperatures(), "disks": disk_health(), "usb": usb_inventory(), "cameras": camera_inventory(), "audio": audio_inventory(), "input_devices": input_device_inventory(), "cooling": cooling_fan_inventory(), "pci": pci_device_inventory()}
+            "temperatures": temperatures(), "disks": disk_health(), "usb": usb_inventory(), "cameras": camera_inventory(), "audio": audio_inventory(), "input_devices": input_device_inventory(), "cooling": cooling_fan_inventory(), "pci": pci_device_inventory(), "thunderbolt": thunderbolt_inventory()}
 
 
 def format_hardware(result):
@@ -637,7 +698,7 @@ def format_hardware(result):
     disks = result.get("disks", {}).get("devices", [])
     if not disks: lines.append("  SMART data unavailable. No disk reported its health; disks in virtual machines and many USB sticks do not.")
     for item in disks: lines.append("  {} · {} · {}".format(item["device"], item["status"].upper(), item["detail"]))
-    lines += ["", format_usb_inventory(result.get("usb", {})), "", format_camera_inventory(result.get("cameras", {})), "", format_audio_inventory(result.get("audio", {})), "", format_input_device_inventory(result.get("input_devices", {})), "", format_cooling_fan_inventory(result.get("cooling", {})), "", format_pci_device_inventory(result.get("pci", {})), "", "INTERPRETATION", "  SMART status is an overall device self-assessment, not a guarantee against failure.",
+    lines += ["", format_usb_inventory(result.get("usb", {})), "", format_camera_inventory(result.get("cameras", {})), "", format_audio_inventory(result.get("audio", {})), "", format_input_device_inventory(result.get("input_devices", {})), "", format_cooling_fan_inventory(result.get("cooling", {})), "", format_pci_device_inventory(result.get("pci", {})), "", format_thunderbolt_inventory(result.get("thunderbolt", {})), "", "INTERPRETATION", "  SMART status is an overall device self-assessment, not a guarantee against failure.",
               "  Temperature thresholds are generic warnings; consult the hardware manufacturer for model-specific limits.",
               "  Missing sensor or battery data is reported as unavailable, not as a hardware fault.",
               "  No tests write to disks, change firmware settings or stress-test hardware."]
