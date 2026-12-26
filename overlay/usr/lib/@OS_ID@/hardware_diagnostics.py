@@ -307,9 +307,106 @@ def format_camera_inventory(result):
     return "\n".join(lines)
 
 
+
+
+def audio_inventory(cards_root="/proc/asound", sys_root="/sys/class/sound", dev_root="/dev/snd"):
+    """Inventory ALSA cards and endpoint permissions without playing or capturing audio."""
+    cards_text = read_text(os.path.join(cards_root, "cards"), 8192)
+    card_names = {}
+    for line in cards_text.splitlines():
+        match = re.match(r"^\s*(\d+)\s+\[([^\]]+)\s*\]:\s*([^ ]+)\s+-\s*(.*)$", line)
+        if match:
+            card_names[int(match.group(1))] = {
+                "id": match.group(2).strip()[:64],
+                "driver_name": match.group(3)[:80],
+                "name": match.group(4).strip()[:160]}
+
+    try:
+        sys_names = sorted(name for name in os.listdir(sys_root)
+                           if re.fullmatch(r"card[0-9]+", name))
+        sys_available = True
+    except OSError:
+        sys_names = []
+        sys_available = False
+
+    cards = []
+    for name in sys_names[:16]:
+        index = int(name[4:])
+        base = os.path.join(sys_root, name)
+        details = card_names.get(index, {})
+        card_id = read_text(os.path.join(base, "id"), 128)
+        device_link = os.path.join(base, "device")
+        device_path = os.path.realpath(device_link) if os.path.islink(device_link) else ""
+        driver_link = os.path.join(device_path, "driver") if device_path else ""
+        driver = os.path.basename(os.path.realpath(driver_link)) if os.path.islink(driver_link) else None
+        cards.append({"index": index, "id": card_id or details.get("id"),
+                      "name": details.get("name") or card_id or name,
+                      "driver_name": details.get("driver_name"), "driver": driver})
+
+    endpoints = []
+    try:
+        node_names = sorted(os.listdir(dev_root))
+        dev_available = True
+    except OSError:
+        node_names = []
+        dev_available = False
+    for name in node_names:
+        match = re.fullmatch(r"pcmC([0-9]+)D([0-9]+)([cp])", name)
+        if not match:
+            continue
+        try:
+            info = os.stat(os.path.join(dev_root, name), follow_symlinks=False)
+            present = stat.S_ISCHR(info.st_mode)
+            readable = os.access(os.path.join(dev_root, name), os.R_OK)
+            writable = os.access(os.path.join(dev_root, name), os.W_OK)
+        except OSError:
+            present = readable = writable = False
+        endpoints.append({"node": "/dev/snd/" + name, "card": int(match.group(1)),
+                          "device": int(match.group(2)),
+                          "direction": "playback" if match.group(3) == "p" else "capture",
+                          "node_present": present, "readable": readable, "writable": writable})
+        if len(endpoints) >= 32:
+            break
+
+    available = bool(cards_text) or sys_available or dev_available
+    return {"available": available, "cards": cards, "endpoints": endpoints,
+            "detail": "Metadata and permissions only. Paksa never plays, records or transmits audio."}
+
+
+def format_audio_inventory(result):
+    """Present sound-card and endpoint visibility without activating audio devices."""
+    result = result if isinstance(result, dict) else {}
+    lines = ["AUDIO DEVICES AND MICROPHONE DIAGNOSTICS"]
+    if not result.get("available"):
+        return "\n".join(lines + ["  Audio inventory is unavailable; hardware presence could not be determined."])
+    cards = result.get("cards", [])
+    if not cards:
+        lines.append("  No ALSA sound cards were reported. Check firmware audio settings and hardware connection.")
+    for card in cards[:16]:
+        lines.append("  Card {} · {}{}".format(
+            card.get("index", "?"), card.get("name", "Unknown audio device"),
+            " · driver: " + card["driver"] if card.get("driver") else " · driver not identified"))
+    endpoints = result.get("endpoints", [])
+    if not endpoints:
+        lines.append("  No PCM playback or capture endpoints were reported.")
+    for endpoint in endpoints[:32]:
+        access = ("read/write" if endpoint.get("readable") and endpoint.get("writable") else
+                  "read-only" if endpoint.get("readable") else
+                  "not readable (permissions or policy may restrict access)")
+        lines.append("  {} · {} · {}".format(
+            endpoint.get("node", "PCM endpoint"),
+            endpoint.get("direction", "unknown").upper(),
+            "device node present" if endpoint.get("node_present") else "device node missing or not a character device"))
+        lines.append("    Current-user access: " + access)
+    lines += ["", "If sound is unavailable, check the selected output/input device, hardware mute switch, application permissions and desktop sound settings.",
+              "A missing endpoint or denied access is not proof of hardware failure. Use signed distribution drivers and official device support.",
+              "Privacy: this check reads only ALSA metadata, device-node types and permissions. It never plays, records, monitors or transmits audio."]
+    return "\n".join(lines)
+
+
 def collect_hardware():
     return {"cpu": cpu_info(), "memory": memory_info(), "batteries": battery_info(),
-            "temperatures": temperatures(), "disks": disk_health(), "usb": usb_inventory(), "cameras": camera_inventory()}
+            "temperatures": temperatures(), "disks": disk_health(), "usb": usb_inventory(), "cameras": camera_inventory(), "audio": audio_inventory()}
 
 
 def format_hardware(result):
@@ -334,7 +431,7 @@ def format_hardware(result):
     disks = result.get("disks", {}).get("devices", [])
     if not disks: lines.append("  SMART data unavailable. No disk reported its health; disks in virtual machines and many USB sticks do not.")
     for item in disks: lines.append("  {} · {} · {}".format(item["device"], item["status"].upper(), item["detail"]))
-    lines += ["", format_usb_inventory(result.get("usb", {})), "", format_camera_inventory(result.get("cameras", {})), "", "INTERPRETATION", "  SMART status is an overall device self-assessment, not a guarantee against failure.",
+    lines += ["", format_usb_inventory(result.get("usb", {})), "", format_camera_inventory(result.get("cameras", {})), "", format_audio_inventory(result.get("audio", {})), "", "INTERPRETATION", "  SMART status is an overall device self-assessment, not a guarantee against failure.",
               "  Temperature thresholds are generic warnings; consult the hardware manufacturer for model-specific limits.",
               "  Missing sensor or battery data is reported as unavailable, not as a hardware fault.",
               "  No tests write to disks, change firmware settings or stress-test hardware."]
