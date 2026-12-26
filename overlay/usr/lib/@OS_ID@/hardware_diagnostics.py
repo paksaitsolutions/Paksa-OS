@@ -36,7 +36,8 @@ def cpu_info(root="/proc/cpuinfo"):
     return result
 
 
-def memory_info(root="/proc/meminfo"):
+def memory_info(root="/proc/meminfo", pressure_root="/proc/pressure/memory",
+               vmstat_root="/proc/vmstat"):
     values = {}
     for line in read_text(root, 16384).splitlines():
         parts = line.split()
@@ -44,8 +45,30 @@ def memory_info(root="/proc/meminfo"):
             try: values[parts[0][:-1]] = int(parts[1]) * 1024
             except ValueError: pass
     total, available = values.get("MemTotal"), values.get("MemAvailable")
+    swap_total, swap_free = values.get("SwapTotal"), values.get("SwapFree")
+    pressure = {}
+    for line in read_text(pressure_root, 2048).splitlines():
+        parts = line.split()
+        if parts and parts[0] in ("some", "full"):
+            metrics = {}
+            for item in parts[1:]:
+                key, sep, value = item.partition("=")
+                if sep and key in ("avg10", "avg60", "avg300", "total"):
+                    try: metrics[key] = float(value) if key.startswith("avg") else int(value)
+                    except ValueError: pass
+            pressure[parts[0]] = metrics
+    vmstat = {}
+    for line in read_text(vmstat_root, 8192).splitlines():
+        parts = line.split()
+        if len(parts) == 2 and parts[0] == "oom_kill":
+            try: vmstat["oom_kill"] = max(0, int(parts[1]))
+            except ValueError: pass
     return {"total_bytes": total, "available_bytes": available,
-            "used_percent": round(100 * (total - available) / total, 1) if total and available is not None else None}
+            "used_percent": round(100 * (total - available) / total, 1) if total and available is not None else None,
+            "swap_total_bytes": swap_total, "swap_free_bytes": swap_free,
+            "swap_used_percent": round(100 * (swap_total - swap_free) / swap_total, 1)
+            if swap_total and swap_free is not None and swap_free <= swap_total else None,
+            "pressure": pressure, "oom_kill_count": vmstat.get("oom_kill")}
 
 
 def battery_info(root="/sys/class/power_supply"):
@@ -685,6 +708,15 @@ def format_hardware(result):
     lines += ["", "MEMORY"]
     if mem.get("total_bytes") is None: lines.append("  Memory information unavailable.")
     else: lines.append("  Installed: {:.1f} GiB · Available: {:.1f} GiB · Used: {}%".format(mem["total_bytes"] / 1073741824, (mem.get("available_bytes") or 0) / 1073741824, mem.get("used_percent", "unknown")))
+    if mem.get("swap_total_bytes"):
+        lines.append("  Swap used: {:.1f} GiB / {:.1f} GiB".format(
+            (mem["swap_total_bytes"] - (mem.get("swap_free_bytes") or 0)) / 1073741824,
+            mem["swap_total_bytes"] / 1073741824))
+    pressure = mem.get("pressure", {})
+    if isinstance(pressure, dict) and isinstance(pressure.get("some"), dict) and "avg10" in pressure["some"]:
+        lines.append("  Memory stall pressure (10s): {:.2f}%".format(pressure["some"]["avg10"]))
+    if isinstance(mem.get("oom_kill_count"), int):
+        lines.append("  Kernel OOM kill counter: {}".format(mem["oom_kill_count"]))
     lines += ["", "BATTERY"]
     if not result.get("batteries"): lines.append("  No battery detected (normal on desktops).")
     for item in result.get("batteries", []):
