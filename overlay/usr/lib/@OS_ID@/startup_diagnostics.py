@@ -88,7 +88,9 @@ def _timer_units(result):
 
 def collect_startup(autostart_entries=None):
     system=_run(["systemctl","list-units","--failed","--no-legend","--no-pager","--plain"])
-    user=_run(["systemctl","--user","list-units","--failed","--no-legend","--no-pager","--plain"])\n    timers=_run(["systemctl","list-timers","--all","--no-legend","--no-pager","--plain"])\n    user_timers=_run(["systemctl","--user","list-timers","--all","--no-legend","--no-pager","--plain"])
+    user=_run(["systemctl","--user","list-units","--failed","--no-legend","--no-pager","--plain"])
+    timers=_run(["systemctl","list-timers","--all","--no-legend","--no-pager","--plain"])
+    user_timers=_run(["systemctl","--user","list-timers","--all","--no-legend","--no-pager","--plain"])
     timing=_run(["systemd-analyze","time"],5) if shutil.which("systemd-analyze") else {"returncode":None,"stdout":""}
     blame=_run(["systemd-analyze","blame","--no-pager"],20) if timing["returncode"]==0 else {"returncode":None,"stdout":""}
     mounts=_run(["findmnt","--verify","--tab-file","/etc/fstab"]) if shutil.which("findmnt") else {"returncode":None}
