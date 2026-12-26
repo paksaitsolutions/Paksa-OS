@@ -557,4 +557,29 @@ class HardwareDiagnosticsTests(unittest.TestCase):
 
 
 
+    def test_collect_hardware_includes_power_source_and_cpu_performance(self):
+        with patch.object(HARDWARE, "cpu_info", return_value={}), \
+             patch.object(HARDWARE, "memory_info", return_value={}), \
+             patch.object(HARDWARE, "battery_info", return_value=[]), \
+             patch.object(HARDWARE, "power_source_inventory", return_value={"available": True, "sources": []}), \
+             patch.object(HARDWARE, "cpu_performance_inventory", return_value={"available": True, "policies": [], "thermal_zones": []}), \
+             patch.object(HARDWARE, "temperatures", return_value=[]), \
+             patch.object(HARDWARE, "disk_health", return_value={}), \
+             patch.object(HARDWARE, "usb_inventory", return_value={}), \
+             patch.object(HARDWARE, "camera_inventory", return_value={}), \
+             patch.object(HARDWARE, "audio_inventory", return_value={}), \
+             patch.object(HARDWARE, "input_device_inventory", return_value={}), \
+             patch.object(HARDWARE, "cooling_fan_inventory", return_value={}), \
+             patch.object(HARDWARE, "pci_device_inventory", return_value={}), \
+             patch.object(HARDWARE, "thunderbolt_inventory", return_value={}), \
+             patch.object(HARDWARE, "filesystem_inventory", return_value={}), \
+             patch.object(HARDWARE, "removable_storage_inventory", return_value={}):
+            result = HARDWARE.collect_hardware()
+        self.assertIn("power_sources", result)
+        self.assertIn("cpu_performance", result)
+        report = HARDWARE.format_hardware(result)
+        self.assertIn("POWER ADAPTER AND EXTERNAL POWER", report)
+        self.assertIn("CPU PERFORMANCE AND THERMAL TELEMETRY", report)
+
+
 if __name__ == "__main__": unittest.main()
