@@ -404,9 +404,84 @@ def format_audio_inventory(result):
     return "\n".join(lines)
 
 
+
+def input_device_inventory(root="/sys/class/input", dev_root="/dev/input"):
+    """Inventory keyboard, pointer and touch input nodes without reading input events."""
+    try:
+        names = sorted(name for name in os.listdir(root) if re.fullmatch(r"event[0-9]+", name))
+    except OSError:
+        return {"available": False, "devices": [],
+                "detail": "Linux input sysfs inventory is unavailable."}
+    devices = []
+    for name in names[:64]:
+        base = os.path.join(root, name)
+        device_link = os.path.join(base, "device")
+        device_path = os.path.realpath(device_link) if os.path.islink(device_link) else base
+        label = read_text(os.path.join(device_path, "name"), 160) or name
+        phys = read_text(os.path.join(device_path, "phys"), 160)
+        driver_link = os.path.join(device_path, "driver")
+        driver = os.path.basename(os.path.realpath(driver_link)) if os.path.islink(driver_link) else None
+        key_caps = read_text(os.path.join(device_path, "capabilities", "key"), 1024)
+        rel_caps = read_text(os.path.join(device_path, "capabilities", "rel"), 256)
+        abs_caps = read_text(os.path.join(device_path, "capabilities", "abs"), 256)
+        lowered = label.lower()
+        if "touchpad" in lowered or "trackpad" in lowered:
+            kind = "touchpad"
+        elif "touchscreen" in lowered or "touch screen" in lowered:
+            kind = "touchscreen"
+        elif "keyboard" in lowered or "keypad" in lowered:
+            kind = "keyboard"
+        elif "mouse" in lowered or "trackball" in lowered:
+            kind = "mouse"
+        elif key_caps and not rel_caps and not abs_caps:
+            kind = "keyboard-like"
+        elif rel_caps:
+            kind = "pointer-like"
+        elif abs_caps:
+            kind = "absolute-input"
+        else:
+            kind = "other input"
+        node = os.path.join(dev_root, name)
+        try:
+            info = os.stat(node, follow_symlinks=False)
+            present = stat.S_ISCHR(info.st_mode)
+            readable = os.access(node, os.R_OK)
+            writable = os.access(node, os.W_OK)
+        except OSError:
+            present = readable = writable = False
+        devices.append({"node": "/dev/input/" + name, "name": label[:160],
+                        "kind": kind, "phys": phys[:160], "driver": driver,
+                        "node_present": present, "readable": readable,
+                        "writable": writable})
+    return {"available": True, "devices": devices,
+            "detail": "Sysfs metadata and node permissions only. Paksa never reads keystrokes, pointer movement or touch events."}
+
+
+def format_input_device_inventory(result):
+    """Explain input-device visibility without collecting user input."""
+    result = result if isinstance(result, dict) else {}
+    lines = ["KEYBOARD, MOUSE AND TOUCH INPUT DIAGNOSTICS"]
+    if not result.get("available"):
+        return "\\n".join(lines + ["  Input-device inventory is unavailable; hardware presence could not be determined."])
+    devices = result.get("devices", [])
+    if not devices:
+        lines.append("  No Linux input event nodes were reported. Check USB/Bluetooth connection, firmware settings and device power.")
+    for item in devices[:64]:
+        lines.append("  {} · {} · {}".format(item.get("name", "Unknown input device"),
+                                               item.get("kind", "other input"), item.get("node", "event node")))
+        lines.append("    Driver: {}".format(item.get("driver") or "not identified"))
+        lines.append("    Device node: {}".format("present" if item.get("node_present") else "missing or not a character device"))
+        access = ("read/write" if item.get("readable") and item.get("writable") else
+                  "read-only" if item.get("readable") else "not readable (permissions or policy may restrict access)")
+        lines.append("    Current-user access: " + access)
+    lines += ["", "A missing event node or driver name is not proof of hardware failure. Some devices expose several event nodes or use userspace services.",
+              "For an unresponsive keyboard or mouse, check batteries, cable/receiver, Bluetooth connection, USB port and desktop input settings. For touchpads, check the hardware function-key switch and desktop touchpad settings.",
+              "Privacy: this diagnostic reads device names, driver links and access metadata only. It never opens input event nodes or records keystrokes, pointer movement or touch activity."]
+    return "\\n".join(lines)
+
 def collect_hardware():
     return {"cpu": cpu_info(), "memory": memory_info(), "batteries": battery_info(),
-            "temperatures": temperatures(), "disks": disk_health(), "usb": usb_inventory(), "cameras": camera_inventory(), "audio": audio_inventory()}
+            "temperatures": temperatures(), "disks": disk_health(), "usb": usb_inventory(), "cameras": camera_inventory(), "audio": audio_inventory(), "input_devices": input_device_inventory()}
 
 
 def format_hardware(result):
@@ -431,7 +506,7 @@ def format_hardware(result):
     disks = result.get("disks", {}).get("devices", [])
     if not disks: lines.append("  SMART data unavailable. No disk reported its health; disks in virtual machines and many USB sticks do not.")
     for item in disks: lines.append("  {} · {} · {}".format(item["device"], item["status"].upper(), item["detail"]))
-    lines += ["", format_usb_inventory(result.get("usb", {})), "", format_camera_inventory(result.get("cameras", {})), "", format_audio_inventory(result.get("audio", {})), "", "INTERPRETATION", "  SMART status is an overall device self-assessment, not a guarantee against failure.",
+    lines += ["", format_usb_inventory(result.get("usb", {})), "", format_camera_inventory(result.get("cameras", {})), "", format_audio_inventory(result.get("audio", {})), "", format_input_device_inventory(result.get("input_devices", {})), "", "INTERPRETATION", "  SMART status is an overall device self-assessment, not a guarantee against failure.",
               "  Temperature thresholds are generic warnings; consult the hardware manufacturer for model-specific limits.",
               "  Missing sensor or battery data is reported as unavailable, not as a hardware fault.",
               "  No tests write to disks, change firmware settings or stress-test hardware."]
