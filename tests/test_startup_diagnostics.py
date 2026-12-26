@@ -9,7 +9,9 @@ class StartupDiagnosticsTests(unittest.TestCase):
     def test_failed_unit_parser_returns_only_unit_names(self):
         r={"returncode":0,"stdout":"foo.service loaded failed failed Service secret\nbar.mount loaded failed failed Disk\n"}
         self.assertEqual(STARTUP._failed_units(r),["bar.mount","foo.service"])
-    def test_timer_parser_reports_names_and_activation_targets_only(self):\n        result={"returncode":0,"stdout":"NEXT LEFT LAST PASSED UNIT ACTIVATES\\nMon 2026-12-28 02:00:00 1h Sun 2026-12-27 01:00:00 2min apt-daily.timer apt-daily.service\\n"}\n        self.assertEqual(STARTUP._timer_units(result),[{"unit":"apt-daily.timer","activates":"apt-daily.service"}])\n        self.assertIsNone(STARTUP._timer_units({"returncode":1,"stdout":""}))\n    def test_boot_duration_parser(self):
+    def test_timer_parser_reports_names_and_activation_targets_only(self):
+        result={"returncode":0,"stdout":"NEXT LEFT LAST PASSED UNIT ACTIVATES\\nMon 2026-12-28 02:00:00 1h Sun 2026-12-27 01:00:00 2min apt-daily.timer apt-daily.service\\n"}\n        self.assertEqual(STARTUP._timer_units(result),[{"unit":"apt-daily.timer","activates":"apt-daily.service"}])\n        self.assertIsNone(STARTUP._timer_units({"returncode":1,"stdout":""}))
+    def test_boot_duration_parser(self):
         self.assertEqual(STARTUP._boot_duration("Startup finished in 2.1s (kernel) + 8.2s (userspace) = 10.3s"),10.3)
         self.assertEqual(STARTUP._boot_duration("Startup finished in 52.608s (kernel) + 39.555s (userspace) = 1min 32.164s \ngraphical.target reached after 39.549s in userspace."),92.164)
         self.assertIsNone(STARTUP._boot_duration("unavailable"))
