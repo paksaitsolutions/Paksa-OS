@@ -3,11 +3,11 @@ import datetime, os, re, shutil, sys, time
 
 from PyQt6.QtCore import QDate, QEvent, QSize, Qt, QTime, QTimer
 from PyQt6.QtGui import QIcon, QKeySequence, QShortcut
-from PyQt6.QtWidgets import (QAbstractItemView, QApplication, QDateEdit, QFileDialog, QFrame, QHBoxLayout, QHeaderView, QLineEdit, QMessageBox, QTimeEdit, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
+from PyQt6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QDateEdit, QFileDialog, QFrame, QHBoxLayout, QHeaderView, QLineEdit, QMessageBox, QTimeEdit, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 sys.path.append("/usr/lib/paksa-ai")
 import look as looks
-import automations, automations_window, checks_window
+import automations, automations_window, checks_window, file_renamer
 from automations_window import Pick
 from checks_window import Task, open_from_catalogue, start
 from performance import cpu_percent, io_rates, performance_advice, process_usage, running_services, snapshot, startup_entries
@@ -287,6 +287,94 @@ class Window(QWidget):
     def line(table, texts, paths, short=str):
         item = QTreeWidgetItem(list(texts)); item.setData(0, Qt.ItemDataRole.UserRole, paths[0]); item.setTextAlignment(2, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter); [item.setToolTip(c, "\n".join(paths[:12])) for c in range(3)]; table.addTopLevelItem(item)
         if len(paths) > 1: table.setRootIsDecorated(True); [item.addChild(child) for p in paths[:50] if (child := QTreeWidgetItem([short(p)])) and (child.setData(0, Qt.ItemDataRole.UserRole, p) or True)]
+
+    # ---------- Bulk File Renamer ----------
+    def renamer_page(self):
+        area, box, self.renamer_title = self.page(
+            "Rename many files safely",
+            "Preview every change before applying it. Paksa only renames regular files in the selected folder; it never recurses into subfolders or overwrites files."
+        )
+        self.rename_folder = QLineEdit(); self.rename_folder.setReadOnly(True); self.rename_folder.setPlaceholderText("Choose a folder")
+        choose = looks.push("Choose folder", self.choose_rename_folder)
+        folder_row = QHBoxLayout(); folder_row.addWidget(self.rename_folder, 1); folder_row.addWidget(choose); box.addLayout(folder_row)
+        self.rename_find = QLineEdit(); self.rename_find.setPlaceholderText("Text to find (optional)")
+        self.rename_replace = QLineEdit(); self.rename_replace.setPlaceholderText("Replace with")
+        self.rename_prefix = QLineEdit(); self.rename_prefix.setPlaceholderText("Add to beginning")
+        self.rename_suffix = QLineEdit(); self.rename_suffix.setPlaceholderText("Add to end")
+        self.rename_number = QLineEdit(); self.rename_number.setPlaceholderText("Optional starting number, e.g. 1")
+        for label, field in (("Find", self.rename_find), ("Replace", self.rename_replace),
+                             ("Prefix", self.rename_prefix), ("Suffix", self.rename_suffix),
+                             ("Number files from", self.rename_number)):
+            row = QHBoxLayout(); row.addWidget(looks.note(label), 0); row.addWidget(field, 1); box.addLayout(row)
+        self.rename_extensions = QCheckBox("Include file extensions in text replacement")
+        self.rename_extensions.setToolTip("Off: keep extensions such as .jpg and .pdf unchanged.")
+        box.addWidget(self.rename_extensions)
+        actions = QHBoxLayout()
+        self.rename_preview_button = looks.push("Preview changes", self.preview_renames, main=True)
+        self.rename_apply_button = looks.push("Apply renames", self.apply_renames); self.rename_apply_button.setEnabled(False)
+        self.rename_undo_button = looks.push("Undo last rename", self.undo_renames); self.rename_undo_button.setEnabled(False)
+        for button in (self.rename_preview_button, self.rename_apply_button, self.rename_undo_button): actions.addWidget(button)
+        box.addLayout(actions)
+        self.rename_status = looks.note("Choose a folder to begin."); box.addWidget(self.rename_status)
+        self.rename_table = self.table("Preview", ("Current name", "New name")); self.rename_table.setMinimumHeight(260)
+        self.rename_table.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.rename_table.header().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        box.addWidget(self.rename_table); box.addStretch(1)
+        self.rename_plan = None; self.rename_history = []
+        return area
+
+    def choose_rename_folder(self):
+        path = QFileDialog.getExistingDirectory(self, "Choose folder to rename files in", self.j.HOME)
+        if path:
+            self.rename_folder.setText(path); self.rename_plan = None
+            self.rename_table.clear(); self.rename_apply_button.setEnabled(False)
+            self.rename_status.setText("Folder selected. Set a pattern and preview the changes.")
+
+    def preview_renames(self):
+        folder = self.rename_folder.text().strip()
+        if not folder: return self.say("Choose a folder first.")
+        number = self.rename_number.text().strip()
+        try:
+            number = int(number) if number else None
+            plan = file_renamer.build_plan(
+                folder, self.rename_find.text(), self.rename_replace.text(),
+                self.rename_prefix.text(), self.rename_suffix.text(), number,
+                self.rename_extensions.isChecked()
+            )
+        except (ValueError, OSError, FileExistsError) as exc:
+            self.rename_plan = None; self.rename_apply_button.setEnabled(False)
+            return self.say(str(exc))
+        self.rename_plan = plan; self.rename_table.clear()
+        for entry in plan["entries"]:
+            self.rename_table.addTopLevelItem(QTreeWidgetItem([entry["name"], entry["new_name"]]))
+        self.rename_status.setText(f"{len(plan['entries'])} file(s) will be renamed. Nothing has changed yet.")
+        self.rename_apply_button.setEnabled(bool(plan["entries"]))
+
+    def apply_renames(self):
+        if not self.rename_plan or not self.rename_plan["entries"]: return
+        count = len(self.rename_plan["entries"])
+        if not self.ask(f"Rename {count} file(s) in this folder? Existing files will never be overwritten."):
+            return
+        try:
+            self.rename_history = file_renamer.apply_plan(self.rename_plan)
+        except (ValueError, OSError, RuntimeError) as exc:
+            self.rename_plan = None; self.rename_apply_button.setEnabled(False)
+            return self.say(f"No rename was completed safely. Preview again before retrying.\n\n{exc}")
+        self.rename_plan = None; self.rename_apply_button.setEnabled(False)
+        self.rename_undo_button.setEnabled(bool(self.rename_history))
+        self.rename_status.setText(f"Renamed {len(self.rename_history)} file(s). You can undo this operation if the files have not changed.")
+
+    def undo_renames(self):
+        if not self.rename_history: return
+        if not self.ask(f"Restore the original names of {len(self.rename_history)} file(s)?"):
+            return
+        try:
+            file_renamer.undo_renames(self.rename_history)
+        except (ValueError, OSError, RuntimeError) as exc:
+            return self.say(f"Undo was stopped to protect changed or conflicting files.\n\n{exc}")
+        count = len(self.rename_history); self.rename_history = []
+        self.rename_undo_button.setEnabled(False)
+        self.rename_status.setText(f"Restored {count} original filename(s).")
 
     # ---------- Maintenance ----------
     def maintenance_page(self):
