@@ -73,6 +73,19 @@ def _same_file(path, identity):
     return stat.S_ISREG(info.st_mode) and [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns] == identity
 
 
+def _move_no_replace(source, destination):
+    """Move one regular file without ever replacing a path created concurrently."""
+    os.link(source, destination, follow_symlinks=False)
+    try:
+        os.unlink(source)
+    except Exception:
+        try:
+            os.unlink(destination)
+        except OSError:
+            pass
+        raise
+
+
 def apply_plan(plan):
     """Apply a fresh preview using temporary names to support safe swaps; rollback on failure."""
     if not isinstance(plan, dict) or not isinstance(plan.get("entries"), list) or len(plan["entries"]) > MAX_FILES:
@@ -99,17 +112,17 @@ def apply_plan(plan):
             temp = os.path.join(directory, f".paksa-rename-{os.getpid()}-{i}.tmp")
             if os.path.lexists(temp):
                 raise FileExistsError("A temporary rename path already exists.")
-            os.rename(e["source"], temp)
+            _move_no_replace(e["source"], temp)
             staged.append((temp, e))
         completed = []
         for temp, e in staged:
-            os.rename(temp, e["target"])
+            _move_no_replace(temp, e["target"])
             completed.append(e)
     except Exception:
         for temp, e in reversed(staged):
             current = e["target"] if os.path.lexists(e["target"]) else temp
             if os.path.lexists(current) and not os.path.lexists(e["source"]):
-                os.rename(current, e["source"])
+                _move_no_replace(current, e["source"])
         raise
     return [{"source": e["source"], "target": e["target"], "identity": e["identity"],
              "name": e["name"], "new_name": e["new_name"]} for e in entries]
