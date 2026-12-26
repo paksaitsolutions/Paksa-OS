@@ -94,13 +94,32 @@ Document extraction happens locally. Source files are not modified. Scanned PDFs
 
 ## Voice
 
-Everything about voice is in the **Voice** menu below the message box.
+Speak instead of typing, and let answers be read aloud. All of it happens on your computer: what you say is never sent anywhere and never stored, and it works without internet. Everything is in the **Voice** menu below the message box.
 
-- **Record voice:** records from the default Linux input, transcribes with the configured OpenAI service and places text in the composer for review.
-- **Voice conversation:** starts a persistent Realtime session after explicit user action. Microphone audio streams while the session is active; the user can mute, resume or end it.
-- **Read aloud:** generates speech for the latest answer only when requested. Playback can be stopped.
+- **Voice conversation** (Ctrl+Shift+M): talk with Paksa AI without touching the keyboard. It listens until you have finished, answers aloud, and listens again. **Interrupt** stops the voice and listens at once. Say “goodbye”, or press **End conversation**. If nobody speaks, it ends by itself.
+- **Record voice** (Ctrl+M): your words appear as text in the message box. Check them, then send.
+- **Read aloud** reads the latest answer, and **Read every answer aloud** does so each time.
+- **Language I speak:** the language of the system, until you choose another. Paksa AI can also find it out by itself, but that is slower and goes wrong more often.
+- **Reading speed:** from slow to very fast.
 
-Microphone capture does not begin until the user starts the relevant workflow. Voice and transcription require cloud connectivity and applicable service access.
+The first time, a window offers to install the private voice:
+
+| Part | Download | What for |
+| --- | --- | --- |
+| Quick | 148 MB | Understands English and other widely spoken languages well |
+| Exact | 488 MB | Fewer mistakes, above all in languages other than English, but takes two to three times as long |
+| English voice | 67 MB | Reads English with a natural voice |
+| Urdu voice | 67 MB | Reads Urdu with a natural voice |
+
+English is understood very well. In Urdu some words still come out wrong, even with **Exact**, so check them before you send; a voice conversation works best in English.
+
+Other languages are read by a simple voice that is always there and sounds like a machine. Without internet, choose **Use a file** and take the files from a USB stick. An administrator can install it for everyone with `sudo python3 /usr/lib/paksa-ai/private_voice.py --install base en`.
+
+**How it stays private.** The microphone is on only while you see “Listening”. The sound is kept in memory, never in a file. The programs that understand and speak ([whisper.cpp](https://github.com/ggml-org/whisper.cpp) and ONNX Runtime, both from Ubuntu) are locked in: they have no network and cannot see your files. Downloaded files are used only if their fingerprint is right.
+
+**Your voice cannot approve anything.** If you ask for a change, such as turning off Wi-Fi, the same question appears as when you type, and only a click or a key allows it. So a video or someone in the room cannot change your computer.
+
+**Online voice.** With your own OpenAI API key you can choose **Use the online voice of OpenAI** in the same menu. It is off until you choose it, and what you say then goes to OpenAI.
 
 ## Memory, conversations and task workspace
 
@@ -136,7 +155,7 @@ Chat history is not saved automatically unless local Auto-save is enabled. Expor
 - **Cloud request fails:** check connectivity, model access, API project billing and key permissions, or ChatGPT plan eligibility.
 - **Document content missing:** confirm the format is supported and the PDF has selectable text.
 - **Screenshot unavailable:** Wayland portal/compositor support varies; selected-window capture fails closed and does not fall back to full-screen capture.
-- **Voice unavailable:** check microphone/output device and cloud service access.
+- **Voice does not hear you:** open Sound settings, check that the right microphone is chosen and not muted, and speak closer to it. If it writes the wrong language, choose yours under **Voice → Language I speak**.
 
 For protocol, OAuth, limits and implementation detail, read [docs/CHATGPT-INTEGRATION.md](https://github.com/paksaitsolutions/Paksa-OS/blob/main/docs/CHATGPT-INTEGRATION.md).
 

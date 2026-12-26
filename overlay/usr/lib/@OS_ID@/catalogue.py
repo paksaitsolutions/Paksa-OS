@@ -50,6 +50,7 @@ THINGS = [
     ("evolution", "Email and calendar", "mail outlook evolution contacts exchange gmail", "Evolution handles mail, calendar and contacts, also for Microsoft 365 and Google accounts.", ["evolution"]),
     ("scanner", "Scan a document", "scanner paper scan skanlite", "Skanlite scans paper. Make the result searchable with PDF tools.", ["skanlite"]),
     ("paksa-ai", "Ask Paksa AI", "assistant ai chat question help explain", "Paksa AI answers questions, checks the computer and sets up automations. It asks before it changes anything.", AI),
+    ("audio-input-microphone", "Talk with Paksa AI", "voice speak speech microphone dictate dictation read aloud talk listen hands free", "Speak instead of typing, and hear the answers. Understood on this computer, nothing you say leaves it. Paksa AI → Voice.", [*AI, "--talk"]),
     ("paksa-ai", "Private AI", "local ai offline model chatgpt without account private llm", "An AI that runs on this computer, without an account; nothing you type leaves it. Paksa AI → “Choose an AI” installs it.", [*AI, "--private-ai"]),
     # --- Apps ---
     ("plasmadiscover", "Get apps", "install app store software download program discover remove uninstall", "Discover installs and removes apps from trusted sources. Avoid installers from websites.", ["plasma-discover"]),

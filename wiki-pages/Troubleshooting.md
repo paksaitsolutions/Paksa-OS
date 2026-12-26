@@ -91,7 +91,7 @@ Check server hostname, port, CA trust and optional client certificate/key pairin
 - **Cloud request fails:** check connectivity, model permissions, account eligibility and API project billing.
 - **Document extraction is empty:** verify the file format and, for PDF, selectable text.
 - **Selected-window capture unavailable:** the portal/backend must support user-selected window capture. It intentionally does not fall back to full-screen capture.
-- **Voice fails:** check microphone/output device and cloud service access.
+- **Voice does not hear you:** check in Sound settings that the right microphone is chosen and not muted. If it writes the wrong language, choose yours under **Voice → Language I speak**. If words are wrong, install **Exact** under **Voice → Install or change the private voice**.
 
 ## Mail, media or other apps are missing after installation
 

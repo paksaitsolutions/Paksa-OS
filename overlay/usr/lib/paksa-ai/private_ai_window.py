@@ -1,7 +1,7 @@
 """The window that installs the private AI: one choice, one button."""
 import os
 
-from PyQt6.QtCore import Qt, QThread, pyqtSignal
+from PyQt6.QtCore import QThread, pyqtSignal
 from PyQt6.QtWidgets import QButtonGroup, QDialog, QFileDialog, QHBoxLayout, QLabel, QMessageBox, QProgressBar, QPushButton, QRadioButton, QVBoxLayout
 
 import private_ai
@@ -24,11 +24,20 @@ class Work(QThread):
         except Exception as error: self.ended.emit(error)
 
 
+def wide(window): return min(max(560, window.fontMetrics().averageCharWidth() * 76), window.screen().availableGeometry().width() - 40)
+
+
+def fit(window):
+    """Wrapped text needs more height with larger letters; Qt does not see to that by itself."""
+    box = window.layout(); box.activate(); need = min(box.totalHeightForWidth(window.width()), window.screen().availableGeometry().height() - 40)
+    window.setMinimumHeight(need); window.resize(window.width(), max(window.height(), need))
+
+
 class PrivateAI(QDialog):
     """Accepted when there is a private AI that can be used."""
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.work = None; self.setWindowTitle("Private AI"); self.setMinimumWidth(560)
+        self.work = None; self.setWindowTitle("Private AI"); self.setMinimumWidth(wide(self))
         box = QVBoxLayout(self); box.setContentsMargins(24, 20, 24, 16); box.setSpacing(8)
         title = QLabel("An AI that stays on this computer"); font = title.font(); font.setPointSize(16); font.setBold(True); title.setFont(font); box.addWidget(title)
         about = QLabel("Ask anything without an account. What you type never leaves this computer, and it works without internet. It knows less than the big online services and can be wrong, so check what matters.")
@@ -47,6 +56,8 @@ class PrivateAI(QDialog):
         self.install = QPushButton(); self.install.setDefault(True); self.install.clicked.connect(self.get)
         row.addWidget(self.file); row.addWidget(self.away); row.addStretch(1); row.addWidget(self.close_button); row.addWidget(self.install)
         self.refresh()
+
+    def showEvent(self, event): super().showEvent(event); fit(self)
 
     def refresh(self):
         memory, cores, free = private_ai.computer(); best = private_ai.suggested(memory, cores, free); found = private_ai.installed(); have = found and found[0]
@@ -79,7 +90,7 @@ class PrivateAI(QDialog):
 
     def begin(self, job, size, doing):
         for w in (*self.choices.values(), self.file, self.away, self.install): w.setEnabled(False)
-        self.close_button.setText("Stop"); self.bar.setValue(0); self.bar.show(); self.state.setText(f"{doing}…"); self.state.show()
+        self.close_button.setText("Stop"); self.bar.setValue(0); self.bar.show(); self.state.setText(f"{doing}…"); self.state.show(); fit(self)
         self.work = Work(job, self); self.work.progress.connect(lambda percent, done: (self.bar.setValue(percent), self.state.setText(f"{doing}: {done / 1e9:.1f} of {size / 1e9:.1f} GB. You can go on working.")))
         self.work.ended.connect(self.ended); self.work.start()
 

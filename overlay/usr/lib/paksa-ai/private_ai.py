@@ -110,37 +110,42 @@ def _lock(place):
     return lock
 
 
-def download(name, progress=lambda done, size: None, cancelled=lambda: False, place=None):
-    """Gets the model. A download that was broken off goes on where it stopped."""
-    model, place = MODELS[name], place or folder()
-    os.makedirs(place, 0o755 if place == SHARED else 0o700, exist_ok=True)
-    part = os.path.join(place, f"{name}.part")
-    with _lock(place), open(part, "a+b") as out:
+def fetch(reach, size, part, progress, cancelled):
+    """Downloads into the file “part” and gives the fingerprint. A download that was broken off goes on where it stopped. reach(start) opens it from there."""
+    with open(part, "a+b") as out:
         digest, done, tries = hashlib.sha256(), 0, 0
         out.seek(0)
         while piece := out.read(1 << 22):
             if cancelled(): raise Stopped
-            digest.update(piece); done += len(piece); progress(done, model["size"])
-        while done < model["size"]:
+            digest.update(piece); done += len(piece); progress(done, size)
+        while done < size:
             before = done
             try:
-                with _reach(model, done) as answer:
+                with reach(done) as answer:
                     if done and answer.status != 206: digest, done = hashlib.sha256(), 0; out.truncate(0)
-                    while done < model["size"] and (piece := answer.read(min(1 << 20, model["size"] - done))):
-                        out.write(piece); digest.update(piece); done += len(piece); progress(done, model["size"])
+                    while done < size and (piece := answer.read(min(1 << 20, size - done))):
+                        out.write(piece); digest.update(piece); done += len(piece); progress(done, size)
                         if cancelled(): raise Stopped
             except (OSError, http.client.HTTPException, ValueError, KeyError) as error:
                 if getattr(error, "errno", None) == 28: raise Problem("There is not enough free space.") from error
                 if isinstance(error, urllib.error.HTTPError) and error.code in (403, 407, 451): raise Problem("Your network does not allow this download. At work, ask your administrator.") from error
             if done > before: tries = 0
-            elif done < model["size"]:
+            elif done < size:
                 tries += 1
                 if tries > 4: raise Problem("The download stopped. Check your internet connection. It goes on where it was when you try again.")
                 for _ in range(5 * tries):
                     if cancelled(): raise Stopped
                     time.sleep(1)
         out.flush(); os.fsync(out.fileno())
-        _put(name, part, digest.hexdigest(), place)
+    return digest.hexdigest()
+
+
+def download(name, progress=lambda done, size: None, cancelled=lambda: False, place=None):
+    """Gets the model."""
+    model, place = MODELS[name], place or folder()
+    os.makedirs(place, 0o755 if place == SHARED else 0o700, exist_ok=True)
+    part = os.path.join(place, f"{name}.part")
+    with _lock(place): _put(name, part, fetch(lambda start: _reach(model, start), model["size"], part, progress, cancelled), place)
 
 
 def bring(path, progress=lambda done, size: None, cancelled=lambda: False, place=None):
@@ -175,13 +180,18 @@ def meeting_place(): return os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"
 def door(): return os.path.join(meeting_place(), "ai.sock")
 
 
-def locked_in(name, path, cores):
-    """The command. No network, no home folder, no other programs; only the engine, the model and the socket."""
-    command = ["bwrap", "--unshare-all", "--die-with-parent", "--new-session", "--cap-drop", "ALL", "--hostname", "private-ai", "--clearenv", "--setenv", "PATH", "/usr/bin", "--setenv", "HOME", "/tmp",
+def cage(name):
+    """The start of a command that locks a program in: no network, no home folder, nothing of the user or the other programs."""
+    command = ["bwrap", "--unshare-all", "--die-with-parent", "--new-session", "--cap-drop", "ALL", "--hostname", name, "--clearenv", "--setenv", "PATH", "/usr/bin", "--setenv", "HOME", "/tmp",
                "--ro-bind", "/usr", "/usr", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--ro-bind-try", "/etc/alternatives", "/etc/alternatives", "--ro-bind-try", "/etc/ld.so.cache", "/etc/ld.so.cache"]
     for link in ("/bin", "/lib", "/lib64"):
         if os.path.islink(link): command += ["--symlink", os.readlink(link), link]
-    return command + ["--ro-bind", path, "/model.gguf", "--bind", meeting_place(), "/run/ai", "--", ENGINE, "--model", "/model.gguf", "--alias", name, "--host", "/run/ai/ai.sock",
+    return command
+
+
+def locked_in(name, path, cores):
+    """The command. Besides the engine there are only the model and the socket."""
+    return cage("private-ai") + ["--ro-bind", path, "/model.gguf", "--bind", meeting_place(), "/run/ai", "--", ENGINE, "--model", "/model.gguf", "--alias", name, "--host", "/run/ai/ai.sock",
                       "--ctx-size", str(CONTEXT), "--parallel", "1", "--batch-size", "512", "--threads", str(cores), "--offline", "--no-webui", "--no-slots", "--reasoning", "off", "--no-mmap", "--cache-ram", "0",
                       "--sleep-idle-seconds", "300", "--log-disable"]
 

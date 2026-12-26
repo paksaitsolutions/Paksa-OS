@@ -27,9 +27,11 @@ from check_up import answer as check_up_answer, wanted_checks
 from local_assistance import explain_local_error, interpret_local_request, local_help_text, productivity_openers, search_home
 from knowledge_library import build_selected_context, load_library, make_record, save_library
 from script_review import format_script_report, review_script_file
+from voice_window import PrivateVoice, Talk
 from local_provider import build_ollama_payload, list_local_models, recommend_local_model
 
 import private_ai
+import private_voice
 import look
 from chat_view import Attached, Transcript
 import keyring
@@ -3481,6 +3483,11 @@ class MainWindow(QMainWindow):
         self.voice_playback_started_at = None
         self.speech_path = None
         self.playback_process = None
+        self.asks_for = None
+        self.talk = Talk(self)   # the private voice, on this computer
+        self.talk.changed.connect(self.show_talk)
+        self.talk.words.connect(self.on_words)
+        self.talk.trouble.connect(lambda text: QMessageBox.warning(self, 'Private voice', text))
         self.playback_timer = QTimer(self)
         self.playback_timer.setInterval(250)
         self.playback_timer.timeout.connect(self.check_playback)
@@ -3952,6 +3959,11 @@ class MainWindow(QMainWindow):
         voices = ['marin', 'cedar', 'alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse']
         voice = settings.value('tts_voice', 'marin')
         self.voice_selector = self.choice('Voice of Paksa AI', voices, voice if voice in voices else 'marin', lambda value: settings.setValue('tts_voice', value))
+        spoken = settings.value('voice_language') or private_voice.own_language()
+        self.voice_language = self.choice('Language I speak', private_voice.LANGUAGES.values(), private_voice.LANGUAGES.get(spoken, private_voice.LANGUAGES['auto']),
+            lambda name: settings.setValue('voice_language', next(code for code, text in private_voice.LANGUAGES.items() if text == name)))
+        speeds = {'Slow': 0.8, 'Normal': 1.0, 'Fast': 1.25, 'Very fast': 1.6}
+        self.voice_speed = self.choice('Reading speed', speeds, next((name for name, value in speeds.items() if value == float(settings.value('voice_speed', 1.0))), 'Normal'), lambda name: settings.setValue('voice_speed', speeds[name]))
         self.mode_button = self.menu('', 'view-list-details', 'Kind of work: what Paksa AI should be good at for your next questions')
         self.mode_button.setMenu(self.work_mode_selector)
         self.composer_buttons = [
@@ -3963,11 +3975,17 @@ class MainWindow(QMainWindow):
                 do('screen_button', 'Picture of the screen…', 'video-display', self.capture_screen, 'You see the picture first. Nothing is sent until you send your message.'),
                 do('window_capture_button', 'Picture of one window…', 'window', self.capture_app_window, 'You choose the window and see the picture before it is added.'),
                 do('workspace_button', 'Which app I am using…', 'preferences-system-windows', self.select_workspace_window, 'Click a window: only its name and title are added, after you have seen them.')),
-            self.menu('Voice', 'audio-input-microphone', 'Speak instead of typing, or let answers be read aloud. Uses OpenAI, online',
-                do('voice_button', 'Record voice', 'media-record', self.toggle_voice_input, 'Record speech, turn it into text, then review the text before sending.'),
-                do('conversation_voice_button', 'Voice conversation', 'audio-input-microphone', self.toggle_voice_conversation, 'Talk with Paksa AI. The microphone stays on until you end it.'),
-                do('read_aloud_button', 'Read aloud', 'audio-volume-high', self.read_aloud, 'Lets an AI voice read the latest answer.'), self.voice_selector),
+            self.menu('Voice', 'audio-input-microphone', 'Speak instead of typing, or let answers be read aloud',
+                do('conversation_voice_button', 'Voice conversation', 'audio-input-microphone', self.toggle_voice_conversation, 'Talk with Paksa AI without touching the keyboard. Ends when you say “goodbye”, or when nobody speaks.', 'Ctrl+Shift+M'),
+                do('voice_button', 'Record voice', 'media-record', self.toggle_voice_input, 'Speak, and see your words as text before you send them.', 'Ctrl+M'),
+                do('read_aloud_button', 'Read aloud', 'audio-volume-high', self.read_aloud, 'Reads the latest answer.'), 'Voice settings',
+                do('aloud_button', 'Read every answer aloud', 'audio-volume-high', lambda: settings.setValue('voice_aloud', self.aloud_button.isChecked())), self.voice_language, self.voice_speed,
+                do('private_voice_button', 'Install or change the private voice…', 'download', self.open_private_voice, 'What you say is understood on this computer and never leaves it.'),
+                do('online_voice_button', 'Use the online voice of OpenAI', 'internet-web-browser', self.choose_online_voice, 'Sends what you say, and the text that is read aloud, to OpenAI.'), self.voice_selector),
             self.mode_button]
+        for entry, on in ((self.aloud_button, settings.value('voice_aloud', False, type=bool)), (self.online_voice_button, settings.value('voice_online', False, type=bool))):
+            entry.setCheckable(True)
+            entry.setChecked(on)
         do('end_voice_session_button', 'End voice session', 'call-stop', self.end_voice_session)
         do('stop_audio_button', 'Stop audio', 'media-playback-stop', self.stop_audio)
         self.end_voice_session_button.setEnabled(False)
@@ -4010,6 +4028,9 @@ class MainWindow(QMainWindow):
         self.answer_online.setChecked(online)
         self.answer_ollama.setChecked(text == 'Ollama')
         self.answer_ollama.setVisible(provider == 'ollama')
+        key = settings.value('api_key_saved', False, type=bool)   # the online voice needs one
+        self.online_voice_button.setVisible(key)
+        self.voice_selector.menuAction().setVisible(key and self.online_voice_button.isChecked())
 
     def choose_source(self, provider):
         QSettings('PaksaIT', 'PaksaAI').setValue('provider', provider)
@@ -4069,6 +4090,7 @@ class MainWindow(QMainWindow):
 
     def leave_answer(self):
         """Another conversation is opened: an answer that is still being written must not land in it."""
+        self.talk.end()
         worker = self.worker
         if worker is None or not worker.isRunning() or not isinstance(worker, ResponseWorker):
             return
@@ -4197,6 +4219,8 @@ class MainWindow(QMainWindow):
         self.transcript.say(speaker, text, markdown=speaker == 'Paksa AI')
         self.middle.setCurrentWidget(self.transcript)
         self.refresh_side()
+        if speaker.startswith('Paksa AI — '):   # an answer that was made without an AI service
+            self.talk.complete(text)
 
     def toggle_chatgpt_signin(self):
         if self.chatgpt_profile.get('client_id'):
@@ -5015,7 +5039,83 @@ class MainWindow(QMainWindow):
 
 
 
+    # The private voice
+    def private_voice(self):
+        """Speech goes online only if the user chose that, and has an API key for it."""
+        return not (self.online_voice_button.isChecked() and self.online_voice_button.isVisible())
+
+    def choose_online_voice(self):
+        settings = QSettings('PaksaIT', 'PaksaAI')
+        if self.online_voice_button.isChecked() and QMessageBox.question(self, 'Use the online voice?', 'What you say, and the text that is read aloud, then goes to OpenAI, also when the private AI answers. The private voice keeps all of it on this computer. Use the online voice?',
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+            self.online_voice_button.setChecked(False)
+        self.talk.end()
+        settings.setValue('voice_online', self.online_voice_button.isChecked())
+        self.show_source()
+
+    def open_private_voice(self):
+        self.talk.end()
+        accepted = PrivateVoice(self).exec() == QDialog.DialogCode.Accepted
+        spoken = private_voice.LANGUAGES.get(QSettings('PaksaIT', 'PaksaAI').value('voice_language'))   # it can be chosen there too
+        for entry in self.voice_language.actions():
+            if entry.text() == spoken:
+                entry.setChecked(True)
+        if accepted:
+            self.status.setText('The private voice is ready')
+        return accepted
+
+    def show_talk(self):
+        """What the voice is doing right now has to be plain to see, above all when the microphone is on."""
+        state, free = self.talk.state, self.talk.hands_free
+        bars = '▮' * min(5, 1 + int(self.talk.level * 12))
+        said = {'listen': 'Listening… speak now  ' + bars, 'understand': 'Understanding what you said, on this computer…', 'speak': 'Reading aloud…', '': 'Ready'}.get(state)
+        if said and (state or self.status.text().startswith(('Listening', 'Understanding', 'Reading aloud'))):
+            self.status.setText(said)
+        if self.asks_for is None:
+            self.asks_for = self.prompt.placeholderText()
+        self.prompt.setPlaceholderText({'listen': 'Listening… speak now', 'understand': 'Understanding what you said…'}.get(state, self.asks_for))
+        self.prompt.viewport().update()   # Qt does not redraw this text by itself
+        now = 'I have finished' if state == 'listen' else 'Interrupt' if state == 'speak' and free else ''
+        self.conversation_voice_button.setText(now if free and now else 'Voice conversation')
+        self.voice_button.setText(now if now and not free else 'Record voice')
+        self.end_voice_session_button.setText('End conversation' if free else 'Cancel' if state else 'End voice session')
+        self.end_voice_session_button.setEnabled(free or state in ('listen', 'understand'))
+        self.stop_audio_button.setEnabled(state == 'speak' and not free)
+
+    def on_words(self, text):
+        if self.talk.hands_free:
+            if self.worker and self.worker.isRunning():   # an answer is still being written
+                self.prompt.setPlainText(text)
+                self.talk.end()
+                return
+            self.prompt.setPlainText(text)
+            self.send_message()
+            if self.talk.state == 'wait' and not (self.worker and self.worker.isRunning()):
+                self.talk.complete('')
+            return
+        if not text:
+            self.status.setText('Nothing was heard. Speak a little louder or closer to the microphone')
+            return
+        current = self.prompt.toPlainText().strip()
+        self.prompt.setPlainText((current + '\n' if current else '') + text)
+        self.prompt.moveCursor(self.prompt.textCursor().MoveOperation.End)
+        self.prompt.setFocus()
+        self.status.setText('Check your words, then press Enter to send them')
+
+    def start_talk(self, start):
+        if self.talk.state in ('listen', 'speak'):
+            self.talk.enough()
+        elif not self.talk.state and (private_voice.ready() or self.open_private_voice()):
+            start()
+
     def read_aloud(self):
+        if self.private_voice():
+            answer = next((m['content'] for m in reversed(self.messages) if m.get('role') == 'assistant' and isinstance(m.get('content'), str) and m['content'].strip()), '')
+            if answer:
+                self.talk.read(answer)
+            else:
+                self.status.setText('Ask something first: then the answer can be read aloud')
+            return
         if self.speech_worker and self.speech_worker.isRunning():
             return
         if not self.messages or self.messages[-1].get('role') != 'assistant':
@@ -5088,6 +5188,8 @@ class MainWindow(QMainWindow):
             self.status.setText('Ready')
 
     def stop_audio(self):
+        if self.talk.state == 'speak':
+            self.talk.quiet()
         self.playback_timer.stop()
         if self.playback_process is not None:
             if self.playback_process.poll() is None:
@@ -5141,6 +5243,8 @@ class MainWindow(QMainWindow):
 
 
     def toggle_voice_conversation(self):
+        if self.private_voice():
+            return self.start_talk(self.talk.talk)
         if self.voice_session_worker is None:
             try:
                 api_key = saved_secret(KEYRING_USERNAME)
@@ -5269,6 +5373,9 @@ class MainWindow(QMainWindow):
         QMessageBox.warning(self, 'Voice conversation failed', error)
 
     def end_voice_session(self):
+        if self.talk.state or self.talk.hands_free:
+            self.talk.end()
+            return
         self.finish_voice_session_recording()
         if self.voice_session_worker is not None and self.voice_session_worker.isRunning():
             self.voice_session_worker.stop_session()
@@ -5327,6 +5434,8 @@ class MainWindow(QMainWindow):
         self.conversation_voice_button.setText('Voice conversation')
 
     def toggle_voice_input(self):
+        if self.private_voice():
+            return self.start_talk(self.talk.dictate)
         if self.transcription_worker and self.transcription_worker.isRunning():
             return
         if self.recorder is None:
@@ -5420,6 +5529,7 @@ class MainWindow(QMainWindow):
         if self.workspace_process is not None:
             self.workspace_process.kill()
             self.workspace_process = None
+        self.talk.close()
         self.cleanup_recording()
         if self.chatgpt_signin_worker is not None and self.chatgpt_signin_worker.isRunning():
             self.chatgpt_signin_worker.requestInterruption()
@@ -5452,8 +5562,8 @@ class MainWindow(QMainWindow):
                 return
             text = 'The check could not be completed: ' + str(error) if error else result
             self.messages += local_exchange(question, text)
-            self.append('Paksa AI — Checked on this computer', text)
             self.status.setText('Check completed')
+            self.append('Paksa AI — Checked on this computer', text)   # may start to read aloud, and says so
             self.persist_current_session()
         self.worker = in_background(lambda: check_up_answer(wanted, _security_in_plain_words), done)
 
@@ -5461,6 +5571,7 @@ class MainWindow(QMainWindow):
         prompt = self.prompt.toPlainText().strip()
         if not prompt or (self.worker and self.worker.isRunning()):
             return
+        self.talk.begin()
         rule, rule_request, not_understood = (None, None, '') if planning else automation_from_words(prompt)
         if rule:
             _record_local_action_event(rule_request, 'requested')
@@ -5590,6 +5701,7 @@ class MainWindow(QMainWindow):
 
     def on_chunk(self, chunk):
         self.transcript.write(chunk)
+        self.talk.piece(chunk)
 
     def on_success(self, answer):
         self.messages.append({'role': 'assistant', 'content': answer, **({'local': True} if self.messages and self.messages[-1].get('local') else {})})
@@ -5599,6 +5711,7 @@ class MainWindow(QMainWindow):
         self.pending_plan_request = False
         self.transcript.finish(answer)
         self.status.setText('Ready')
+        self.talk.complete()
         self.persist_current_session()
 
     def on_failure(self, error):
@@ -5610,6 +5723,10 @@ class MainWindow(QMainWindow):
         self.persist_current_session()
         self.transcript.write('\n[Stopped]' if error == 'stopped' else '\nThis did not work: ' + error)
         self.status.setText('Stopped' if error == 'stopped' else 'Request failed')
+        if error == 'stopped':
+            self.talk.end()
+        else:
+            self.talk.complete('This did not work. ' + error)
 
 
 def main():
@@ -5620,6 +5737,8 @@ def main():
     window.show()
     if sys.argv[1:2] == ['--private-ai']:
         QTimer.singleShot(0, window.open_private_ai)
+    elif sys.argv[1:2] == ['--talk']:
+        QTimer.singleShot(0, window.conversation_voice_button.trigger)
     elif sys.argv[1:2] == ['--ask'] and len(sys.argv) == 3:   # from the search in Center: the user still presses Send
         window.prompt.setPlainText(sys.argv[2][:2000])
         window.prompt.setFocus()

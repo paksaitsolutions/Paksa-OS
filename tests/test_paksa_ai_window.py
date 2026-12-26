@@ -48,7 +48,7 @@ class Window(unittest.TestCase):
                         Settings.values = {"api_key_saved": bool(key), **({"provider": provider} if provider else {})}; shown = {}
                         me = type("Me", (), {})(); me.chatgpt_profile = profile; me.source_button = type("B", (), {"setProperty": lambda s, k, v: shown.update(online=v)})(); me.dress = lambda b, text, icon, tip: shown.update(text=text)
                         entry = type("E", (), {"setChecked": lambda *_: None, "setVisible": lambda *_: None})
-                        me.answer_private = me.answer_online = me.answer_ollama = me.chatgpt_account_label = entry()
+                        me.answer_private = me.answer_online = me.answer_ollama = me.chatgpt_account_label = me.online_voice_button = entry(); me.online_voice_button.isChecked = lambda: False; me.voice_selector = type("V", (), {"menuAction": lambda _: entry()})()
                         scope = {"QSettings": Settings, "private_ai": type("P", (), {"ready": staticmethod(lambda: ready)})}
                         for name in ("uses_private", "show_source"): exec(__import__("textwrap").dedent("    " + source(name)), scope)
                         me.notice = entry(); me.about = type("L", (), {"setText": lambda *_: None})()

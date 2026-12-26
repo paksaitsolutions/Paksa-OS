@@ -199,12 +199,14 @@ Its cloud mode is optional. Users can use the ChatGPT sign-in integration when e
 
 ![Paksa AI](docs/images/paksa-ai.png)
 
+**Talk with it, privately.** Speak a question and hear the answer, hands-free. It understands English very well, and many other languages, among them Urdu, with some mistakes. Speech is understood and spoken on the computer itself, by programs that are locked in without network. Nothing you say leaves the computer or is stored, and a voice alone can never approve a change.
+
 **A clear, professional window.** The start page shows what to ask. The panel at the left has the tools and your earlier conversations, and the button at the top right always says who answers: this computer or an online service. It follows light mode, dark mode and large text.
 
 Paksa AI supports:
 - Multi-turn streamed text chat using the OpenAI Responses API.
 - User-reviewed image, PDF, Office, OpenDocument, CSV and TSV context.
-- Push-to-talk transcription, persistent Realtime voice and on-demand read-aloud.
+- Online voice of OpenAI, for those who choose it and have an API key.
 - Work modes for spreadsheets, presentations, documents, coding, email and research.
 - User-managed local memory notes and an optional local text-only conversation auto-save.
 - Structured task planning and a local checklist.
