@@ -179,6 +179,30 @@ class HardwareDiagnosticsTests(unittest.TestCase):
         self.assertIn("SMART data unavailable", report)
 
 
+    def test_memory_info_reports_swap_pressure_and_oom_counter(self):
+        with tempfile.TemporaryDirectory() as directory:
+            mem = Path(directory) / "meminfo"
+            pressure = Path(directory) / "pressure"
+            vmstat = Path(directory) / "vmstat"
+            mem.write_text("MemTotal: 1000 kB\\nMemAvailable: 250 kB\\nSwapTotal: 2000 kB\\nSwapFree: 500 kB\\n")
+            pressure.write_text("some avg10=12.50 avg60=4.00 avg300=1.00 total=12345\\nfull avg10=0.50 avg60=0.10 avg300=0.01 total=321\\n")
+            vmstat.write_text("pgfault 123\\noom_kill 7\\n")
+            result = HARDWARE.memory_info(str(mem), str(pressure), str(vmstat))
+        self.assertEqual(result["swap_used_percent"], 75.0)
+        self.assertEqual(result["pressure"]["some"]["avg10"], 12.5)
+        self.assertEqual(result["oom_kill_count"], 7)
+
+    def test_memory_info_handles_missing_pressure_and_swap(self):
+        with tempfile.TemporaryDirectory() as directory:
+            mem = Path(directory) / "meminfo"
+            mem.write_text("MemTotal: 1000 kB\\nMemAvailable: 500 kB\\n")
+            result = HARDWARE.memory_info(str(mem), str(Path(directory) / "missing"),
+                                          str(Path(directory) / "missing-vmstat"))
+        self.assertEqual(result["used_percent"], 50.0)
+        self.assertIsNone(result["swap_used_percent"])
+        self.assertEqual(result["pressure"], {})
+        self.assertIsNone(result["oom_kill_count"])
+
     def test_camera_inventory_reports_video_node_driver_and_user_access(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "video4linux"
