@@ -462,7 +462,7 @@ def format_input_device_inventory(result):
     result = result if isinstance(result, dict) else {}
     lines = ["KEYBOARD, MOUSE AND TOUCH INPUT DIAGNOSTICS"]
     if not result.get("available"):
-        return "\\n".join(lines + ["  Input-device inventory is unavailable; hardware presence could not be determined."])
+        return "\n".join(lines + ["  Input-device inventory is unavailable; hardware presence could not be determined."])
     devices = result.get("devices", [])
     if not devices:
         lines.append("  No Linux input event nodes were reported. Check USB/Bluetooth connection, firmware settings and device power.")
@@ -477,7 +477,7 @@ def format_input_device_inventory(result):
     lines += ["", "A missing event node or driver name is not proof of hardware failure. Some devices expose several event nodes or use userspace services.",
               "For an unresponsive keyboard or mouse, check batteries, cable/receiver, Bluetooth connection, USB port and desktop input settings. For touchpads, check the hardware function-key switch and desktop touchpad settings.",
               "Privacy: this diagnostic reads device names, driver links and access metadata only. It never opens input event nodes or records keystrokes, pointer movement or touch activity."]
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 def collect_hardware():
     return {"cpu": cpu_info(), "memory": memory_info(), "batteries": battery_info(),
