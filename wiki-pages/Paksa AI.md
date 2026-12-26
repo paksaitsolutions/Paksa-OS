@@ -14,7 +14,7 @@ For cloud-assisted defensive interpretation, the user can explicitly ask **analy
 
 Use the exact local command **review security alerts** to inspect the latest personal alerts without a cloud request. For frozen processes, use Paksa OS Center → **Attacks**; Paksa AI does not make stop/continue decisions.
 
-The button at the top left always says who answers: **Private AI** (nothing leaves this computer) or an online service. Click it to change that. Added files, voice and everything else are in the menus **Add**, **Voice**, **Tools** and **⋮**.
+The panel at the left has the tools and your earlier conversations (F9 hides it). The button at the top right always says who answers: **Private AI** (nothing leaves this computer) or an online service. Click it to change that. Added files, voice and everything else are in the menus **Add**, **Voice**, **Tools** and **⋮**.
 
 ## Three ways to use Paksa AI
 
@@ -37,7 +37,7 @@ Type `help` in Paksa AI to view commands supported by the installed build. Local
 
 ### Private AI
 
-Click the button at the top left (**Choose an AI**), choose **Private AI, on this computer** and press **Install**. The size that suits your computer is already chosen. After the download you can ask anything, without an account and without internet, and what you type stays on your computer.
+Click the button at the top right (**Choose an AI**), choose **Private AI, on this computer** and press **Install**. The size that suits your computer is already chosen. After the download you can ask anything, without an account and without internet, and what you type stays on your computer.
 
 - The first answer after opening takes longest. Press **Stop** to end a long answer.
 - It can't see pictures and knows nothing about recent events. It can be wrong, so check what matters.

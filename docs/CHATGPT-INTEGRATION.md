@@ -33,13 +33,12 @@ To reduce switching between applications, copy a selected formula, error, email,
 
 ## The window
 
-The window shows the conversation, one box to type in, and a few buttons. **Enter** sends, **Shift+Enter** starts a new line.
+A new conversation starts with examples of what to ask. The conversation itself is in the middle, with **Copy** below every answer, and the box to type in is at the bottom. Colours and text size follow the desktop. **Enter** sends, **Shift+Enter** starts a new line.
 
-| Button | What is in it |
+| Where | What is in it |
 | --- | --- |
-| At the top left: **Choose an AI**, **Private AI** or **ChatGPT, online** | Who answers, and so where a question goes. Installing the private AI, signing in to ChatGPT, API key and models |
-| **New chat** | A new conversation. Added files are taken away too |
-| **Tools** | File tools, workflows, script check, plans, checklist, memory and knowledge |
+| Top right: **Choose an AI**, **Private AI** or **ChatGPT, online** | Who answers, and so where a question goes. Installing the private AI, signing in to ChatGPT, API key and models |
+| Panel at the left | New chat, file tools, workflows, plans, checklist, script check, memory, knowledge, recent conversations, what Paksa AI did. **F9** hides it. In a small window, and while it is hidden, **New chat** and **Tools** are at the top |
 | **⋮** | Copy the last answer, export, saved conversations, and what Paksa AI did |
 | **Add** | Documents, PDFs, pictures, copied text, a picture of the screen or of one window |
 | **Voice** | Record voice, voice conversation, read aloud, and which voice |
@@ -52,7 +51,7 @@ What is only needed now and then appears by itself while it is needed: **Stop** 
 1. Build and boot or install Paksa OS.
 2. Open the application launcher and search for **Paksa AI**.
 3. Use the free local assistant immediately; type **help** to see supported local commands. These tasks do not require sign-in, an API key, or internet access.
-4. In the menu at the top left, select **Open the ChatGPT website** to use the official ChatGPT Free website in your browser, or select **Continue with ChatGPT** to connect an account to Paksa AI through OpenAI's secure sign-in flow. The app requests identity and optional ChatGPT-plan usage permission. Credentials are stored in the desktop keyring. Make sure KDE Wallet or a Secret Service-compatible keyring is available and unlocked.
+4. In the menu at the top right, select **Open the ChatGPT website** to use the official ChatGPT Free website in your browser, or select **Continue with ChatGPT** to connect an account to Paksa AI through OpenAI's secure sign-in flow. The app requests identity and optional ChatGPT-plan usage permission. Credentials are stored in the desktop keyring. Make sure KDE Wallet or a Secret Service-compatible keyring is available and unlocked.
 5. Eligible ChatGPT Plus and Pro accounts can authorize plan usage for cloud AI requests in this open-source integration. ChatGPT Free accounts can sign in, but Free-plan inference is not currently available through this plan-sharing flow. Alternatively, add your own OpenAI API key in **Settings**; API usage is billed separately.
 6. Start an eligible cloud chat. Press **Enter** or click **Send** to submit a message. Local OS commands are handled locally and do not consume cloud usage.
 7. Use **Add → Picture** to include an image with your next message, or **Add → PDF** to extract selectable PDF text into the next message. Use **Add → Document or spreadsheet** to include supported Excel, Word or PowerPoint content for analysis.

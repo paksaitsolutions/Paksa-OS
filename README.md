@@ -197,7 +197,7 @@ Its cloud mode is optional. Users can use the ChatGPT sign-in integration when e
 
 ![Paksa AI](docs/images/paksa-ai.png)
 
-**A calm window.** One box to type in, and a button at the top that always says who answers: this computer or an online service. Files, voice, tools and history are in four menus, and examples show what to ask.
+**A clear, professional window.** The start page shows what to ask. The panel at the left has the tools and your earlier conversations, and the button at the top right always says who answers: this computer or an online service. It follows light mode, dark mode and large text.
 
 Paksa AI supports:
 - Multi-turn streamed text chat using the OpenAI Responses API.

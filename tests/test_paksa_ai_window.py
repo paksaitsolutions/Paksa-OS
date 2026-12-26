@@ -51,6 +51,7 @@ class Window(unittest.TestCase):
                         me.answer_private = me.answer_online = me.answer_ollama = me.chatgpt_account_label = entry()
                         scope = {"QSettings": Settings, "private_ai": type("P", (), {"ready": staticmethod(lambda: ready)})}
                         for name in ("uses_private", "show_source"): exec(__import__("textwrap").dedent("    " + source(name)), scope)
+                        me.notice = entry(); me.about = type("L", (), {"setText": lambda *_: None})()
                         me.uses_private = lambda: scope["uses_private"](me); scope["show_source"](me)
                         # The same decision as in send_message
                         send = source("send_message"); part = send[send.index("        if self.uses_private():\n            auth_type = 'private'"):send.index("        if not auth_type and not not_understood")]
@@ -58,6 +59,45 @@ class Window(unittest.TestCase):
                         run = {**scope, "self": me, "provider": Settings().value("provider", "cloud"), "auth_type": None, "saved_secret": lambda _: key, "KEYRING_USERNAME": ""}; exec(__import__("textwrap").dedent(part), run)
                         wanted = {"private": "Private AI", "ollama": "Ollama", "chatgpt": "ChatGPT, online", "api": "OpenAI, online", None: "Choose an AI"}[run["auth_type"]]
                         self.assertEqual(shown["text"], wanted, (provider, profile, key, ready)); self.assertEqual(shown["online"], "online" in wanted)
+
+
+    def test_tools_are_reachable_with_and_without_the_side_panel(self):
+        fit = source("fit_side"); self.assertIn("self.side.setVisible(shown)", fit); self.assertIn("for button in self.top_buttons[:2]:", fit); self.assertIn("button.setVisible(not shown)", fit)
+        side, menus = source("build_side"), source("build_menus")
+        tools = menus[menus.index("self.top_buttons = [new,"):menus.index("            self.source_button,")]; self.assertIn("'Tools'", tools); names = re.findall(r"do\('(\w+)'", tools); self.assertGreaterEqual(len(names), 8)
+        for name in names: self.assertIn(f"self.{name}", side if name != "save_plan_button" else menus[menus.index("self.busy_buttons"):], name)
+
+    def test_nothing_is_replaced_without_asking_unless_it_is_saved(self):
+        self.assertIn("if self.messages and not self.auto_save_enabled and QMessageBox.question", source("restore_saved_session")); self.assertIn("if self.auto_save_enabled and not self.persist_current_session():", source("restore_saved_session"))
+
+    def test_recent_list_is_empty_when_nothing_is_saved(self): self.assertIn("recent_chats() if self.auto_save_enabled else []", source("refresh_side"))
+
+    def test_title_is_the_first_question(self):
+        scope = {"re": re}; exec(next(ast.get_source_segment(TEXT, n) for n in ast.parse(TEXT).body if getattr(n, "name", "") == "chat_title"), scope); title = scope["chat_title"]
+        self.assertEqual(title([{"role": "assistant", "content": "Hi"}, {"role": "user", "content": " A\n  question "}]), "A question"); self.assertEqual(title([{"role": "user", "content": [{"type": "input_text", "text": "With a file"}, {"text": "secret"}]}]), "With a file"); self.assertEqual(title([]), "")
+
+    def test_own_icon(self):
+        root = AI.parents[1] / "share"; self.assertIn("Icon=paksa-ai\n", (root / "applications/paksa-ai.desktop").read_text()); self.assertTrue((root / "icons/hicolor/scalable/apps/paksa-ai.svg").is_file())
+
+
+class Look(unittest.TestCase):
+    def test_colours_can_be_read_in_every_scheme(self):
+        class Colour:
+            def __init__(self, name): self.n = name.lstrip("#")
+            def getRgb(self): return (*(int(self.n[i:i + 2], 16) for i in (0, 2, 4)), 255)
+            def name(self): return "#" + self.n
+        text = (AI / "look.py").read_text(); role = type("R", (), {"Window": 0, "Base": 1, "WindowText": 2, "Highlight": 3}); group = type("G", (), {"Active": 0}); scope = {"QColor": Colour, "QPalette": type("P", (), {"ColorRole": role, "ColorGroup": group})}
+        exec(text[text.index("def mix"):text.index("def style")], scope); schemes = {}
+        schemes.update({"light": ["#eff0f1", "#ffffff", "#232629", "#2f9e8f"], "dark": ["#202326", "#141618", "#fcfcfc", "#2f9e8f"], "contrast": ["#000000", "#000000", "#ffffff", "#ffff00"], "pale accent": ["#eff0f1", "#ffffff", "#232629", "#f5d76e"], "breeze": ["#eff0f1", "#ffffff", "#232629", "#3daee9"]})
+        for name, scheme in schemes.items():
+            c = scope["colours"](type("Pal", (), {"color": lambda s, g, r: Colour(scheme[r])})()); ratio = lambda a, b: scope["contrast"](Colour(c[a]), Colour(c[b]))
+            for a, b in (("text", "page"), ("text", "side"), ("text", "soft"), ("text", "chosen"), ("text", "card"), ("muted", "side"), ("on_accent", "accent"), ("on_accent", "accent_hover")): self.assertGreaterEqual(ratio(a, b), 4.5, (name, a, b))
+            self.assertGreaterEqual(ratio("muted", "page"), 4.0, name)
+
+    def test_dialogs_keep_the_look_of_the_desktop(self):
+        text = (AI / "look.py").read_text(); css = text[text.index('return """') + 10:text.index('""" % {')]
+        for rule in re.findall(r"([^{}]+)\{", css):
+            for part in rule.split(","): self.assertTrue(part.strip().startswith("#"), part)
 
 
 class Answers(unittest.TestCase):

@@ -449,7 +449,7 @@ class Center(QWidget):
         if not text or (text, rows) == self.shown_hits: self.first_hit = rows[0][4] if rows else None; return  # a refresh must not scroll the list back
         self.shown_hits = text, rows; inner = QWidget(); cards = QVBoxLayout(inner); cards.setContentsMargins(12, 8, 12, 8)
         if not rows: cards.addWidget(QLabel("Nothing found. Try another word, or ask Paksa AI."))
-        for row in rows + [("internet-web-browser", "Ask Paksa AI", f"“{text[:80]}”", "Ask", ["/usr/bin/python3", "/usr/lib/paksa-ai/paksa_ai.py", "--ask", text])]:
+        for row in rows + [("paksa-ai", "Ask Paksa AI", f"“{text[:80]}”", "Ask", ["/usr/bin/python3", "/usr/lib/paksa-ai/paksa_ai.py", "--ask", text])]:
             card = Card(self.open_hit); card.text.setTextFormat(Qt.TextFormat.PlainText); card.title.setTextFormat(Qt.TextFormat.PlainText); card.show_result(*row); cards.addWidget(card)
         cards.addStretch(1); self.hits.setWidget(inner); self.first_hit = rows[0][4] if rows else None
 
@@ -623,7 +623,7 @@ class Center(QWidget):
             ("jockey", "Hardware drivers", ["software-properties-qt", "--open-tab=4"]), ("keepassxc", "Store passwords", ["keepassxc"]),
             ("document-save-all", "Back up my files", [f"{OS_ID}-backup"]),
             ("wine", "Run Windows apps", ["xdg-open", "appstream://com.usebottles.bottles"]),
-            ("internet-web-browser", "Ask Paksa AI", ["/usr/bin/python3", "/usr/lib/paksa-ai/paksa_ai.py"]),
+            ("paksa-ai", "Ask Paksa AI", ["/usr/bin/python3", "/usr/lib/paksa-ai/paksa_ai.py"]),
             ("office-calendar", "Daily jobs", [f"{OS_ID}-jobs"]), ("libreoffice-calc", "Make a spreadsheet", ["libreoffice", "--calc"]),
             ("application-pdf", "Sign or edit a PDF", [f"{OS_ID}-pdf"]), ("configure", "Check and repair", "repair"),
         ]
