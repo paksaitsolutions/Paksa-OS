@@ -118,8 +118,8 @@ def apply_plan(plan):
             _move_no_replace(temp, e["target"])
     except Exception:
         for temp, e in reversed(staged):
-            current = e["target"] if os.path.lexists(e["target"]) else temp
-            if os.path.lexists(current) and not os.path.lexists(e["source"]):
+            current = e["target"] if _same_file(e["target"], e["identity"]) else temp
+            if _same_file(current, e["identity"]) and not os.path.lexists(e["source"]):
                 _move_no_replace(current, e["source"])
         raise
     return [{"source": e["source"], "target": e["target"], "identity": e["identity"],
