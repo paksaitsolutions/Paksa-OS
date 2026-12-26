@@ -70,14 +70,30 @@ def desktop_autostart_inventory(directories=None):
     return entries[:80]
 
 
+
+def _timer_units(result):
+    """Return bounded timer unit names and activation targets, never command lines."""
+    if not isinstance(result,dict) or result.get("returncode")!=0: return None
+    units=[]
+    for line in result.get("stdout","").splitlines():
+        fields=line.split()
+        if len(fields)<2: continue
+        unit=next((x for x in fields if x.endswith(".timer")),None)
+        if not unit or not re.fullmatch(r"[A-Za-z0-9_.@:-]{1,180}\\.timer",unit): continue
+        target=fields[fields.index(unit)+1] if fields.index(unit)+1<len(fields) else ""
+        if not re.fullmatch(r"[A-Za-z0-9_.@:-]{1,180}\\.(?:service|target|mount|socket)",target): target=""
+        units.append({"unit":unit,"activates":target})
+        if len(units)>=60: break
+    return units
+
 def collect_startup(autostart_entries=None):
     system=_run(["systemctl","list-units","--failed","--no-legend","--no-pager","--plain"])
-    user=_run(["systemctl","--user","list-units","--failed","--no-legend","--no-pager","--plain"])
+    user=_run(["systemctl","--user","list-units","--failed","--no-legend","--no-pager","--plain"])\n    timers=_run(["systemctl","list-timers","--all","--no-legend","--no-pager","--plain"])\n    user_timers=_run(["systemctl","--user","list-timers","--all","--no-legend","--no-pager","--plain"])
     timing=_run(["systemd-analyze","time"],5) if shutil.which("systemd-analyze") else {"returncode":None,"stdout":""}
     blame=_run(["systemd-analyze","blame","--no-pager"],20) if timing["returncode"]==0 else {"returncode":None,"stdout":""}
     mounts=_run(["findmnt","--verify","--tab-file","/etc/fstab"]) if shutil.which("findmnt") else {"returncode":None}
     if autostart_entries is None: autostart_entries=desktop_autostart_inventory()
-    return {"system_failed_units":_failed_units(system),"user_failed_units":_failed_units(user),"boot_time_available":timing["returncode"]==0,"boot_time_text":timing["stdout"].strip()[:500] if timing["returncode"]==0 else None,"boot_duration_seconds":_boot_duration(timing["stdout"]) if timing["returncode"]==0 else None,"slow_units":_slow_units(blame["stdout"]) if blame["returncode"]==0 else [],"fstab_check":"passed" if mounts["returncode"]==0 else ("issues" if mounts["returncode"] is not None else "unavailable"),"bootloader":_bootloader_inventory(),"autostart_entries":[x for x in (autostart_entries or []) if isinstance(x,dict)][:80]}
+    return {"system_failed_units":_failed_units(system),"user_failed_units":_failed_units(user),"system_timers":_timer_units(timers),"user_timers":_timer_units(user_timers),"boot_time_available":timing["returncode"]==0,"boot_time_text":timing["stdout"].strip()[:500] if timing["returncode"]==0 else None,"boot_duration_seconds":_boot_duration(timing["stdout"]) if timing["returncode"]==0 else None,"slow_units":_slow_units(blame["stdout"]) if blame["returncode"]==0 else [],"fstab_check":"passed" if mounts["returncode"]==0 else ("issues" if mounts["returncode"] is not None else "unavailable"),"bootloader":_bootloader_inventory(),"autostart_entries":[x for x in (autostart_entries or []) if isinstance(x,dict)][:80]}
 
 def diagnose_startup(r):
     r=r if isinstance(r,dict) else {}
