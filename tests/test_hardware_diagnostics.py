@@ -229,4 +229,43 @@ class HardwareDiagnosticsTests(unittest.TestCase):
         self.assertFalse(unavailable["available"])
         self.assertIn("could not be determined", HARDWARE.format_camera_inventory(unavailable))
 
+
+    def test_audio_inventory_reports_cards_and_playback_capture_permissions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cards = Path(directory) / "proc" / "asound"
+            sys_root = Path(directory) / "sys" / "sound"
+            dev_root = Path(directory) / "dev" / "snd"
+            cards.mkdir(parents=True)
+            (cards / "cards").write_text(" 0 [PCH            ]: HDA-Intel - HDA Intel PCH\n")
+            (sys_root / "card0").mkdir(parents=True)
+            (sys_root / "card0" / "id").write_text("PCH")
+            dev_root.mkdir(parents=True)
+            (dev_root / "pcmC0D0p").touch()
+            (dev_root / "pcmC0D0c").touch()
+            with patch.object(HARDWARE.os, "stat", return_value=type("Info", (), {"st_mode": 0o020000})()):
+                with patch.object(HARDWARE.os, "access", side_effect=[True, True, True, False]):
+                    result = HARDWARE.audio_inventory(str(cards), str(sys_root), str(dev_root))
+        self.assertTrue(result["available"])
+        self.assertEqual(result["cards"][0]["name"], "HDA Intel PCH")
+        self.assertEqual([item["direction"] for item in result["endpoints"]], ["capture", "playback"])
+        report = HARDWARE.format_audio_inventory(result)
+        self.assertIn("AUDIO DEVICES AND MICROPHONE DIAGNOSTICS", report)
+        self.assertIn("never plays, records", report)
+
+    def test_audio_inventory_handles_missing_cards_and_unavailable_paths(self):
+        with tempfile.TemporaryDirectory() as directory:
+            result = HARDWARE.audio_inventory(directory, directory, directory)
+        self.assertTrue(result["available"])
+        self.assertEqual(result["cards"], [])
+        self.assertEqual(result["endpoints"], [])
+        self.assertIn("No ALSA sound cards", HARDWARE.format_audio_inventory(result))
+        unavailable = HARDWARE.audio_inventory("/path/missing", "/path/missing", "/path/missing")
+        self.assertFalse(unavailable["available"])
+        self.assertIn("could not be determined", HARDWARE.format_audio_inventory(unavailable))
+
+    def test_hardware_report_includes_audio_diagnostics(self):
+        report = HARDWARE.format_hardware({"audio": {"available": True, "cards": [], "endpoints": []}})
+        self.assertIn("AUDIO DEVICES AND MICROPHONE DIAGNOSTICS", report)
+
+
 if __name__ == "__main__": unittest.main()
