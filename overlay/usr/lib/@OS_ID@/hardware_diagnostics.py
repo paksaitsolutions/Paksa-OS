@@ -521,7 +521,7 @@ def format_cooling_fan_inventory(result):
     result = result if isinstance(result, dict) else {}
     lines = ["COOLING AND FAN DIAGNOSTICS"]
     if not result.get("available"):
-        return "\\n".join(lines + ["  Fan telemetry is unavailable; this does not establish a cooling fault."])
+        return "\n".join(lines + ["  Fan telemetry is unavailable; this does not establish a cooling fault."])
     fans = result.get("fans", [])
     if not fans:
         lines.append("  No readable fan tachometers were exposed by hardware-monitor drivers.")
@@ -537,12 +537,82 @@ def format_cooling_fan_inventory(result):
     lines += ["", "If temperatures remain high, check unobstructed vents, dust buildup and fan operation; power down before physical cleaning.",
               "Do not open the power supply. Stop demanding workloads and seek service if the system overheats, shuts down or reports a fan fault.",
               "Safety: telemetry only. Paksa does not set PWM values, change firmware fan curves or run stress tests."]
+    return "\n".join(lines)
+
+
+
+def pci_device_inventory():
+    """Inventory PCI devices and bound kernel drivers using lspci; read-only."""
+    executable = shutil.which("lspci")
+    if not executable:
+        return {"available": False, "devices": [],
+                "detail": "lspci is not installed; PCI driver inventory is unavailable."}
+    try:
+        result = subprocess.run([executable, "-nnk"], capture_output=True, text=True,
+                                timeout=8, check=False, env={**os.environ, "LC_ALL": "C"})
+    except (OSError, subprocess.TimeoutExpired):
+        return {"available": False, "devices": [],
+                "detail": "PCI inventory query failed or timed out."}
+    if result.returncode != 0:
+        return {"available": False, "devices": [],
+                "detail": "lspci could not read PCI device information."}
+    devices = []
+    current = None
+    for raw in result.stdout.splitlines():
+        if raw and not raw[0].isspace():
+            if current:
+                devices.append(current)
+            match = re.match(r"^([0-9a-fA-F:.]{7,16})\s+(.+)$", raw)
+            if not match:
+                current = None
+                continue
+            description = match.group(2).strip()[:200]
+            category = ("network" if re.search(r"Ethernet controller|Network controller", description, re.I)
+                        else "audio" if re.search(r"Audio device|Multimedia audio", description, re.I)
+                        else "storage" if re.search(r"SATA controller|Non-Volatile memory|RAID bus controller", description, re.I)
+                        else "USB controller" if re.search(r"USB controller", description, re.I)
+                        else "other")
+            current = {"address": match.group(1), "description": description,
+                       "category": category, "driver": None, "modules": None}
+        elif current:
+            line = raw.strip()
+            if line.startswith("Kernel driver in use:"):
+                current["driver"] = line.split(":", 1)[1].strip()[:100]
+            elif line.startswith("Kernel modules:"):
+                current["modules"] = line.split(":", 1)[1].strip()[:180]
+        if len(devices) >= 128:
+            break
+    if current and len(devices) < 128:
+        devices.append(current)
+    return {"available": True, "devices": devices[:128],
+            "detail": "PCI identity and driver metadata only; no modules are loaded or changed."}
+
+
+def format_pci_device_inventory(result):
+    """Report PCI driver binding without assuming unbound means broken."""
+    result = result if isinstance(result, dict) else {}
+    lines = ["PCI DEVICES AND DRIVER DIAGNOSTICS"]
+    if not result.get("available"):
+        return "\\n".join(lines + ["  " + str(result.get("detail") or "PCI inventory unavailable.")])
+    devices = result.get("devices", [])
+    if not devices:
+        lines.append("  No PCI devices were reported.")
+    for item in devices[:128]:
+        lines.append("  [{}] {} · {}".format(item.get("category", "other").upper(),
+                     item.get("address", "PCI address unavailable"),
+                     item.get("description", "Unknown PCI device")))
+        lines.append("    Active kernel driver: " + str(item.get("driver") or "not reported"))
+        if not item.get("driver") and item.get("modules"):
+            lines.append("    Candidate modules: " + item["modules"])
+    lines += ["", "A device without a bound kernel driver is not automatically faulty; some devices use userspace drivers or are intentionally unused.",
+              "For a non-working device, identify its exact model and use supported signed distribution drivers or the manufacturer's official support channel.",
+              "Safety: read-only PCI inventory. Paksa does not load/unload modules or install drivers."]
     return "\\n".join(lines)
 
 
 def collect_hardware():
     return {"cpu": cpu_info(), "memory": memory_info(), "batteries": battery_info(),
-            "temperatures": temperatures(), "disks": disk_health(), "usb": usb_inventory(), "cameras": camera_inventory(), "audio": audio_inventory(), "input_devices": input_device_inventory(), "cooling": cooling_fan_inventory()}
+            "temperatures": temperatures(), "disks": disk_health(), "usb": usb_inventory(), "cameras": camera_inventory(), "audio": audio_inventory(), "input_devices": input_device_inventory(), "cooling": cooling_fan_inventory(), "pci": pci_device_inventory()}
 
 
 def format_hardware(result):
@@ -567,7 +637,7 @@ def format_hardware(result):
     disks = result.get("disks", {}).get("devices", [])
     if not disks: lines.append("  SMART data unavailable. No disk reported its health; disks in virtual machines and many USB sticks do not.")
     for item in disks: lines.append("  {} · {} · {}".format(item["device"], item["status"].upper(), item["detail"]))
-    lines += ["", format_usb_inventory(result.get("usb", {})), "", format_camera_inventory(result.get("cameras", {})), "", format_audio_inventory(result.get("audio", {})), "", format_input_device_inventory(result.get("input_devices", {})), "", format_cooling_fan_inventory(result.get("cooling", {})), "", "INTERPRETATION", "  SMART status is an overall device self-assessment, not a guarantee against failure.",
+    lines += ["", format_usb_inventory(result.get("usb", {})), "", format_camera_inventory(result.get("cameras", {})), "", format_audio_inventory(result.get("audio", {})), "", format_input_device_inventory(result.get("input_devices", {})), "", format_cooling_fan_inventory(result.get("cooling", {})), "", format_pci_device_inventory(result.get("pci", {})), "", "INTERPRETATION", "  SMART status is an overall device self-assessment, not a guarantee against failure.",
               "  Temperature thresholds are generic warnings; consult the hardware manufacturer for model-specific limits.",
               "  Missing sensor or battery data is reported as unavailable, not as a hardware fault.",
               "  No tests write to disks, change firmware settings or stress-test hardware."]
