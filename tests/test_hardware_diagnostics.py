@@ -312,4 +312,40 @@ class HardwareDiagnosticsTests(unittest.TestCase):
         self.assertIn("KEYBOARD, MOUSE AND TOUCH INPUT DIAGNOSTICS", report)
 
 
+    def test_cooling_fan_inventory_reports_rpm_and_hardware_fault(self):
+        with tempfile.TemporaryDirectory() as directory:
+            chip = Path(directory) / "hwmon0"
+            chip.mkdir()
+            (chip / "name").write_text("thinkpad")
+            (chip / "fan1_input").write_text("2400")
+            (chip / "fan1_label").write_text("CPU fan")
+            (chip / "fan1_fault").write_text("0")
+            (chip / "fan2_input").write_text("0")
+            (chip / "fan2_fault").write_text("1")
+            result = HARDWARE.cooling_fan_inventory(directory)
+        self.assertTrue(result["available"])
+        self.assertEqual(result["fans"][0]["rpm"], 2400)
+        self.assertEqual(result["fans"][0]["status"], "reported")
+        self.assertEqual(result["fans"][1]["status"], "fault")
+        report = HARDWARE.format_cooling_fan_inventory(result)
+        self.assertIn("CPU fan", report)
+        self.assertIn("Hardware reports a fan fault", report)
+        self.assertIn("does not set PWM values", report)
+
+    def test_cooling_fan_inventory_handles_missing_and_unavailable_telemetry(self):
+        with tempfile.TemporaryDirectory() as directory:
+            result = HARDWARE.cooling_fan_inventory(directory)
+        self.assertTrue(result["available"])
+        self.assertEqual(result["fans"], [])
+        self.assertIn("No readable fan tachometers", HARDWARE.format_cooling_fan_inventory(result))
+        unavailable = HARDWARE.cooling_fan_inventory("/path/missing")
+        self.assertFalse(unavailable["available"])
+        self.assertIn("does not establish a cooling fault",
+                      HARDWARE.format_cooling_fan_inventory(unavailable))
+
+    def test_hardware_report_includes_cooling_diagnostics(self):
+        report = HARDWARE.format_hardware({"cooling": {"available": True, "fans": []}})
+        self.assertIn("COOLING AND FAN DIAGNOSTICS", report)
+
+
 if __name__ == "__main__": unittest.main()
