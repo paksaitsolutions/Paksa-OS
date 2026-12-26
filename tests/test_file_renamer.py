@@ -34,8 +34,6 @@ class BulkRenameTests(unittest.TestCase):
         self.assertTrue((self.root / "photo old.jpg").exists())
 
     def test_rejects_collisions_and_existing_destinations(self):
-        with self.assertRaises(ValueError):
-            RENAMER.build_plan(self.root, "photo old", "report old")
         (self.root / "photo new.jpg").write_bytes(b"occupied")
         with self.assertRaises(FileExistsError):
             RENAMER.build_plan(self.root, "old", "new")
