@@ -123,6 +123,17 @@ def format_startup(r):
         if value is None: lines.append("  Status unavailable.")
         elif value: lines.extend("  "+str(x) for x in value[:20])
         else: lines.append("  None reported.")
+    for title,key in (("SCHEDULED SYSTEM TIMERS","system_timers"),("SCHEDULED USER TIMERS","user_timers")):
+        lines += ["",title]
+        timers=r.get(key)
+        if timers is None: lines.append("  Status unavailable.")
+        elif timers:
+            for timer in timers[:20]:
+                if not isinstance(timer,dict): continue
+                unit=str(timer.get("unit",""))[:180]
+                target=str(timer.get("activates",""))[:180]
+                lines.append("  "+unit+(" → "+target if target else ""))
+        else: lines.append("  No timers reported.")
     lines += ["","SLOW STARTUP UNITS"]
     slow=r.get("slow_units",[])
     if slow: lines.extend("  {}  {}".format(x.get("duration",""),x.get("unit","")) for x in slow[:8] if isinstance(x,dict))
