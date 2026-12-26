@@ -126,6 +126,44 @@ class NetworkDiagnosticsTests(unittest.TestCase):
 
 
 
+    def test_ethernet_link_reports_carrier_speed_and_duplex(self):
+        with tempfile.TemporaryDirectory() as directory:
+            interface = Path(directory) / "enp2s0"
+            interface.mkdir()
+            (interface / "carrier").write_text("1")
+            (interface / "operstate").write_text("up")
+            (interface / "speed").write_text("1000")
+            (interface / "duplex").write_text("full")
+            devices = {"status": "ok", "devices": [{"device": "enp2s0", "type": "ethernet"}]}
+            result = NETWORK.ethernet_link_status(devices, directory)
+        self.assertEqual(result["interfaces"][0]["carrier"], 1)
+        self.assertEqual(result["interfaces"][0]["speed_mbps"], 1000)
+        self.assertEqual(result["interfaces"][0]["duplex"], "full")
+
+    def test_ethernet_link_reports_no_carrier_and_handles_missing_metadata(self):
+        with tempfile.TemporaryDirectory() as directory:
+            interface = Path(directory) / "eth0"
+            interface.mkdir()
+            (interface / "carrier").write_text("0")
+            devices = {"status": "ok", "devices": [{"device": "eth0", "type": "ethernet"}]}
+            result = NETWORK.ethernet_link_status(devices, directory)
+        self.assertEqual(result["interfaces"][0]["carrier"], 0)
+        self.assertIsNone(result["interfaces"][0]["speed_mbps"])
+
+    def test_ethernet_link_rejects_untrusted_interface_names(self):
+        devices = {"status": "ok", "devices": [{"device": "eth0;id", "type": "ethernet"}]}
+        with patch.object(NETWORK, "open", create=True) as reader:
+            result = NETWORK.ethernet_link_status(devices, "/sys/class/net")
+        self.assertEqual(result["status"], "unavailable")
+        reader.assert_not_called()
+
+    def test_report_includes_ethernet_link_diagnostics(self):
+        report = NETWORK.format_diagnostics({"network_manager": {"status": "ok", "devices": []},
+            "ethernet_link": {"status": "ok", "interfaces": [{"interface": "eth0", "carrier": 0,
+                "operstate": "down", "speed_mbps": None, "duplex": None}]}})
+        self.assertIn("ETHERNET LINK STATUS", report)
+        self.assertIn("no physical link", report)
+
     def test_address_status_reports_global_ip_families_without_values(self):
         completed = type("Result", (), {"returncode": 0,
             "stdout": '[{"ifname":"wlan0","addr_info":[{"family":"inet","scope":"global","local":"192.0.2.4"},{"family":"inet6","scope":"global","local":"2001:db8::1"}]}]',
