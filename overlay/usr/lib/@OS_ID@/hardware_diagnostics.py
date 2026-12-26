@@ -88,10 +88,29 @@ def battery_info(root="/sys/class/power_supply"):
         cycles = read_int(os.path.join(base, "cycle_count"))
         voltage = read_int(os.path.join(base, "voltage_now"))
         power = read_int(os.path.join(base, "power_now"))
+        energy_now = read_int(os.path.join(base, "energy_now"))
+        charge_now = read_int(os.path.join(base, "charge_now"))
+        current = read_int(os.path.join(base, "current_now"))
+        remaining_hours = None
+        if status == "Discharging" and power and 0 < power < 100000000 and energy_now is not None and energy_now >= 0:
+            remaining_hours = round(energy_now / power, 1)
+        elif status == "Charging" and power and 0 < power < 100000000 and full and energy_now is not None and 0 <= energy_now <= full:
+            remaining_hours = round((full - energy_now) / power, 1)
+        elif status == "Discharging" and current and 0 < current < 100000000 and charge_now is not None and charge_now >= 0:
+            remaining_hours = round(charge_now / current, 1)
+        start_threshold = read_int(os.path.join(base, "charge_control_start_threshold"))
+        end_threshold = read_int(os.path.join(base, "charge_control_end_threshold"))
+        if start_threshold is not None and not 0 <= start_threshold <= 100: start_threshold = None
+        if end_threshold is not None and not 0 <= end_threshold <= 100: end_threshold = None
+        raw_temp = read_int(os.path.join(base, "temp"))
+        battery_temp = round(raw_temp / 10, 1) if raw_temp is not None and -400 <= raw_temp <= 1000 else None
         batteries.append({"name": name, "capacity_percent": capacity, "status": status,
                           "wear_percent": wear, "cycle_count": cycles if cycles is not None and cycles >= 0 else None,
                           "voltage_volts": round(voltage / 1000000, 2) if voltage is not None and 0 < voltage < 100000000 else None,
                           "power_watts": round(power / 1000000, 2) if power is not None and 0 < power < 100000000 else None,
+                          "estimated_hours": remaining_hours,
+                          "charge_start_threshold": start_threshold, "charge_end_threshold": end_threshold,
+                          "temperature_celsius": battery_temp,
                           "health": "warning" if wear is not None and wear >= 30 else "info"})
     return batteries
 
@@ -947,6 +966,12 @@ def format_hardware(result):
     for item in result.get("batteries", []):
         lines.append("  {} · {}% · {}".format(item["name"], item.get("capacity_percent", "unknown"), item["status"]))
         lines.append("    Estimated capacity wear: {}{}".format(str(item["wear_percent"]) + "%" if item["wear_percent"] is not None else "not reported by firmware", " · review battery replacement" if item["health"] == "warning" else ""))
+        if item.get("estimated_hours") is not None:
+            lines.append("    Approximate {} time: {} hours (firmware rate estimate; actual runtime varies).".format("time remaining" if item.get("status") == "Discharging" else "time to full", item["estimated_hours"]))
+        if item.get("charge_start_threshold") is not None or item.get("charge_end_threshold") is not None:
+            lines.append("    Charge limit thresholds: start {}% · stop {}%.".format(item.get("charge_start_threshold", "not reported"), item.get("charge_end_threshold", "not reported")))
+        if item.get("temperature_celsius") is not None:
+            lines.append("    Battery temperature: {} °C.".format(item["temperature_celsius"]))
     lines += ["", format_power_source_inventory(result.get("power_sources", {})), "", format_cpu_performance_inventory(result.get("cpu_performance", {})), "", "TEMPERATURE SENSORS"]
     if not result.get("temperatures"): lines.append("  No readable temperature sensors found; this does not prove a cooling fault.")
     for item in result.get("temperatures", []):
