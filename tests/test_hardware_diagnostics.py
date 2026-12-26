@@ -438,4 +438,28 @@ class HardwareDiagnosticsTests(unittest.TestCase):
 
 
 
+    def test_filesystem_inventory_reports_capacity_inodes_and_read_only_mounts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            mountinfo = Path(directory) / "mountinfo"
+            mountinfo.write_text("36 25 8:1 / " + directory.replace(" ", "\\\\040") +
+                                 " ro,relatime - ext4 /dev/sda1 rw\n")
+            stats = type("Stats", (), {"f_blocks": 100, "f_frsize": 4096,
+                "f_bavail": 5, "f_bfree": 10, "f_files": 1000, "f_favail": 50})()
+            with patch.object(HARDWARE.os, "statvfs", return_value=stats):
+                result = HARDWARE.filesystem_inventory(str(mountinfo))
+        self.assertTrue(result["available"])
+        self.assertEqual(result["mounts"][0]["filesystem"], "ext4")
+        self.assertTrue(result["mounts"][0]["read_only"])
+        self.assertEqual(result["mounts"][0]["inode_used_percent"], 95.0)
+        report = HARDWARE.format_filesystem_inventory(result)
+        self.assertIn("Critical capacity pressure", report)
+        self.assertIn("High inode usage", report)
+
+    def test_filesystem_inventory_handles_unavailable_mountinfo(self):
+        result = HARDWARE.filesystem_inventory("/missing/mountinfo")
+        self.assertFalse(result["available"])
+        self.assertIn("Mount information unavailable", HARDWARE.format_filesystem_inventory(result))
+
+
+
 if __name__ == "__main__": unittest.main()
