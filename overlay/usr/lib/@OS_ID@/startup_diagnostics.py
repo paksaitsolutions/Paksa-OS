@@ -46,7 +46,7 @@ def desktop_autostart_inventory(directories=None):
         except OSError: continue
         for filename in names:
             if len(entries)>=80: break
-            if not filename.endswith(".desktop") or not re.fullmatch(r"[A-Za-z0-9_.+-]{1,180}\\.desktop",filename): continue
+            if not filename.endswith(".desktop") or not re.fullmatch(r"[A-Za-z0-9_.+-]{1,180}\.desktop",filename): continue
             if filename in seen: continue
             path=os.path.join(directory,filename)
             try:
@@ -61,7 +61,7 @@ def desktop_autostart_inventory(directories=None):
             seen.add(filename)
             hidden=data.get("Hidden","false").strip().lower()=="true"
             gnome_enabled=data.get("X-GNOME-Autostart-enabled","true").strip().lower()!="false"
-            name=(data.get("Name") or filename[:-8]).replace("\\n"," ").strip()[:120]
+            name=(data.get("Name") or filename[:-8]).replace("\n"," ").strip()[:120]
             try_exec=(data.get("TryExec") or "").strip()
             missing_try_exec=bool(try_exec and shutil.which(try_exec) is None)
             entries.append({"name":name or filename[:-8],"filename":filename,"scope":scope,
