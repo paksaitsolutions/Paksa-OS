@@ -1,7 +1,7 @@
-"""How Paksa AI's window looks. Every colour comes from the desktop's own colours, so light, dark and high contrast all fit."""
-from PyQt6.QtCore import QPointF, QRect, QSize, Qt
+"""How the windows of Paksa AI and the Center look. Every colour comes from the desktop's own colours, so light, dark and high contrast all fit."""
+from PyQt6.QtCore import QPointF, QRect, QRectF, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QIcon, QPainter, QPalette, QPen
-from PyQt6.QtWidgets import QApplication, QHBoxLayout, QLabel, QLayout, QPushButton, QSizePolicy, QToolButton, QVBoxLayout
+from PyQt6.QtWidgets import QApplication, QFrame, QHBoxLayout, QLabel, QLayout, QPushButton, QScrollArea, QSizePolicy, QStackedWidget, QToolButton, QVBoxLayout, QWidget
 
 
 def mix(a, b, part):
@@ -25,7 +25,7 @@ def colours(palette):
     muted = .35
     while muted > 0 and contrast(QColor(mix(text, window, muted)), window) < 4.5: muted -= .05
     return {"side": window.name(), "page": base.name(), "text": text.name(), "muted": mix(text, window, max(muted, 0)), "line": mix(base, text, .16), "card": mix(base, window, .5), "hover": mix(window, text, .07), "press": mix(window, text, .13),
-            "accent": accent.name(), "accent_hover": mix(accent, white if dark else black, .12), "on_accent": max((white, black), key=lambda c: contrast(c, accent)).name(), "soft": mix(base, accent, .22 if dark else .12), "chosen": mix(window, accent, .24)}
+            "accent": accent.name(), "accent_hover": mix(accent, white if dark else black, .12), "on_accent": max((white, black), key=lambda c: contrast(c, accent)).name(), "soft": mix(base, accent, .22 if dark else .12), "chosen": mix(window, accent, .24), "warn": mix(base, QColor("#f39c12"), .13), "warn_line": mix(base, QColor("#f39c12"), .6), "bad": mix(base, QColor("#da4453"), .13), "bad_line": mix(base, QColor("#da4453"), .6)}
 
 
 def style(c, size=10):
@@ -47,11 +47,14 @@ def style(c, size=10):
 #main:hover, #side QToolButton#new:hover { background: %(accent_hover)s; } #main:disabled { background: %(hover)s; border-color: %(line)s; color: %(muted)s; } #main:focus, #side QToolButton#new:focus { border: 1px solid %(text)s; }
 #second, #busy QToolButton, #busy QPushButton { background: %(page)s; border: 1px solid %(line)s; border-radius: 9px; padding: 7px 14px; } #second:hover, #busy QToolButton:hover, #busy QPushButton:hover { background: %(hover)s; } #second:focus, #busy QToolButton:focus, #busy QPushButton:focus { border-color: %(accent)s; }
 #composer { background: %(page)s; border: 1px solid %(line)s; border-radius: 14px; } #composer[active="true"] { border-color: %(accent)s; } #composer QPlainTextEdit { border: none; background: transparent; }
-#card { background: %(card)s; border: 1px solid %(line)s; border-radius: 12px; text-align: left; } #card:hover { border-color: %(accent)s; background: %(soft)s; } #card:focus { border-color: %(accent)s; }
+#card { background: %(card)s; border: 1px solid %(line)s; border-radius: 12px; text-align: left; } QPushButton#card:hover { border-color: %(accent)s; background: %(soft)s; } #card:focus { border-color: %(accent)s; }
+#card[state="good"] { background: %(soft)s; border-color: %(soft)s; } #card[state="warn"] { background: %(warn)s; border-color: %(warn_line)s; } #card[state="bad"] { background: %(bad)s; border-color: %(bad_line)s; }
+#tile { background: %(card)s; border: 1px solid %(line)s; border-radius: 10px; padding: 9px 10px; text-align: left; } #tile:hover { border-color: %(accent)s; background: %(soft)s; } #tile:pressed { background: %(press)s; } #tile:focus { border-color: %(accent)s; }
+#search { background: %(card)s; border: 1px solid %(line)s; border-radius: 10px; padding: 7px 8px; } #search:focus { border-color: %(accent)s; } #log { background: %(card)s; border: 1px solid %(line)s; border-radius: 10px; padding: 6px; } #heading { font-size: %(heading)spt; font-weight: 600; }
 #cardtitle { font-weight: 600; } #cardtext { color: %(muted)s; } #hello { font-size: %(hello)spt; font-weight: 600; }
 #notice { background: %(soft)s; border: none; border-radius: 12px; } #you { background: %(soft)s; border: none; border-radius: 14px; } #words { background: transparent; border: none; }
 #copy { border: 1px solid transparent; border-radius: 6px; padding: 3px 7px; background: transparent; color: %(muted)s; }
-""" % {**c, "brand": round(size * 1.3, 1), "hello": round(size * 1.9, 1), "small": round(max(size * .8, 7.5), 1)}
+""" % {**c, "brand": round(size * 1.3, 1), "hello": round(size * 1.9, 1), "heading": round(size * 1.6, 1), "small": round(max(size * .8, 7.5), 1)}
 
 
 def tinted(name, colour, size=18):
@@ -62,7 +65,9 @@ def tinted(name, colour, size=18):
 
 
 class Button(QToolButton):
-    """A flat button with a little room between its icon and its text."""
+    """A flat button with a little room between its icon and its text. A click leaves no frame around it, only the Tab key does."""
+    def __init__(self): super().__init__(); self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+
     def initStyleOption(self, option):
         super().initStyleOption(option)
         if option.text and not self.icon().isNull(): option.text = "\u2002" + option.text
@@ -83,7 +88,17 @@ class MenuButton(Button):
 class SideButton(Button):
     """One line in the side panel. A long title is cut off, and shown whole when pointed at."""
     def __init__(self):
-        super().__init__(); self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed); self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon); self.whole = ""
+        super().__init__(); self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed); self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon); self.whole = ""; self.number = 0
+    def count(self, number, about): self.number = number; self.setAccessibleName(f"{self.whole}, {number} {about}" if number else self.whole); self.setToolTip(self.accessibleName()); self.update()
+
+    def paintEvent(self, event):
+        """How many things need attention stands at the end of the line."""
+        super().paintEvent(event)
+        if not self.number: return
+        painter = QPainter(self); painter.setRenderHint(QPainter.RenderHint.Antialiasing); text = str(self.number); slim = self.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonIconOnly; font = self.font(); font.setPointSizeF(font.pointSizeF() * .8); font.setBold(True); painter.setFont(font)
+        high = painter.fontMetrics().height() + 2; wide = max(high, painter.fontMetrics().horizontalAdvance(text) + 10); x = self.width() - wide - (1 if slim else 8); x = self.width() - wide - x if self.isRightToLeft() else x; spot = QRectF(x, 1 if slim else (self.height() - high) / 2, wide, high)
+        painter.setPen(Qt.PenStyle.NoPen); painter.setBrush(QColor("#f6b042")); painter.drawRoundedRect(spot, high / 2, high / 2); painter.setPen(QColor("#2a1c00")); painter.drawText(spot, Qt.AlignmentFlag.AlignCenter, text); painter.end()
+
     def minimumSizeHint(self): return QSize(40, super().minimumSizeHint().height())
     def say(self, text): self.whole = text; self.setToolTip(text); self.setAccessibleName(text); self.cut()
     def cut(self): self.setText(self.fontMetrics().elidedText(self.whole, Qt.TextElideMode.ElideRight, max(self.width() - (22 if self.icon().isNull() else 48), 30)).replace("&", "&&"))
@@ -96,11 +111,12 @@ class Card(QPushButton):
     """An example on the start page: a picture, a title and a line about it."""
     def __init__(self, icon, title, text):
         super().__init__(); self.setObjectName("card"); self.setAccessibleName(title); self.setAccessibleDescription(text); self.setCursor(Qt.CursorShape.PointingHandCursor); self.icon_name = icon
-        self.picture = QLabel(); name = QLabel(title); name.setObjectName("cardtitle"); name.setWordWrap(True); about = QLabel(text); about.setObjectName("cardtext"); about.setWordWrap(True)
+        self.picture = QLabel(); self.about = about = QLabel(text); name = QLabel(title); name.setObjectName("cardtitle"); name.setWordWrap(True); about.setObjectName("cardtext"); about.setWordWrap(True)
         box = QHBoxLayout(self); box.setContentsMargins(14, 12, 14, 12); box.setSpacing(12); box.addWidget(self.picture, 0, Qt.AlignmentFlag.AlignTop); words = QVBoxLayout(); words.setSpacing(3); words.addWidget(name); words.addWidget(about); words.addStretch(1); box.addLayout(words, 1)
         for part in (self.picture, name, about): part.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         rule = self.sizePolicy(); rule.setHorizontalPolicy(QSizePolicy.Policy.Expanding); rule.setVerticalPolicy(QSizePolicy.Policy.Minimum); rule.setHeightForWidth(True); self.setSizePolicy(rule)
 
+    def say(self, icon, text): self.about.setText(text); self.setAccessibleDescription(text); self.picture.setPixmap(QIcon.fromTheme(icon).pixmap(QSize(22, 22), self.devicePixelRatio())); self.updateGeometry()
     def paint(self, colour): self.picture.setPixmap(tinted(self.icon_name, colour, 22).pixmap(QSize(22, 22), self.devicePixelRatio()))
     def hasHeightForWidth(self): return True
     def heightForWidth(self, width): return self.layout().totalHeightForWidth(width)
@@ -110,7 +126,7 @@ class Card(QPushButton):
 
 class Cards(QLayout):
     """As many equally wide columns as fit, and every row as high as its highest card."""
-    def __init__(self, width=230, gap=12): super().__init__(); self.cards, self.wide = [], width; self.setSpacing(gap); self.setContentsMargins(0, 0, 0, 0)
+    def __init__(self, width=230, gap=12, most=3): super().__init__(); self.cards, self.wide, self.most = [], width, most; self.setSpacing(gap); self.setContentsMargins(0, 0, 0, 0)
     def addItem(self, item): self.cards.append(item)
     def count(self): return len(self.cards)
     def itemAt(self, index): return self.cards[index] if 0 <= index < len(self.cards) else None
@@ -119,13 +135,13 @@ class Cards(QLayout):
     def hasHeightForWidth(self): return True
     def heightForWidth(self, width): return self.place(QRect(0, 0, width, 0), True)
     def setGeometry(self, area): super().setGeometry(area); self.place(area, False)
-    def sizeHint(self): return QSize(self.wide * 3, self.heightForWidth(self.wide * 3))
+    def sizeHint(self): return QSize(self.wide * self.most, self.heightForWidth(self.wide * self.most))
     def minimumSize(self): return QSize(160, 40)
 
     def place(self, area, only_measure):
-        gap = self.spacing(); columns = max(1, min(3, (area.width() + gap) // (self.wide + gap))); width = (area.width() - gap * (columns - 1)) // columns; y = area.y()
-        for first in range(0, len(self.cards), columns):
-            row = self.cards[first:first + columns]; high = max(card.heightForWidth(width) for card in row)
+        gap = self.spacing(); cards = [card for card in self.cards if not card.isEmpty()]; columns = max(1, min(self.most, (area.width() + gap) // (self.wide + gap))); width = (area.width() - gap * (columns - 1)) // columns; y = area.y()
+        for first in range(0, len(cards), columns):
+            row = cards[first:first + columns]; high = max(card.heightForWidth(width) if card.hasHeightForWidth() else card.sizeHint().height() for card in row)
             if not only_measure:
                 for place, card in enumerate(row): card.setGeometry(QRect(area.x() + place * (width + gap), y, width, high))
             y += high + gap
@@ -139,3 +155,40 @@ class Title(QLabel):
     def say(self, text): self.whole = text; self.setToolTip(text); self.cut()
     def cut(self): self.setText(self.fontMetrics().elidedText(self.whole, Qt.TextElideMode.ElideRight, max(self.width() - 4, 0)))
     def resizeEvent(self, event): super().resizeEvent(event); self.cut()
+
+
+class Tile(Button):
+    """Opens an app: its icon and its name."""
+    def __init__(self, icon, text):
+        super().__init__(); self.setObjectName("tile"); self.setText(text); self.setAccessibleName(text); self.setIcon(icon); self.setIconSize(QSize(28, 28)); self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon); self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed); self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+
+def middle(page, scroll=True):
+    """A page in the middle of the window, not wider than is easy to read."""
+    page.setObjectName("startpage"); page.setMaximumWidth(960)
+    if scroll: area = QScrollArea(); area.setObjectName("start"); area.setFrameShape(QFrame.Shape.NoFrame); area.setWidgetResizable(True); area.setAlignment(Qt.AlignmentFlag.AlignHCenter); area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff); area.setWidget(page); return area
+    outer = QWidget(); outer.setObjectName("startpage"); row = QHBoxLayout(outer); row.setContentsMargins(0, 0, 0, 0); row.addStretch(1); row.addWidget(page, 1000); row.addStretch(1); return outer
+
+
+class Pages(QStackedWidget):
+    """The pages of a window, with their names in a panel at the side. In a small window the panel shows only the icons."""
+    chosen = pyqtSignal()
+
+    def __init__(self, logo, name):
+        super().__init__(); self.buttons, self.slim = [], False; self.side = QFrame(); self.side.setObjectName("side"); self.outer = QVBoxLayout(self.side); self.outer.setContentsMargins(10, 12, 10, 10); self.outer.setSpacing(2)
+        brand = QHBoxLayout(); mark = QLabel(); mark.setPixmap(logo.pixmap(QSize(28, 28), QApplication.instance().devicePixelRatio())); self.brand = QLabel(name); self.brand.setObjectName("brand"); brand.addWidget(mark); brand.addSpacing(4); brand.addWidget(self.brand, 1); self.outer.addLayout(brand); self.outer.addSpacing(12)
+        self.names = QVBoxLayout(); self.names.setSpacing(2); self.outer.addLayout(self.names); self.outer.addStretch(1); self.currentChanged.connect(self.mark)
+
+    def line(self, icon, text, work): button = SideButton(); button.setIcon(icon); button.setIconSize(QSize(18, 18)); button.say(text); button.clicked.connect(work); self.buttons.append(button); return button
+    def addTab(self, page, icon, text): place = self.addWidget(page); button = self.line(icon, text, lambda: (self.setCurrentIndex(place), self.mark(), self.chosen.emit())); button.setCheckable(True); self.names.addWidget(button); self.mark(); return place
+    def addButton(self, icon, text, work): button = self.line(icon, text, lambda: work()); self.outer.addWidget(button); return button
+    def setTabIcon(self, place, icon): self.names.itemAt(place).widget().setIcon(icon)
+    def count_at(self, place, number, about="need attention"): self.names.itemAt(place).widget().count(number, about)
+    def step(self, by): self.setCurrentIndex((self.currentIndex() + by) % self.count()); self.chosen.emit()
+
+    def mark(self, *_):
+        for place in range(self.names.count()): self.names.itemAt(place).widget().setChecked(place == self.currentIndex())
+
+    def fit(self, width):
+        em = self.fontMetrics().horizontalAdvance("n"); wide = max(200, 25 * em); self.slim = width < wide + 58 * em; self.side.setFixedWidth(58 if self.slim else wide); self.brand.setVisible(not self.slim)
+        for button in self.buttons: button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly if self.slim else Qt.ToolButtonStyle.ToolButtonTextBesideIcon)

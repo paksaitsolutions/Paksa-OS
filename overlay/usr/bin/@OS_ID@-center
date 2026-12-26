@@ -17,11 +17,12 @@ if "--autostart" in sys.argv:
 from PyQt6.QtCore import QEvent, QFile, QFileSystemWatcher, Qt, QProcess, QThread, QTimer, QSettings, QSize, pyqtSignal
 from PyQt6.QtGui import QIcon, QKeySequence, QShortcut
 from PyQt6.QtNetwork import QLocalServer, QLocalSocket
-from PyQt6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QDialog, QDialogButtonBox, QLabel, QLineEdit, QListWidget, QMessageBox,
-    QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QTabWidget, QToolButton, QVBoxLayout, QWidget)
+from PyQt6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFrame, QHBoxLayout, QDialog, QDialogButtonBox, QLabel, QLineEdit, QMessageBox,
+    QPlainTextEdit, QPushButton, QScrollArea, QVBoxLayout, QWidget)
 
 OS_NAME, OS_ID = "@OS_NAME@", "@OS_ID@"
 sys.path += [f"/usr/lib/{OS_ID}", "/usr/lib/paksa-ai"]
+import look as looks
 HELPER = f"/usr/libexec/{OS_ID}-helper"
 PHONE = f"/var/lib/{OS_ID}/phone-allowed"
 CAMERA_OFF = f"/etc/modprobe.d/{OS_ID}-camera-off.conf"
@@ -97,7 +98,7 @@ PROTECT = {  # what “Protect me” can turn on, in plain words
     "safe-dns-on": ("Block dangerous sites", "Asks Quad9, a free non-profit service, whether a site is known to be harmful. Quad9 then sees the names of the sites that you visit, instead of your internet provider."),
     "usb-lock-on": ("Block new USB devices while the screen is locked", "Nobody can connect a harmful device while you are away. What is already connected keeps working."),
 }
-SECURITY_TAB, ATTACKS_TAB, REPAIR_TAB = 2, 4, 5  # places in the window
+APPLICATIONS_TAB, SECURITY_TAB, SPEED_TAB, ATTACKS_TAB, REPAIR_TAB = 1, 2, 3, 4, 5  # places in the window
 GOOD, WARN, INFO, BAD = "security-high", "security-medium", "dialog-information", "security-low"
 
 
@@ -379,13 +380,12 @@ class Card(QFrame):
     def __init__(self, launch):
         super().__init__()
         self.launch, self.command = launch, None
-        self.setFrameShape(QFrame.Shape.StyledPanel)
+        self.setObjectName("card")
         self.icon, self.title, self.text, self.button = QLabel(), QLabel(), QLabel(), QPushButton()
         self.icon.setFixedSize(32, 32)
-        font = self.title.font(); font.setBold(True); self.title.setFont(font)
-        self.text.setWordWrap(True)
+        self.title.setObjectName("cardtitle"); self.text.setObjectName("cardtext"); self.title.setWordWrap(True); self.text.setWordWrap(True)
         self.button.clicked.connect(lambda: self.launch(self.command))
-        words = QVBoxLayout(); words.addWidget(self.title); words.addWidget(self.text)
+        words = QVBoxLayout(); words.setSpacing(3); words.addWidget(self.title); words.addWidget(self.text)
         row = QHBoxLayout(self); row.setContentsMargins(14, 10, 14, 10); row.setSpacing(14)
         row.addWidget(self.icon); row.addLayout(words, 1); row.addWidget(self.button)
         self.show_result("view-refresh", "Checking…", "", None, None)
@@ -395,6 +395,10 @@ class Card(QFrame):
         self.title.setText(title); self.text.setText(text); self.command = command
         self.button.setVisible(bool(label)); self.button.setText(label or "")
         self.button.setAccessibleName(f"{label}: {title}")
+        state = {WARN: "warn", BAD: "bad"}.get(icon, "")
+        if state != self.property("state") or not self.button.objectName():
+            self.setProperty("state", state); self.button.setObjectName("main" if state else "second")
+            for part in (self, self.button): part.style().unpolish(part); part.style().polish(part)
 
 
 class Center(QWidget):
@@ -402,26 +406,60 @@ class Center(QWidget):
         super().__init__()
         self.settings = QSettings(OS_ID, "center"); self.welcome_new = False
         self.checker = self.scan = self.steps_window = None; self.step_cards, self.looked = [], 0
-        self.setWindowTitle(f"{OS_NAME} Center"); self.resize(QSize(860, 660).boundedTo(QApplication.primaryScreen().availableSize() - QSize(0, 40)))
-        self.tabs = QTabWidget()
-        self.tabs.addTab(self.scrolling(self.welcome_page()), QIcon.fromTheme("go-home"), "Welcome")
-        self.tabs.addTab(self.scrolling(self.applications_page()), QIcon.fromTheme("applications-other"), "Applications")
+        self.setWindowTitle(f"{OS_NAME} Center"); self.resize(QSize(1060, 720).boundedTo(QApplication.primaryScreen().availableSize() - QSize(0, 40)))
+        self.tabs = looks.Pages(QIcon(f"/usr/share/{OS_ID}/logo.svg"), OS_NAME)
+        self.tabs.addTab(self.welcome_page(), QIcon.fromTheme("go-home"), "Home")
+        self.tabs.addTab(self.applications_page(), QIcon.fromTheme("applications-other"), "Applications")
         self.cards, self.summaries, self.results = [], [], {}
         self.tabs.addTab(self.check_page(SECURITY), QIcon.fromTheme("security-high"), "Security")
         self.tabs.addTab(self.check_page(SPEED), QIcon.fromTheme("speedometer"), "Speed")
         self.tabs.addTab(self.attacks_page(), QIcon.fromTheme(GOOD), "Attacks")
         self.tabs.addTab(self.repair_page(), QIcon.fromTheme("configure"), "Repair")
-        self.tabs.currentChanged.connect(lambda page: self.show_attacks() if page == ATTACKS_TAB else self.find_faults() if page == REPAIR_TAB and self.faults is None else None)
-        self.log = QPlainTextEdit(); self.log.setReadOnly(True); self.log.setMaximumHeight(130); self.log.hide()
-        self.trash = QPushButton(QIcon.fromTheme("edit-delete"), "Move these files to the Trash"); self.trash.clicked.connect(self.move_to_trash); self.trash.hide()
-        box = QVBoxLayout(self); box.addWidget(self.search_line()); box.addWidget(self.hits); box.addWidget(self.tabs); box.addWidget(self.log); box.addWidget(self.trash)
-        self.refresh()
+        self.tabs.currentChanged.connect(lambda page: self.show_attacks() if page == ATTACKS_TAB else self.show_applications() if page == APPLICATIONS_TAB else self.find_faults() if page == REPAIR_TAB and self.faults is None else None)
+        self.log = QPlainTextEdit(); self.log.setReadOnly(True); self.log.setMaximumHeight(130); self.log.setObjectName("log"); self.log.hide()
+        self.trash = self.second(QPushButton(QIcon.fromTheme("edit-delete"), "Move these files to the Trash"), "main"); self.trash.clicked.connect(self.move_to_trash); self.trash.hide()
+        if not LIVE: self.tabs.addButton(QIcon.fromTheme("checkmark"), "First steps", self.first_steps)
+        self.tabs.addButton(QIcon.fromTheme("paksa-ai"), "Ask Paksa AI", lambda: self.launch(["/usr/bin/python3", "/usr/lib/paksa-ai/paksa_ai.py"]))
+        bar = QFrame(); bar.setObjectName("bar"); top = QHBoxLayout(bar); top.setContentsMargins(24, 9, 24, 9); line = self.search_line(); line.setMaximumWidth(912); top.addStretch(1); top.addWidget(line, 1000); top.addStretch(1)
+        self.tabs.chosen.connect(self.search.clear)
+        page = QWidget(); page.setObjectName("page"); box = QVBoxLayout(page); box.setContentsMargins(0, 0, 0, 0); box.setSpacing(0); box.addWidget(bar); box.addWidget(self.hits, 1); box.addWidget(self.tabs, 1)
+        foot = self.foot = QVBoxLayout(); foot.setContentsMargins(24, 0, 24, 0); foot.addWidget(self.log); foot.addWidget(self.trash, 0, Qt.AlignmentFlag.AlignRight); box.addLayout(foot)
+        both = QHBoxLayout(self); both.setContentsMargins(0, 0, 0, 0); both.setSpacing(0); both.addWidget(self.tabs.side); both.addWidget(page, 1)
+        for keys, by in (("Ctrl+Tab", 1), ("Ctrl+Shift+Tab", -1), ("Ctrl+PgDown", 1), ("Ctrl+PgUp", -1)): QShortcut(QKeySequence(keys), self, lambda by=by: self.tabs.step(by))
+        self.search.setFocus(); self.look_text = ""; self.apply_look(); self.refresh()
+
+    # ---------- The look, shared with Paksa AI ----------
+    def apply_look(self):
+        """Also when the desktop changes between light and dark."""
+        text = looks.style(looks.colours(QApplication.palette()), max(QApplication.font().pointSizeF(), 7))
+        if text != self.look_text: self.look_text = text; self.setStyleSheet(text); self.show_overview()  # its small icons have the colour of the text
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if hasattr(self, "look_text") and event.type() in (QEvent.Type.PaletteChange, QEvent.Type.ApplicationPaletteChange, QEvent.Type.ApplicationFontChange): QTimer.singleShot(0, self.apply_look)
+
+    def resizeEvent(self, event): super().resizeEvent(event); self.tabs.fit(self.width())
+
+    @staticmethod
+    def heading(text, big=False): title = QLabel(text); title.setObjectName("hello" if big else "heading"); title.setWordWrap(True); return title
+
+    @staticmethod
+    def second(button, name="second"):
+        button.setObjectName(name)
+        if not button.icon().isNull(): button.setAccessibleName(button.text()); button.setText(" " + button.text())
+        return button
+
+    def sheet(self, text=""):
+        """What scrolls on a page: empty, or with one line of text."""
+        inner = QWidget(); inner.setObjectName("startpage")
+        if text: box = QVBoxLayout(inner); box.setContentsMargins(0, 8, 0, 0); box.addWidget(self.about(text)); box.addStretch(1)
+        return inner
 
     # ---------- One search for every setting and tool ----------
     def search_line(self):
         self.search = QLineEdit(); self.search.setPlaceholderText("Search every setting and tool: printer, dark mode, backup…"); self.search.setClearButtonEnabled(True); self.search.setAccessibleName("Search every setting and tool")
-        self.search.addAction(QIcon.fromTheme("search"), QLineEdit.ActionPosition.LeadingPosition); self.search.setMinimumHeight(38); self.others = None
-        self.hits = QScrollArea(); self.hits.setWidgetResizable(True); self.hits.setFrameShape(QFrame.Shape.NoFrame); self.hits.hide(); self.first_hit = self.shown_hits = None
+        self.search.addAction(QIcon.fromTheme("search"), QLineEdit.ActionPosition.LeadingPosition); self.search.setObjectName("search"); self.others = None
+        self.hits = QScrollArea(); self.hits.setWidgetResizable(True); self.hits.setFrameShape(QFrame.Shape.NoFrame); self.hits.setObjectName("start"); self.hits.setAlignment(Qt.AlignmentFlag.AlignHCenter); self.hits.hide(); self.first_hit = self.shown_hits = None
         self.wait = QTimer(self); self.wait.setSingleShot(True); self.wait.setInterval(120); self.wait.timeout.connect(self.show_hits)
         self.search.textChanged.connect(lambda _: self.wait.start()); self.search.returnPressed.connect(self.open_first)
         QShortcut(QKeySequence.StandardKey.Find, self, self.search.setFocus); QShortcut(QKeySequence("Esc"), self, self.search.clear)
@@ -447,11 +485,11 @@ class Center(QWidget):
         text = self.search.text().strip(); self.hits.setVisible(bool(text)); self.tabs.setVisible(not text); self.first_hit = None
         rows = self.found(text) if text else []
         if not text or (text, rows) == self.shown_hits: self.first_hit = rows[0][4] if rows else None; return  # a refresh must not scroll the list back
-        self.shown_hits = text, rows; inner = QWidget(); cards = QVBoxLayout(inner); cards.setContentsMargins(12, 8, 12, 8)
+        self.shown_hits = text, rows; inner = self.sheet(); cards = QVBoxLayout(inner); cards.setContentsMargins(24, 18, 24, 16); cards.setSpacing(8)
         if not rows: cards.addWidget(QLabel("Nothing found. Try another word, or ask Paksa AI."))
         for row in rows + [("paksa-ai", "Ask Paksa AI", f"“{text[:80]}”", "Ask", ["/usr/bin/python3", "/usr/lib/paksa-ai/paksa_ai.py", "--ask", text])]:
             card = Card(self.open_hit); card.text.setTextFormat(Qt.TextFormat.PlainText); card.title.setTextFormat(Qt.TextFormat.PlainText); card.show_result(*row); cards.addWidget(card)
-        cards.addStretch(1); self.hits.setWidget(inner); self.first_hit = rows[0][4] if rows else None
+        cards.addStretch(1); inner.setMaximumWidth(960); self.hits.setWidget(inner); self.first_hit = rows[0][4] if rows else None
 
     def open_first(self):
         if self.wait.isActive(): self.wait.stop(); self.show_hits()
@@ -464,10 +502,10 @@ class Center(QWidget):
     # ---------- What is wrong, with a repair button next to it ----------
     def repair_page(self):
         page = QWidget(); box = QVBoxLayout(page); box.setContentsMargins(24, 20, 24, 16); box.setSpacing(10); self.faults = None; self.repairing = None
-        head = QHBoxLayout(); self.repair_title = QLabel("Check and repair"); font = self.repair_title.font(); font.setPointSize(16); font.setBold(True); self.repair_title.setFont(font)
-        self.repair_again = QPushButton(QIcon.fromTheme("view-refresh"), "Check again"); self.repair_again.clicked.connect(self.find_faults); head.addWidget(self.repair_title, 1); head.addWidget(self.repair_again); box.addLayout(head)
-        self.repair_area = QScrollArea(); self.repair_area.setWidgetResizable(True); self.repair_area.setFrameShape(QFrame.Shape.NoFrame); box.addWidget(self.repair_area, 1)
-        return page
+        head = QHBoxLayout(); self.repair_title = self.heading("Check and repair")
+        self.repair_again = self.second(QPushButton(QIcon.fromTheme("view-refresh"), "Check again")); self.repair_again.clicked.connect(self.find_faults); head.addWidget(self.repair_title, 1); head.addWidget(self.repair_again); box.addLayout(head)
+        self.repair_area = QScrollArea(); self.repair_area.setWidgetResizable(True); self.repair_area.setFrameShape(QFrame.Shape.NoFrame); self.repair_area.setObjectName("start"); box.addWidget(self.about("Finds what is wrong with internet, sound, printer, disk and software. Most things can be repaired with one button.")); box.addWidget(self.repair_area, 1)
+        return looks.middle(page, False)
 
     def find_faults(self, *_):
         """Internet, printer, sound, disk, software and so on. Security has its own page."""
@@ -484,7 +522,7 @@ class Center(QWidget):
         if self.repairing: self.repairing.wait(); self.repairing = None
         self.repair_again.setEnabled(True)
         if found is None: self.faults = None; return self.repair_title.setText("The check did not work. Try again.")
-        self.faults = found; inner = QWidget(); cards = QVBoxLayout(inner); cards.setContentsMargins(0, 0, 0, 0); wrong, fine, none = [], [], []
+        self.faults = found; inner = self.sheet(); cards = QVBoxLayout(inner); cards.setContentsMargins(0, 0, 0, 0); wrong, fine, none = [], [], []
         for part, results in found.items():
             trouble = [f for f in results if f[0] == "bad" or f[0] == "look" and not (part in check_up.OPTIONAL and re.match(r"No |This computer has no", f[1]))]
             if note and note[0] == part and not trouble: wrong.append((0, part, ("good", "Repaired. " + results[0][1], "")))
@@ -495,7 +533,7 @@ class Center(QWidget):
             if note and note[0] == part and order: todo = (note[1] or "The repair did not help.") + (" " + todo if todo and note[1] != "Nothing was changed." else "")
             card.title.setTextFormat(Qt.TextFormat.PlainText); card.text.setTextFormat(Qt.TextFormat.PlainText); card.text.setVisible(bool(todo))
             card.show_result({"bad": BAD, "look": WARN}.get(level, GOOD), f"{check_up.CHECKS[part][0]}: {what}", todo, button, (part, name)); cards.addWidget(card)
-        count = sum(1 for w in wrong if w[0]); self.repair_title.setText(f"{count} thing{'s need' if count > 1 else ' needs'} attention" if count else "Everything works")
+        count = sum(1 for w in wrong if w[0]); self.tabs.count_at(REPAIR_TAB, count); self.repair_title.setText(f"{count} thing{'s need' if count > 1 else ' needs'} attention" if count else "Everything works")
         said = [f"{word}: {', '.join(parts)}." for word, parts in (("Fine", fine), ("Not here", none)) if parts]
         if said: words = QLabel("\n".join(said)); words.setWordWrap(True); cards.addWidget(words)
         cards.addStretch(1); self.repair_area.setWidget(inner)
@@ -543,135 +581,114 @@ class Center(QWidget):
         process.start("pkexec", [HELPER, "phone-on"])
 
     def applications_page(self):
-        page = QWidget(); box = QVBoxLayout(page); box.setContentsMargins(24, 20, 24, 16); box.setSpacing(10)
-        title = QLabel("Optional applications"); font = title.font(); font.setPointSize(17); font.setBold(True); title.setFont(font)
-        intro = QLabel("Explore useful applications that are not installed by default. Paksa OS Center only displays catalogue information; KDE Discover handles installation, updates and removal.")
-        intro.setWordWrap(True); box.addWidget(title); box.addWidget(intro)
-        self.application_filter = QComboBox()
-        self.application_filter.addItem("All categories", "")
-        self.application_entries = []
-        self.application_details = QLabel("Choose an application to see its details.")
-        self.application_details.setWordWrap(True)
-        self.application_list = QListWidget(); self.application_list.setMinimumHeight(120)
-        self.application_list.currentRowChanged.connect(self.show_application_details)
-        self.application_filter.currentIndexChanged.connect(self.filter_applications)
-        box.addWidget(self.application_filter); box.addWidget(self.application_list, 1)
-        box.addWidget(self.application_details)
-        actions = QHBoxLayout()
-        self.application_open = QPushButton(QIcon.fromTheme("plasmadiscover"), "Open KDE Discover")
-        self.application_open.clicked.connect(lambda: self.launch(["plasma-discover"]))
-        actions.addStretch(1); actions.addWidget(self.application_open); box.addLayout(actions)
-        try:
-            self.application_entries = load_application_catalogue()
-            categories = sorted({entry["category"] for entry in self.application_entries})
-            for category in categories:
-                self.application_filter.addItem(category.replace("-", " ").title(), category)
-            self.filter_applications()
-        except ValueError as exc:
-            self.application_details.setText(str(exc))
-            self.application_open.setEnabled(False)
-        return page
+        page = QWidget(); box = QVBoxLayout(page); box.setContentsMargins(24, 20, 24, 16); box.setSpacing(10); self.application_entries, self.application_states, self.looking_up = [], {}, None
+        head = QHBoxLayout(); head.addWidget(self.heading("More applications"), 1); self.application_filter = QComboBox(); self.application_filter.addItem("All kinds", ""); self.application_filter.setAccessibleName("Kind of application"); head.addWidget(self.application_filter)
+        every = self.second(QPushButton(QIcon.fromTheme("plasmadiscover"), "All apps")); every.setToolTip("Opens Discover, where you can install, update and remove apps"); every.clicked.connect(lambda: self.launch(["plasma-discover"])); head.addWidget(every); box.addLayout(head)
+        box.addWidget(self.about("Useful free apps that are not installed yet. Discover installs them, and keeps them up to date."))
+        self.application_area = QScrollArea(); self.application_area.setWidgetResizable(True); self.application_area.setFrameShape(QFrame.Shape.NoFrame); self.application_area.setObjectName("start"); box.addWidget(self.application_area, 1)
+        self.application_filter.currentIndexChanged.connect(self.filter_applications); return looks.middle(page, False)
+
+    def show_applications(self):
+        """Read when the page is opened, so that the window opens faster. What is installed is looked up in the background."""
+        if self.looking_up: return
+        if not self.application_entries:
+            try: self.application_entries = load_application_catalogue()
+            except ValueError as problem: return self.application_area.setWidget(self.sheet(str(problem)))
+            for category in sorted({entry["category"] for entry in self.application_entries}): self.application_filter.addItem(category.replace("-", " ").capitalize(), category)
+            self.application_area.setWidget(self.sheet("Looking…"))
+
+        def known(states):
+            self.looking_up.wait(); self.looking_up = None; states = states or {}
+            if states != self.application_states or not states: self.application_states = states; self.filter_applications()
+        self.looking_up = Task(lambda: {entry["package_id"]: application_package_status(entry["package_id"]) for entry in self.application_entries}, self); self.looking_up.done.connect(known); self.looking_up.start()
 
     def filter_applications(self, *_):
-        if not hasattr(self, "application_list"):
-            return
-        selected = self.application_filter.currentData()
-        self.application_list.clear()
-        self.visible_applications = [entry for entry in self.application_entries
-                                     if not selected or entry["category"] == selected]
-        for entry in self.visible_applications:
-            status = application_package_status(entry["package_id"])
-            self.application_list.addItem(f'{entry["name"]}  —  {status}')
-        if self.visible_applications:
-            self.application_list.setCurrentRow(0)
-        else:
-            self.application_details.setText("No applications are listed in this category.")
+        inner = self.sheet(); cards = QVBoxLayout(inner); cards.setContentsMargins(0, 0, 0, 0); cards.setSpacing(8); wanted = self.application_filter.currentData()
+        for entry in self.application_entries:
+            if wanted and entry["category"] != wanted: continue
+            here = self.application_states.get(entry["package_id"]) == "Installed"; card = Card(self.launch); card.title.setTextFormat(Qt.TextFormat.PlainText); card.text.setTextFormat(Qt.TextFormat.PlainText)
+            card.show_result("applications-other", entry["name"], entry["summary"] + ("\nInstalled" if here else ""), None if here else "Get", ["plasma-discover", "--search", entry["name"]])
+            card.icon.setPixmap(QIcon.fromTheme(entry["package_id"], QIcon.fromTheme("applications-other")).pixmap(32, 32))
+            details = self.second(QPushButton("Details")); details.setAccessibleName("Details: " + entry["name"]); details.clicked.connect(lambda _, entry=entry: self.show_application_details(entry)); card.layout().insertWidget(2, details); cards.addWidget(card)
+        cards.addStretch(1); self.application_area.setWidget(inner)
 
-    def show_application_details(self, row):
-        if row < 0 or row >= len(getattr(self, "visible_applications", [])):
-            return
-        entry = self.visible_applications[row]
-        status = application_package_status(entry["package_id"])
-        self.application_details.setText(
-            f'{entry["name"]}\n{entry["summary"]}\n\n'
-            f'Category: {entry["category"].replace("-", " ").title()}\n'
-            f'Package: {entry["package_id"]}\nSource: {entry["publisher"]} ({entry["source"]})\n'
-            f'License: {entry["license"]}\nArchitecture: {entry["architecture"]}\n'
-            f'Permissions: {entry["permissions"]}\nStatus: {status}\n'
-            f'Support: {entry["support_status"]}\n\n'
-            'Review the package and its source in KDE Discover before installing. '
-            'This catalogue is descriptive and is not a security certification.'
-        )
+    def show_application_details(self, entry):
+        box = QMessageBox(QMessageBox.Icon.NoIcon, entry["name"], entry["name"], QMessageBox.StandardButton.Close, self); box.setTextFormat(Qt.TextFormat.PlainText)
+        box.setInformativeText(f'{entry["summary"]}\n\nMade by: {entry["publisher"]}\nLicence: {entry["license"]}\nComes from: {entry["source"]}\nPackage: {entry["package_id"]} ({entry["architecture"]})\nPermissions: {entry["permissions"]}\nSupport: {entry["support_status"]}\nNow: {self.application_states.get(entry["package_id"], "Unknown")}\n\nThis list describes apps. It is not a security certificate.'); box.exec()
+
+    @staticmethod
+    def about(text): words = QLabel(text); words.setObjectName("note"); words.setWordWrap(True); return words
 
     def scrolling(self, page):
         area = QScrollArea(); area.setWidgetResizable(True); area.setFrameShape(QFrame.Shape.NoFrame); area.setWidget(page)
         return area
 
     def welcome_page(self):
-        page = QWidget(); box = QVBoxLayout(page); box.setContentsMargins(24, 20, 24, 16); box.setSpacing(14)
-        head = QHBoxLayout(); logo = QLabel(); logo.setPixmap(QIcon(f"/usr/share/{OS_ID}/logo.svg").pixmap(56, 56))
-        title = QLabel(f"Welcome to {OS_NAME}"); font = title.font(); font.setPointSize(20); font.setBold(True); title.setFont(font)
-        steps = QPushButton(QIcon.fromTheme("checkmark"), "First steps"); steps.clicked.connect(self.first_steps); steps.setVisible(not LIVE)
-        head.addWidget(logo); head.addSpacing(8); head.addWidget(title, 1); head.addWidget(steps); box.addLayout(head)
-        self.status = Card(self.launch); self.status.setVisible(not LIVE); box.addWidget(self.status)
+        """How the computer is doing, and what people do most, at a glance."""
+        page = QWidget(); box = QVBoxLayout(page); box.setContentsMargins(24, 22, 24, 16); box.setSpacing(10)
+        try: me = pwd.getpwuid(os.getuid()); name = (me.pw_gecos.split(",")[0].split() or [me.pw_name])[0]
+        except KeyError: name = ""
+        hour = datetime.datetime.now().hour; greeting = "Good morning" if 5 <= hour < 12 else "Good afternoon" if 12 <= hour < 18 else "Good evening"
+        title = self.heading(f"Welcome to {OS_NAME}" if LIVE else f"{greeting}, {name}" if name else greeting, True); title.setTextFormat(Qt.TextFormat.PlainText); box.addWidget(title)
+        box.addWidget(self.about("Try everything. Nothing changes on this computer until you install it." if LIVE else "This is how your computer is doing.")); box.addSpacing(4)
+        self.status = Card(self.launch); box.addWidget(self.status)
+        if LIVE: self.status.show_result("system-software-install", f"Install {OS_NAME}", "Like what you see? Put it on this computer. You choose the disk, and are asked before anything is erased.", "Install", ["sudo", "-E", "calamares"]); self.status.icon.setPixmap(QIcon(f"/usr/share/{OS_ID}/logo.svg").pixmap(32, 32)); self.status.button.setObjectName("main")
         self.apps = Card(self.launch); self.apps.hide(); box.addWidget(self.apps)
-        tiles = [
-            ("firefox", "Browse the web", ["firefox"]), ("evolution", "Email and calendar", ["evolution"]),
-            ("plasmadiscover", "Get apps", ["plasma-discover"]), ("libreoffice-writer", "Write a document", ["libreoffice", "--writer"]),
-            ("kdeconnect", "Connect your phone", "phone"), ("printer", "Add a printer", ["systemsettings", "kcm_printer_manager"]),
-            ("lock", "Safe banking", [f"{OS_ID}-safe-banking"]),
-            ("jockey", "Hardware drivers", ["software-properties-qt", "--open-tab=4"]), ("keepassxc", "Store passwords", ["keepassxc"]),
-            ("document-save-all", "Back up my files", [f"{OS_ID}-backup"]),
-            ("wine", "Run Windows apps", ["xdg-open", "appstream://com.usebottles.bottles"]),
-            ("paksa-ai", "Ask Paksa AI", ["/usr/bin/python3", "/usr/lib/paksa-ai/paksa_ai.py"]),
-            ("office-calendar", "Daily jobs", [f"{OS_ID}-jobs"]), ("libreoffice-calc", "Make a spreadsheet", ["libreoffice", "--calc"]),
-            ("application-pdf", "Sign or edit a PDF", [f"{OS_ID}-pdf"]), ("configure", "Check and repair", "repair"),
-        ]
-        if LIVE:
-            tiles[7] = (f"/usr/share/{OS_ID}/logo.svg", f"Install {OS_NAME}", ["sudo", "-E", "calamares"])
-            tiles = [t for t in tiles if isinstance(t[2], str) or shutil.which(t[2][0])]  # the others come with the installation
-        grid = QGridLayout(); grid.setSpacing(10)
-        for i, (icon, text, command) in enumerate(tiles):
-            tile = QToolButton(); tile.setText(text); tile.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
-            tile.setIcon(QIcon(icon) if icon.startswith("/") else QIcon.fromTheme(icon, QIcon.fromTheme("applications-other")))
-            tile.setIconSize(tile.iconSize() * 2); tile.setMinimumSize(150, 80)
-            tile.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-            tile.clicked.connect(lambda _, c=command: self.launch(c)); grid.addWidget(tile, i // 4, i % 4)
-        box.addLayout(grid, 1)
+        glance = QWidget(); em = self.fontMetrics().horizontalAdvance("n"); glance.setLayout(looks.Cards(26 * em)); self.overview = {}
+        for key, icon, text, place in (("speed", "speedometer", "Speed", SPEED_TAB), ("attacks", GOOD, "Attacks", ATTACKS_TAB), ("backup", "document-save-all", "Backup", SECURITY_TAB)):
+            card = self.overview[key] = looks.Card(icon, text, "Checking…"); card.say(icon, "Checking…"); card.clicked.connect(lambda _, place=place: self.tabs.setCurrentIndex(place)); glance.layout().addWidget(card)
+        self.overview["backup"].setVisible(not LIVE); box.addWidget(glance)
+        groups = [("EVERY DAY", [
+            ("firefox", "Browse the web", ["firefox"]), ("evolution", "Email and calendar", ["evolution"]), ("libreoffice-writer", "Write a document", ["libreoffice", "--writer"]), ("libreoffice-calc", "Make a spreadsheet", ["libreoffice", "--calc"]),
+            ("application-pdf", "Sign or edit a PDF", [f"{OS_ID}-pdf"]), ("office-calendar", "Daily jobs", [f"{OS_ID}-jobs"]), ("paksa-ai", "Ask Paksa AI", ["/usr/bin/python3", "/usr/lib/paksa-ai/paksa_ai.py"]), ("plasmadiscover", "Get apps", ["plasma-discover"])]),
+            ("STAY SAFE", [("lock", "Safe banking", [f"{OS_ID}-safe-banking"]), ("keepassxc", "Store passwords", ["keepassxc"]), ("document-save-all", "Back up my files", [f"{OS_ID}-backup"]), ("configure", "Check and repair", "repair")]),
+            ("SET UP", [("kdeconnect", "Connect your phone", "phone"), ("printer", "Add a printer", ["systemsettings", "kcm_printer_manager"]), ("jockey", "Hardware drivers", ["software-properties-qt", "--open-tab=4"]), ("wine", "Run Windows apps", ["xdg-open", "appstream://com.usebottles.bottles"])])]
+        for title, tiles in groups:
+            if LIVE: tiles = [t for t in tiles if isinstance(t[2], str) or shutil.which(t[2][0]) and t[0] != "jockey"]  # the others come with the installation
+            label = QLabel(title); label.setObjectName("section"); label.setContentsMargins(2, 10, 0, 0); box.addWidget(label); group = QWidget(); group.setLayout(looks.Cards(23 * em, 10, 4)); box.addWidget(group)
+            for icon, text, command in tiles: tile = looks.Tile(QIcon.fromTheme(icon, QIcon.fromTheme("applications-other")), text); tile.clicked.connect(lambda _, c=command: self.launch(c)); group.layout().addWidget(tile)
         again = QCheckBox("Show this window when I log in"); again.setChecked(self.settings.value("autostart", False, bool))
-        again.toggled.connect(lambda on: self.settings.setValue("autostart", on)); box.addWidget(again)
-        return page
+        again.toggled.connect(lambda on: self.settings.setValue("autostart", on)); box.addSpacing(6); box.addWidget(again); box.addStretch(1)
+        return looks.middle(page)
+
+    def show_overview(self):
+        """The three cards on the home page. Security has the large card above them."""
+        serious, events = self.attacks_seen; self.overview["attacks"].say(WARN if serious else GOOD, f"{serious} event{'s' if serious > 1 else ''} to look at" if serious else "No signs of an attack")
+        slow = [r[1] for i, r in sorted(self.results.items()) if i >= len(SECURITY) and r[0] == WARN]
+        if self.looked: self.overview["speed"].say(WARN if slow else GOOD, slow[0] if slow else "Nothing slows it down")
+        backup = self.results.get(CHECKS.index(check_backup))
+        if backup: self.overview["backup"].say(backup[0], backup[1])
 
     def check_page(self, checks):
         page = QWidget(); box = QVBoxLayout(page); box.setContentsMargins(24, 20, 24, 16); box.setSpacing(10)
-        head = QHBoxLayout(); summary = QLabel("Checking your computer…"); self.summaries.append(summary)
-        font = summary.font(); font.setPointSize(16); font.setBold(True); summary.setFont(font)
-        again = QPushButton(QIcon.fromTheme("view-refresh"), "Check again"); again.clicked.connect(self.refresh)
+        head = QHBoxLayout(); summary = self.heading("Checking your computer…"); self.summaries.append(summary)
+        again = self.second(QPushButton(QIcon.fromTheme("view-refresh"), "Check again")); again.clicked.connect(self.refresh)
         head.addWidget(summary, 1)
         if checks is SECURITY:
-            self.shield = QPushButton(QIcon.fromTheme("security-high"), "Protect me"); self.shield.clicked.connect(self.protect); self.shield.hide(); head.addWidget(self.shield)
-        head.addWidget(again); box.addLayout(head)
-        inner = QWidget(); cards = QVBoxLayout(inner); cards.setContentsMargins(0, 0, 0, 0)
+            self.shield = self.second(QPushButton(QIcon.fromTheme("security-high"), "Protect me"), "main"); self.shield.clicked.connect(self.protect); self.shield.hide(); head.addWidget(self.shield)
+        head.addWidget(again); box.addLayout(head); box.addWidget(self.about("What protects this computer, and what you can add." if checks is SECURITY else "What makes this computer fast or slow."))
+        inner = self.sheet(); cards = QVBoxLayout(inner); cards.setContentsMargins(0, 0, 0, 0)
         for _ in checks:
             card = Card(self.launch); self.cards.append(card); cards.addWidget(card)
         cards.addStretch(1)
-        area = QScrollArea(); area.setWidgetResizable(True); area.setFrameShape(QFrame.Shape.NoFrame); area.setWidget(inner); box.addWidget(area, 1)
-        return page
+        area = QScrollArea(); area.setWidgetResizable(True); area.setFrameShape(QFrame.Shape.NoFrame); area.setWidget(inner); area.setObjectName("start"); box.addWidget(area, 1)
+        return looks.middle(page, False)
 
     def attacks_page(self):
         page = QWidget(); box = QVBoxLayout(page); box.setContentsMargins(24, 20, 24, 16); box.setSpacing(10)
-        head = QHBoxLayout(); self.attacks_title = QLabel(); font = self.attacks_title.font(); font.setPointSize(16); font.setBold(True); self.attacks_title.setFont(font)
-        self.network = QPushButton(); self.network.clicked.connect(lambda: self.launch(["pkexec", HELPER, "network-on" if self.offline else "network-off"]))
-        head.addWidget(self.attacks_title, 1); head.addWidget(self.network); box.addLayout(head)
-        area = QScrollArea(); area.setWidgetResizable(True); area.setFrameShape(QFrame.Shape.NoFrame); self.attacks_area = area; box.addWidget(area, 1)
+        head = QHBoxLayout(); self.attacks_title = self.heading("")
+        self.network = self.second(QPushButton()); self.network.clicked.connect(lambda: self.launch(["pkexec", HELPER, "network-on" if self.offline else "network-off"]))
+        head.addWidget(self.attacks_title, 1); head.addWidget(self.network); box.addLayout(head); box.addWidget(self.about("What looked like an attack, and what was done about it. If you think someone is in your computer, disconnect it from the network first."))
+        area = QScrollArea(); area.setWidgetResizable(True); area.setFrameShape(QFrame.Shape.NoFrame); area.setObjectName("start"); self.attacks_area = area; box.addWidget(area, 1)
         self.watcher = QFileSystemWatcher([os.path.dirname(EVENTS)] if os.path.isdir(os.path.dirname(EVENTS)) else [], self)
         self.watcher.directoryChanged.connect(self.show_attacks)
-        self.show_attacks(); return page
+        self.show_attacks(); return looks.middle(page, False)
 
     def show_attacks(self, *_):
-        events = guard_events(); inner = QWidget(); cards = QVBoxLayout(inner); cards.setContentsMargins(0, 0, 0, 0)
+        events = guard_events(); inner = self.sheet(); cards = QVBoxLayout(inner); cards.setContentsMargins(0, 0, 0, 0)
         self.attacks_title.setText("Recent events" if events else "No signs of an attack")
-        self.tabs.setTabIcon(ATTACKS_TAB, QIcon.fromTheme(WARN if any(e["level"] != "notice" for e in events) else GOOD))
+        serious = sum(1 for e in events if e["level"] != "notice"); self.attacks_seen = serious, len(events)
+        if self.tabs.count() > ATTACKS_TAB: self.tabs.count_at(ATTACKS_TAB, serious, "to look at"); self.show_overview()
         self.offline = run("nmcli", "networking").strip() == "disabled"
         self.network.setText("Reconnect to the network" if self.offline else "Disconnect from the network")
         for e in events:
@@ -683,10 +700,10 @@ class Center(QWidget):
             card.show_result(icon, e["title"], f"{e['text']}{decided}\n{when}", "Stop it" if waiting else None, ["pkexec", HELPER, "guard-stop", str(e["id"])])
             card.text.setTextFormat(Qt.TextFormat.PlainText)
             if waiting:
-                more = QPushButton("Let it continue"); more.clicked.connect(lambda _, n=e["id"]: self.let_continue(n)); card.layout().addWidget(more)
+                more = self.second(QPushButton("Let it continue")); more.clicked.connect(lambda _, n=e["id"]: self.let_continue(n)); card.layout().addWidget(more)
             cards.addWidget(card)
         if not events:
-            cards.addWidget(QLabel("Events appear here when something looks like an attack."))
+            card = Card(self.launch); card.show_result(GOOD, "All quiet", "Events appear here when something looks like an attack.", None, None); cards.addWidget(card)
         cards.addStretch(1); self.attacks_area.setWidget(inner)
 
     def let_continue(self, number):
@@ -711,7 +728,8 @@ class Center(QWidget):
     def show_summary(self):
         for n, summary in zip(self.warnings, self.summaries):
             summary.setText("No problems found" if not n else f"{n} item{'s need' if n > 1 else ' needs'} attention")
-        self.looked = time.monotonic(); self.show_steps()
+        for place, n in zip((SECURITY_TAB, SPEED_TAB), self.warnings): self.tabs.count_at(place, n)
+        self.looked = time.monotonic(); self.show_overview(); self.show_steps()
         if self.search.text().strip(): self.show_hits()
         if self.welcome_new and not LIVE and not self.settings.value("first_steps", False, bool): self.first_steps()
         self.welcome_new = False
@@ -719,6 +737,7 @@ class Center(QWidget):
         for place, i in enumerate(sorted((i for i in self.results if i < len(SECURITY)), key=lambda i: (self.results[i][0] != WARN, i))): cards.insertWidget(place, self.cards[i])
         able = can_protect(self.results.values()); wrong = self.warnings[0]; self.shield.setVisible(bool(able))
         names = [r[1] for i, r in sorted(self.results.items()) if r[0] == WARN and i < len(SECURITY)]
+        if LIVE: return  # there it offers the installation
         if wrong: self.status.show_result(WARN, f"{wrong} item{'s need' if wrong > 1 else ' needs'} attention", ". ".join(names) + ".", *(("Protect me", "protect") if any(bad for _, bad in able) else ("Show", "security")))
         elif able: self.status.show_result(GOOD, "Your protections are on", f"You can add {len(able)} more protection{'s' if len(able) > 1 else ''}.", "Show me", "protect")
         else: self.status.show_result(GOOD, "Your protections are on", "Everything that this computer can turn on is on.", "Details", "security")
@@ -738,11 +757,11 @@ class Center(QWidget):
         self.settings.setValue("first_steps", True)
         w = self.steps_window = QDialog(self); w.setWindowTitle("First steps"); w.setMinimumWidth(620); w.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         box = QVBoxLayout(w); box.setContentsMargins(24, 20, 24, 16); box.setSpacing(10)
-        title = QLabel("Make this computer yours"); font = title.font(); font.setPointSize(16); font.setBold(True); title.setFont(font); box.addWidget(title)
+        title = self.heading("Make this computer yours"); box.addWidget(title)
         box.addWidget(QLabel("A few minutes now keep you and your files safe. You can do these in any order, or later."))
         self.step_cards = [Card(self.launch) for _ in self.steps()]
         for card in self.step_cards: box.addWidget(card)
-        done = QPushButton("Done"); done.clicked.connect(w.close); row = QHBoxLayout(); row.addStretch(1); row.addWidget(done); box.addSpacing(6); box.addLayout(row)
+        done = QPushButton("Done"); done.setObjectName("main"); done.clicked.connect(w.close); row = QHBoxLayout(); row.addStretch(1); row.addWidget(done); box.addSpacing(6); box.addLayout(row)
 
         def closed(*_): self.steps_window, self.step_cards = None, []
         w.finished.connect(closed); self.show_steps(); w.show()
@@ -760,7 +779,7 @@ class Center(QWidget):
         able = can_protect(self.results.values())
         if not able: return self.tabs.setCurrentIndex(SECURITY_TAB)
         ask = QDialog(self.steps_window or self); ask.setWindowTitle("Protect me"); ask.setMinimumWidth(560); outer = QVBoxLayout(ask); inner = QWidget(); box = QVBoxLayout(inner); box.setContentsMargins(14, 12, 14, 6); box.setSpacing(6); outer.addWidget(self.scrolling(inner), 1)
-        title = QLabel("Turn on these protections?"); font = title.font(); font.setPointSize(16); font.setBold(True); title.setFont(font); box.addWidget(title); box.addSpacing(6); choices = {}
+        title = self.heading("Turn on these protections?"); box.addWidget(title); box.addSpacing(6); choices = {}
         for what, _ in able:  # all ticked, except what lets someone else see something: that is for the person to choose
             choice = choices[what] = QCheckBox(PROTECT[what][0]); choice.setChecked(what != "safe-dns-on"); font = choice.font(); font.setBold(True); choice.setFont(font); box.addWidget(choice)
             text = QLabel(PROTECT[what][1]); text.setWordWrap(True); text.setContentsMargins(26, 0, 0, 8); box.addWidget(text)
@@ -791,7 +810,7 @@ class Center(QWidget):
         if self.scan and self.scan.state() != QProcess.ProcessState.NotRunning: return
         paths = paths or [run("xdg-user-dir", "DOWNLOAD").strip() or os.path.expanduser("~")]
         what = paths[0] if len(paths) == 1 else f"{len(paths)} items"
-        self.trash.hide(); self.log.show(); self.log.setPlainText(f"Scanning {what}. This can take a few minutes…")
+        self.trash.hide(); self.log.show(); self.foot.setContentsMargins(24, 8, 24, 14); self.log.setPlainText(f"Scanning {what}. This can take a few minutes…")
         self.scan = QProcess(self); self.scan.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         self.scan.finished.connect(self.scan_done); self.scan.start("clamscan", ["-r", "-i", "--no-summary", "--", *paths])
 

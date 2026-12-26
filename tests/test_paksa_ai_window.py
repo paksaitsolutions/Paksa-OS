@@ -97,7 +97,7 @@ class Look(unittest.TestCase):
     def test_dialogs_keep_the_look_of_the_desktop(self):
         text = (AI / "look.py").read_text(); css = text[text.index('return """') + 10:text.index('""" % {')]
         for rule in re.findall(r"([^{}]+)\{", css):
-            for part in rule.split(","): self.assertTrue(part.strip().startswith("#"), part)
+            for part in rule.split(","): self.assertRegex(part.strip(), r"^(Q\w+)?#\w")
 
 
 class Answers(unittest.TestCase):

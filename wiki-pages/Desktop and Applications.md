@@ -16,12 +16,14 @@ The repository provides:
 
 ## Paksa OS Center
 
-Paksa OS Center is the main status and guided-control interface. Its tabs are:
+Paksa OS Center is the main status and guided-control interface. Its pages are in the panel at the side; a number there says how many things need attention. In a small window the panel shows only the icons. **Ctrl+Tab** goes to the next page, and the search at the top finds every setting and tool.
 
-- **Welcome:** whether anything needs attention, and shortcuts to common desktop tasks.
+- **Home:** how the computer is doing at a glance (protection, speed, attacks, backup), and shortcuts for every day, staying safe and setting up.
+- **Applications:** useful apps that are not installed yet. **Get** opens KDE Discover, which installs them.
 - **Security:** firewall, updates, AppArmor, Secure Boot, Guard, malware signatures, safe DNS, phone access, USB, camera, encryption and backup checks.
 - **Speed:** power profile, memory, disk space, startup time and startup applications.
 - **Attacks:** recent Guard events and decisions for processes that Guard has frozen.
+- **Repair:** finds what is wrong with internet, sound, printer, disk and software, with a repair button where one is possible.
 
 **Protect me** turns on the protections that are off, with one password. It first shows what each one does, so you can leave some out. “Block dangerous sites” starts unticked, because the Quad9 service then sees the names of the sites you visit. If a scan of Downloads finds harmful files, one button moves them to the Trash.
 

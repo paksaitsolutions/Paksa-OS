@@ -70,8 +70,23 @@ class Center(unittest.TestCase):
         for what in allowed: self.assertIn(f"\n  {what})", helper); self.assertIn(f'HELPER, "{what}"]', TEXT)
 
     def test_tab_numbers_match_the_tabs(self):
-        names = re.findall(r'self\.tabs\.addTab\(.*"([A-Z]\w+)"\)$', TEXT, re.M); places = re.search(r"SECURITY_TAB, ATTACKS_TAB, REPAIR_TAB = (\d), (\d), (\d)", TEXT)
-        self.assertEqual([names[int(n)] for n in places.groups()], ["Security", "Attacks", "Repair"]); self.assertNotRegex(TEXT, r"(setCurrentIndex|setTabIcon)\(\d")
+        names = re.findall(r'self\.tabs\.addTab\(.*"([A-Z]\w+)"\)$', TEXT, re.M); places = re.search(r"^APPLICATIONS_TAB, SECURITY_TAB, SPEED_TAB, ATTACKS_TAB, REPAIR_TAB = (\d), (\d), (\d), (\d), (\d)", TEXT, re.M)
+        self.assertEqual([names[int(n)] for n in places.groups()], ["Applications", "Security", "Speed", "Attacks", "Repair"]); self.assertEqual(names[0], "Home"); self.assertNotRegex(TEXT, r"(setCurrentIndex|setTabIcon)\(\d")
+
+    def test_home_page_opens_what_exists(self):
+        home = TEXT[TEXT.index("def welcome_page"):TEXT.index("def show_overview")]; names = re.findall(r'\("[\w-]+", "([A-Z][^"]+)", (?:\[|")', home); self.assertEqual(len(names), 16); self.assertEqual(len(set(names)), 16)
+        launch = TEXT[TEXT.index("def launch(self"):TEXT.index("def connect_phone")]
+        for word in re.findall(r'\("[\w-]+", "[^"]+", "(\w+)"\)', home): self.assertIn(f'command == "{word}"', launch)
+        for own in re.findall(r'f"\{OS_ID\}-([\w-]+)"', home): self.assertTrue((OVERLAY / f"bin/@OS_ID@-{own}").exists(), own)
+
+    def test_live_session_offers_the_installation_only(self):
+        summary = TEXT[TEXT.index("def show_summary"):TEXT.index("def steps(")]; self.assertLess(summary.index("if LIVE: return"), summary.index("self.status.show_result(")); self.assertIn('"Install", ["sudo", "-E", "calamares"]', TEXT)
+
+    def test_catalogue_is_read_when_the_page_is_opened(self):
+        page = TEXT[TEXT.index("def applications_page"):TEXT.index("def show_applications")]; self.assertNotIn("load_application_catalogue", page); self.assertIn("self.show_applications() if page == APPLICATIONS_TAB", TEXT); self.assertEqual(TEXT.count("application_package_status("), 2)  # its definition, and once in the background
+        self.assertNotRegex(TEXT[TEXT.index("def filter_applications"):TEXT.index("def about")], r"apt|pkexec|HELPER")  # it only opens Discover
+
+    def test_a_page_from_the_side_closes_the_search(self): self.assertIn("self.tabs.chosen.connect(self.search.clear)", TEXT)
 
     def test_infected_files(self):
         with tempfile.TemporaryDirectory() as d:

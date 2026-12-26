@@ -69,7 +69,7 @@ Every installed computer gets Evolution, LibreOffice, Okular, PDF tools, PDF Arr
 
 ### Paksa OS Center
 
-Paksa OS Center is the desktop's human-readable control and status hub. **One search box at the top finds every setting and tool.** Type a word that you would use yourself, such as “dark mode”, “wifi password”, “excel” or “delete junk files”: typing mistakes are fine. Each result says in one sentence what it does and has the button that opens it or turns it on.
+Paksa OS Center is the desktop's human-readable control and status hub. The home page shows at a glance how the computer is doing: protection, speed, attacks and backup. The panel at the side shows how many things need attention on each page. **One search box at the top finds every setting and tool.** Type a word that you would use yourself, such as “dark mode”, “wifi password”, “excel” or “delete junk files”: typing mistakes are fine. Each result says in one sentence what it does and has the button that opens it or turns it on.
 
 Its tabs cover:
 

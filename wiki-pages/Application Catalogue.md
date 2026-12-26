@@ -73,7 +73,7 @@ The first balanced-image pass moves HomeBank, GIMP, Kdenlive, OBS Studio, KRDC, 
 
 ## Paksa OS Center discovery status
 
-The Applications tab reads the packaged JSON catalogue and optional package allowlist. It rejects schema drift, invalid package identifiers, duplicate entries and entries outside the optional allowlist. Installed state is queried read-only through `dpkg-query`; an unavailable query is shown as unavailable rather than guessed. The Open KDE Discover action launches the existing package-management interface. The Center does not install, remove or update packages itself.
+The Applications page reads the packaged JSON catalogue and optional package allowlist. It rejects schema drift, invalid package identifiers, duplicate entries and entries outside the optional allowlist. Installed state is queried read-only through `dpkg-query`; an unavailable query is shown as unavailable rather than guessed. **Get** opens KDE Discover with a search for that app, **All apps** opens Discover, and **Details** shows publisher, licence, source, package and permissions. The Center does not install, remove or update packages itself.
 
 ## Security and trust requirements
 
