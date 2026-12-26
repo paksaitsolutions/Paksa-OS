@@ -348,4 +348,37 @@ class HardwareDiagnosticsTests(unittest.TestCase):
         self.assertIn("COOLING AND FAN DIAGNOSTICS", report)
 
 
+
+    def test_pci_inventory_parses_bound_and_unbound_devices(self):
+        output = ("00:1f.6 Ethernet controller [0200]: Intel Ethernet [8086:1234]\\n"
+                  "\\tSubsystem: Example\\n\\tKernel driver in use: e1000e\\n"
+                  "03:00.0 Network controller [0280]: Example WiFi [1234:5678]\\n"
+                  "\\tKernel modules: iwlwifi\\n")
+        completed = type("Result", (), {"returncode": 0, "stdout": output})()
+        with patch.object(HARDWARE.shutil, "which", return_value="/usr/bin/lspci"):
+            with patch.object(HARDWARE.subprocess, "run", return_value=completed):
+                result = HARDWARE.pci_device_inventory()
+        self.assertTrue(result["available"])
+        self.assertEqual(result["devices"][0]["category"], "network")
+        self.assertEqual(result["devices"][0]["driver"], "e1000e")
+        self.assertIsNone(result["devices"][1]["driver"])
+        report = HARDWARE.format_pci_device_inventory(result)
+        self.assertIn("Candidate modules: iwlwifi", report)
+        self.assertIn("not automatically faulty", report)
+        self.assertIn("does not load/unload modules", report)
+
+    def test_pci_inventory_handles_missing_tool_and_query_failure(self):
+        with patch.object(HARDWARE.shutil, "which", return_value=None):
+            unavailable = HARDWARE.pci_device_inventory()
+        self.assertFalse(unavailable["available"])
+        with patch.object(HARDWARE.shutil, "which", return_value="/usr/bin/lspci"):
+            with patch.object(HARDWARE.subprocess, "run", side_effect=HARDWARE.subprocess.TimeoutExpired("lspci", 8)):
+                failed = HARDWARE.pci_device_inventory()
+        self.assertFalse(failed["available"])
+
+    def test_hardware_report_includes_pci_diagnostics(self):
+        report = HARDWARE.format_hardware({"pci": {"available": True, "devices": []}})
+        self.assertIn("PCI DEVICES AND DRIVER DIAGNOSTICS", report)
+
+
 if __name__ == "__main__": unittest.main()
