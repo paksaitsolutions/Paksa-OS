@@ -40,10 +40,10 @@ class StartupDiagnosticsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             user=Path(directory)/"user"; system=Path(directory)/"system"
             user.mkdir(); system.mkdir()
-            (user/"enabled.desktop").write_text("[Desktop Entry]\\nType=Application\\nName=Clipboard Helper\\nExec=do-not-run\\n")
-            (user/"disabled.desktop").write_text("[Desktop Entry]\\nType=Application\\nName=Old Agent\\nHidden=true\\n")
-            (system/"enabled.desktop").write_text("[Desktop Entry]\\nType=Application\\nName=Lower Priority\\n")
-            (system/"system.desktop").write_text("[Desktop Entry]\\nType=Application\\nName=System Monitor\\nX-GNOME-Autostart-enabled=false\\n")
+            (user/"enabled.desktop").write_text("[Desktop Entry]\nType=Application\nName=Clipboard Helper\nExec=do-not-run\n")
+            (user/"disabled.desktop").write_text("[Desktop Entry]\nType=Application\nName=Old Agent\nHidden=true\n")
+            (system/"enabled.desktop").write_text("[Desktop Entry]\nType=Application\nName=Lower Priority\n")
+            (system/"system.desktop").write_text("[Desktop Entry]\nType=Application\nName=System Monitor\nX-GNOME-Autostart-enabled=false\n")
             entries=STARTUP.desktop_autostart_inventory([(str(user),"User"),(str(system),"System")])
         by_name={x["name"]:x for x in entries}
         self.assertTrue(by_name["Clipboard Helper"]["enabled"])
@@ -56,9 +56,9 @@ class StartupDiagnosticsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
             (root/"broken.desktop").write_text("not a desktop entry")
-            target=root/"target"; target.write_text("[Desktop Entry]\\nName=Target\\n")
+            target=root/"target"; target.write_text("[Desktop Entry]\nName=Target\n")
             (root/"linked.desktop").symlink_to(target)
-            (root/"too-large.desktop").write_text("[Desktop Entry]\\n"+"X"*33000)
+            (root/"too-large.desktop").write_text("[Desktop Entry]\n"+"X"*33000)
             entries=STARTUP.desktop_autostart_inventory([(directory,"User")])
         self.assertEqual(entries,[])
 
