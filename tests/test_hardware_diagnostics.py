@@ -444,7 +444,7 @@ class HardwareDiagnosticsTests(unittest.TestCase):
             mountinfo.write_text("36 25 8:1 / " + directory.replace(" ", "\\\\040") +
                                  " ro,relatime - ext4 /dev/sda1 rw\n")
             stats = type("Stats", (), {"f_blocks": 100, "f_frsize": 4096,
-                "f_bavail": 5, "f_bfree": 10, "f_files": 1000, "f_favail": 50})()
+                "f_bavail": 5, "f_bfree": 5, "f_files": 1000, "f_favail": 50})()
             with patch.object(HARDWARE.os, "statvfs", return_value=stats):
                 result = HARDWARE.filesystem_inventory(str(mountinfo))
         self.assertTrue(result["available"])
