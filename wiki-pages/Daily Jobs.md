@@ -204,3 +204,9 @@ What a rule can and cannot do:
 - It counts from the moment it is made or changed: files that were already there are left alone.
 - If a file cannot be checked for viruses, the user is told so, and the following steps are not done.
 - If the computer was off at the planned time, backups, sorting and check-ups follow up to 12 hours later. A message, an app or a screen lock follows at most half an hour later.
+
+## Bulk File Renamer
+
+Open **Daily jobs → Bulk File Renamer** to rename a group of files in one folder. Choose a folder, then optionally replace text in filenames, add a prefix or suffix, or add sequential numbers. File extensions are preserved unless the user explicitly selects **Include file extensions in text replacement**.
+
+The tool is preview-first: it lists every old and new name before the user confirms. It only handles regular files directly inside the chosen folder (no recursive traversal), skips folders and symbolic links, limits each operation to 500 files, rejects duplicate or occupied destinations, and checks that each source file has not changed since preview. It never runs shell commands or overwrites an existing destination. The last operation can be undone if the renamed files are still unchanged and their original names remain available.
