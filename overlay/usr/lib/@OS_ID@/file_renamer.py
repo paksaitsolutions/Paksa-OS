@@ -8,7 +8,6 @@ import stat
 
 MAX_FILES = 500
 MAX_TEXT = 160
-_NAME_RE = re.compile(r"[^/\\x00]+")
 
 
 def _valid_text(value, field):
