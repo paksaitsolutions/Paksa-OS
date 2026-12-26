@@ -67,6 +67,34 @@ class HardwareDiagnosticsTests(unittest.TestCase):
         result = HARDWARE.power_source_inventory("/path/missing")
         self.assertFalse(result["available"])
 
+
+    def test_cpu_performance_inventory_reports_frequency_and_thermal_zones(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "cpu"
+            policy = root / "cpufreq" / "policy0"; policy.mkdir(parents=True)
+            for key, value in {"scaling_cur_freq": "2400000", "scaling_min_freq": "800000",
+                               "scaling_max_freq": "4200000", "scaling_governor": "schedutil"}.items():
+                (policy / key).write_text(value)
+            thermal = Path(directory) / "thermal" / "thermal_zone0"; thermal.mkdir(parents=True)
+            (thermal / "type").write_text("x86_pkg_temp")
+            (thermal / "temp").write_text("72000")
+            result = HARDWARE.cpu_performance_inventory(str(root), str(thermal.parent))
+        self.assertEqual(result["policies"][0]["current_mhz"], 2400.0)
+        self.assertEqual(result["policies"][0]["maximum_mhz"], 4200.0)
+        self.assertEqual(result["thermal_zones"][0]["celsius"], 72.0)
+        report = HARDWARE.format_cpu_performance_inventory(result)
+        self.assertIn("schedutil", report)
+        self.assertIn("does not change governors", report)
+
+    def test_cpu_performance_inventory_handles_unavailable_telemetry(self):
+        result = HARDWARE.cpu_performance_inventory("/missing/cpu", "/missing/thermal")
+        self.assertFalse(result["available"])
+        self.assertIn("telemetry are unavailable", HARDWARE.format_cpu_performance_inventory(result))
+
+    def test_hardware_report_includes_cpu_performance_diagnostics(self):
+        report = HARDWARE.format_hardware({"cpu_performance": {"available": True, "policies": [], "thermal_zones": []}})
+        self.assertIn("CPU PERFORMANCE AND THERMAL TELEMETRY", report)
+
     def test_temperature_sensor_thresholds(self):
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory) / "hwmon0"; base.mkdir()
