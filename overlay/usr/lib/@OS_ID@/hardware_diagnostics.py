@@ -126,6 +126,59 @@ def format_power_source_inventory(result):
     return "\\n".join(lines)
 
 
+
+def cpu_performance_inventory(root="/sys/devices/system/cpu", thermal_root="/sys/class/thermal"):
+    """Read CPU frequency policy and thermal-zone telemetry without changing performance settings."""
+    policies = []
+    try: names = sorted(os.listdir(root))
+    except OSError: names = []
+    for name in names:
+        if not re.fullmatch(r"cpufreq/policy[0-9]+", name): continue
+        base = os.path.join(root, name)
+        current = read_int(os.path.join(base, "scaling_cur_freq"))
+        minimum = read_int(os.path.join(base, "scaling_min_freq"))
+        maximum = read_int(os.path.join(base, "scaling_max_freq"))
+        governor = read_text(os.path.join(base, "scaling_governor"), 80)
+        policies.append({"policy": name.rsplit("/", 1)[-1],
+                         "current_mhz": round(current / 1000, 1) if current and current > 0 else None,
+                         "minimum_mhz": round(minimum / 1000, 1) if minimum and minimum > 0 else None,
+                         "maximum_mhz": round(maximum / 1000, 1) if maximum and maximum > 0 else None,
+                         "governor": governor[:80] or None})
+        if len(policies) >= 32: break
+    zones = []
+    try: zone_names = sorted(os.listdir(thermal_root))
+    except OSError: zone_names = []
+    for name in zone_names:
+        if not re.fullmatch(r"thermal_zone[0-9]+", name): continue
+        base = os.path.join(thermal_root, name)
+        raw = read_int(os.path.join(base, "temp"))
+        if raw is None or raw < -40000 or raw > 200000: continue
+        kind = read_text(os.path.join(base, "type"), 80) or "unknown"
+        zones.append({"zone": name, "type": kind[:80], "celsius": round(raw / 1000, 1)})
+        if len(zones) >= 32: break
+    return {"available": bool(policies or zones), "policies": policies, "thermal_zones": zones}
+
+
+def format_cpu_performance_inventory(result):
+    result = result if isinstance(result, dict) else {}
+    lines = ["CPU PERFORMANCE AND THERMAL TELEMETRY"]
+    if not result.get("available"):
+        return "\\n".join(lines + ["  CPU frequency and thermal telemetry are unavailable."])
+    policies = result.get("policies", [])
+    if not policies: lines.append("  CPU frequency policies are not exposed by this kernel or platform.")
+    for item in policies:
+        current = "{} MHz".format(item["current_mhz"]) if item.get("current_mhz") is not None else "current frequency unavailable"
+        limits = "{}–{} MHz".format(item["minimum_mhz"], item["maximum_mhz"]) if item.get("minimum_mhz") is not None and item.get("maximum_mhz") is not None else "frequency limits unavailable"
+        lines.append("  {} · {} · {} · governor: {}".format(item.get("policy", "CPU policy"), current, limits, item.get("governor") or "unknown"))
+    zones = result.get("thermal_zones", [])
+    if not zones: lines.append("  No readable thermal zones; this does not prove a cooling fault.")
+    for item in zones:
+        lines.append("  {} ({}) · {} °C".format(item.get("zone", "thermal zone"), item.get("type", "unknown"), item.get("celsius", "unknown")))
+    lines += ["  Low frequency can be normal at idle or under a power-saving governor.",
+              "  Paksa reports current kernel telemetry only; it does not change governors, clock limits or thermal policy."]
+    return "\\n".join(lines)
+
+
 def temperatures(root="/sys/class/hwmon"):
     readings = []
     try: devices = sorted(os.listdir(root))
@@ -819,7 +872,7 @@ def format_hardware(result):
     for item in result.get("batteries", []):
         lines.append("  {} · {}% · {}".format(item["name"], item.get("capacity_percent", "unknown"), item["status"]))
         lines.append("    Estimated capacity wear: {}{}".format(str(item["wear_percent"]) + "%" if item["wear_percent"] is not None else "not reported by firmware", " · review battery replacement" if item["health"] == "warning" else ""))
-    lines += ["", format_power_source_inventory(result.get("power_sources", {})), "", "TEMPERATURE SENSORS"]
+    lines += ["", format_power_source_inventory(result.get("power_sources", {})), "", format_cpu_performance_inventory(result.get("cpu_performance", {})), "", "TEMPERATURE SENSORS"]
     if not result.get("temperatures"): lines.append("  No readable temperature sensors found; this does not prove a cooling fault.")
     for item in result.get("temperatures", []):
         lines.append("  {} / {}: {} °C{}".format(item["device"], item["sensor"], item["celsius"], " · HIGH TEMPERATURE" if item["health"] == "warning" else " · elevated" if item["health"] == "notice" else ""))
