@@ -14,6 +14,8 @@ For cloud-assisted defensive interpretation, the user can explicitly ask **analy
 
 Use the exact local command **review security alerts** to inspect the latest personal alerts without a cloud request. For frozen processes, use Paksa OS Center → **Attacks**; Paksa AI does not make stop/continue decisions.
 
+The button at the top left always says who answers: **Private AI** (nothing leaves this computer) or an online service. Click it to change that. Added files, voice and everything else are in the menus **Add**, **Voice**, **Tools** and **⋮**.
+
 ## Three ways to use Paksa AI
 
 ### Local assistance
@@ -35,12 +37,12 @@ Type `help` in Paksa AI to view commands supported by the installed build. Local
 
 ### Private AI
 
-Choose **Private AI** at the top of the window and press **Install**. The size that suits your computer is already chosen. After the download you can ask anything, without an account and without internet, and what you type stays on your computer.
+Click the button at the top left (**Choose an AI**), choose **Private AI, on this computer** and press **Install**. The size that suits your computer is already chosen. After the download you can ask anything, without an account and without internet, and what you type stays on your computer.
 
 - The first answer after opening takes longest. Press **Stop** to end a long answer.
 - It can't see pictures and knows nothing about recent events. It can be wrong, so check what matters.
 - To use it on a computer without internet, get the model file from another computer that has it (`~/.local/share/paksa-ai/models`) and choose **Use a file**. A file that was changed is refused.
-- **Private AI → Remove** frees the space again.
+- **Install or change the private AI → Remove** in the same menu frees the space again.
 
 ### Optional cloud AI
 
@@ -92,6 +94,8 @@ Document extraction happens locally. Source files are not modified. Scanned PDFs
 
 ## Voice
 
+Everything about voice is in the **Voice** menu below the message box.
+
 - **Record voice:** records from the default Linux input, transcribes with the configured OpenAI service and places text in the composer for review.
 - **Voice conversation:** starts a persistent Realtime session after explicit user action. Microphone audio streams while the session is active; the user can mute, resume or end it.
 - **Read aloud:** generates speech for the latest answer only when requested. Playback can be stopped.
@@ -102,11 +106,11 @@ Microphone capture does not begin until the user starts the relevant workflow. V
 
 **Assistant Memory** is a user-managed local note store: up to 30 notes of 1,000 characters each. Notes are not inferred or saved automatically. They are included in cloud requests as context, not in local-only OS commands. Do not store secrets or credentials.
 
-**Conversation auto-save** is optional and off by default. When enabled, bounded text-only sessions are saved locally with owner-only permissions and atomic replacement. Attachments are not saved with sessions. Disabling auto-save stops future writes; it does not automatically delete existing session files.
+**⋮ → Save conversations** is optional and off by default. When enabled, bounded text-only sessions are saved locally with owner-only permissions and atomic replacement. Attachments are not saved with sessions. Disabling auto-save stops future writes; it does not automatically delete existing session files.
 
-**Plan task** asks cloud AI for an ordered plan with dependencies, inputs, outputs, risks and completion checks. Planning does not execute actions or modify files. A plan can be saved as Markdown.
+**Tools → Plan what I typed** asks the AI for an ordered plan with dependencies, inputs, outputs, risks and completion checks. Planning does not execute actions or modify files. A plan can be saved as Markdown.
 
-**Task checklist** is a local workspace for one active task, with title, objective, next action, status and up to 50 manually authored steps. Task context is not included in cloud requests unless the user explicitly enables that option. Checklist notes never authorize actions.
+**Tools → Task checklist** is a local workspace for one active task, with title, objective, next action, status and up to 50 manually authored steps. Task context is not included in cloud requests unless the user explicitly enables that option. Checklist notes never authorize actions.
 
 ## Security check
 

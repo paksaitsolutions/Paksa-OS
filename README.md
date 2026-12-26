@@ -172,7 +172,7 @@ Each result is a new file, and nothing is sent anywhere. Files are opened locked
 
 Paksa AI is a native Python/PyQt6 application. Its local mode can launch allowlisted apps, inspect selected system status, check available package updates without installing them, adjust supported desktop controls, toggle Wi-Fi/Bluetooth, lock the screen and perform guarded file operations.
 
-**The private AI answers anything without an account, and nothing leaves the computer.** Choose **Private AI** in Paksa AI and press Install. It suggests the size that suits the computer:
+**The private AI answers anything without an account, and nothing leaves the computer.** Click **Choose an AI** at the top of Paksa AI, choose the private AI and press Install. It suggests the size that suits the computer:
 
 | Size | Download | Needs | Good for |
 | --- | --- | --- | --- |
@@ -194,6 +194,10 @@ Its cloud mode is optional. Users can use the ChatGPT sign-in integration when e
 **It looks for faults itself.** Ask “check my computer”, “why is my internet slow?”, “my printer doesn't work” or “am I hacked?”. Paksa AI checks internet, security, speed, disk, start-up, updates, sound, screen, battery, printer, Bluetooth and scanner on the computer, and answers in plain words what is wrong and what to do. This needs no account, only reads, and uses no AI service.
 
 **Answers made on the computer stay there.** Check-ups, security alerts and found file names are never sent along when you later ask a cloud AI something. If you choose “analyze security alerts”, that question does send the alerts.
+
+![Paksa AI](docs/images/paksa-ai.png)
+
+**A calm window.** One box to type in, and a button at the top that always says who answers: this computer or an online service. Files, voice, tools and history are in four menus, and examples show what to ask.
 
 Paksa AI supports:
 - Multi-turn streamed text chat using the OpenAI Responses API.

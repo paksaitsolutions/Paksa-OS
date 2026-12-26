@@ -30,15 +30,16 @@ from script_review import format_script_report, review_script_file
 from local_provider import build_ollama_payload, list_local_models, recommend_local_model
 
 import private_ai
+from chat_view import Attached, Transcript
 import keyring
 from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, QPoint, QProcess, QRect, QSettings, QSize, QThread, QTimer, Qt, QUrl, pyqtSignal, pyqtSlot
 from PyQt6.QtDBus import QDBusConnection, QDBusInterface, QDBusMessage
-from PyQt6.QtGui import QDesktopServices, QImageReader, QPixmap
+from PyQt6.QtGui import QAction, QActionGroup, QDesktopServices, QIcon, QImageReader, QKeySequence, QPixmap
 from PyQt6.QtWidgets import (
     QApplication, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout,
     QFileDialog, QLabel, QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit,
     QPushButton, QVBoxLayout, QWidget, QComboBox, QTextEdit, QCheckBox, QInputDialog, QProgressDialog,
-    QLayout, QListWidget, QListWidgetItem
+    QLayout, QListWidget, QListWidgetItem, QMenu, QToolButton
 )
 import websocket
 import jwt
@@ -1651,7 +1652,7 @@ class SettingsDialog(QDialog):
         form.addRow('', self.refresh_models_button)
         form.addRow('', self.recommendation)
         note = QLabel(
-            'The private AI needs no account and sends nothing anywhere: install it with the “Private AI” button. '
+            'The private AI needs no account and sends nothing anywhere: install it with the button at the top left. '
             'Cloud requests use your eligible ChatGPT sign-in or personal OpenAI API key. '
             'Local mode connects only to Ollama at 127.0.0.1:11434; it does not send prompts to OpenAI. '
             'Ollama and a model must be installed separately. Paksa AI does not download models or expose a remote Ollama URL.'
@@ -1693,6 +1694,8 @@ class SettingsDialog(QDialog):
             secure_keyring()
             keyring.set_password(KEYRING_SERVICE, KEYRING_USERNAME, api_key)
         settings = QSettings('PaksaIT', 'PaksaAI')
+        if api_key:
+            settings.setValue('api_key_saved', True)
         settings.setValue('provider', provider)
         settings.setValue('model', model)
         settings.setValue('local_model', local_model)
@@ -3179,7 +3182,8 @@ class PromptEdit(QPlainTextEdit):
     sendRequested = pyqtSignal()
 
     def keyPressEvent(self, event):
-        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+        """Enter sends, Shift+Enter starts a new line."""
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and not event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
             self.sendRequested.emit()
             return
         super().keyPressEvent(event)
@@ -3420,9 +3424,8 @@ class MainWindow(QMainWindow):
         self.playback_timer = QTimer(self)
         self.playback_timer.setInterval(250)
         self.playback_timer.timeout.connect(self.check_playback)
-        self.transcript = QPlainTextEdit()
-        self.transcript.setReadOnly(True)
-        self.transcript.setPlaceholderText('Your conversation will appear here. Chats are not saved by Paksa AI.')
+        self.transcript = Transcript()
+        self.transcript.setAccessibleName('Conversation')
         self.prompt = PromptEdit()
         self.work_mode_selector = QComboBox()
         self.work_mode_selector.addItems(list(WORK_MODES.keys()))
@@ -3431,104 +3434,26 @@ class MainWindow(QMainWindow):
             self.work_mode_selector.setCurrentText(saved_work_mode)
         self.work_mode_selector.setToolTip('Choose the kind of work Paksa AI should specialize in for your next request.')
         self.work_mode_selector.currentTextChanged.connect(lambda value: QSettings('PaksaIT', 'PaksaAI').setValue('work_mode', value))
-        self.prompt.setPlaceholderText('Try: check my computer · why is my internet slow? · open Downloads · find files named invoice · make it louder')
-        self.prompt.setMaximumHeight(110)
-        self.send_button = QPushButton('Send')
+        self.prompt.setPlaceholderText('Ask anything, or say what to do: check my computer · open Downloads · make it louder')
+        self.prompt.setAccessibleName('Your message')
+        self.prompt.setMaximumHeight(90)
+        self.send_button = QPushButton(QIcon.fromTheme('document-send'), 'Send')
+        self.send_button.setToolTip('Enter sends. Shift+Enter starts a new line.')
         self.send_button.clicked.connect(self.send_message)
-        self.plan_button = QPushButton('Plan task')
-        self.plan_button.setToolTip('Ask Paksa AI to produce a structured, step-by-step plan. Planning does not execute actions.')
-        self.plan_button.clicked.connect(lambda: self.send_message(planning=True))
-        self.save_plan_button = QPushButton('Save plan')
-        self.save_plan_button.setToolTip('Save the latest completed task plan as a Markdown file.')
-        self.save_plan_button.setEnabled(False)
-        self.save_plan_button.clicked.connect(self.save_plan)
-        self.checklist_button = QPushButton('Task checklist')
-        self.checklist_button.setToolTip('Create and track a user-authored checklist. Checklist steps do not execute actions.')
-        self.checklist_button.clicked.connect(self.open_task_checklist)
         self.last_plan_text = ''
         self.pending_plan_request = False
-        self.file_tools_button = QPushButton('File tools')
-        self.file_tools_button.setToolTip('Create folders, rename or move files, and delete files with confirmation. Limited to your home folder.')
-        self.file_tools_button.clicked.connect(self.open_file_tools)
-        self.memory_button = QPushButton('Memory')
-        self.memory_button.setToolTip('Review, edit, add or delete local assistant memory notes.')
-        self.memory_button.clicked.connect(self.open_memory)
-        self.knowledge_button = QPushButton('Knowledge')
-        self.knowledge_button.setToolTip('Manage searchable local documents and project spaces; cloud sharing is off by default.')
-        self.knowledge_button.clicked.connect(self.open_knowledge_library)
-        self.conversation_history_button = QPushButton('Conversation history')
-        self.conversation_history_button.setToolTip('Search, restore or delete locally auto-saved conversations.')
-        self.conversation_history_button.clicked.connect(self.open_conversation_history)
-        self.script_review_button = QPushButton('Review script')
-        self.script_review_button.setToolTip('Inspect a selected script without executing it; includes heuristic checks and optional ClamAV scanning.')
-        self.script_review_button.clicked.connect(self.open_script_review)
-        self.action_history_button = QPushButton('Action history')
-        self.action_history_button.setToolTip('Review local action requests, approvals, declines and handler outcomes.')
-        self.action_history_button.clicked.connect(self.open_action_history)
-        self.workflows_button = QPushButton('Workflows')
-        self.workflows_button.setToolTip('Create and run approved desktop workflows using allowlisted applications.')
-        self.workflows_button.clicked.connect(self.open_workflows)
-        self.private_button = QPushButton('Private AI')
-        self.private_button.setToolTip('An AI that runs on this computer: no account, and nothing you type leaves it.')
-        self.private_button.clicked.connect(self.open_private_ai)
         self.stop_button = QPushButton('Stop')
         self.stop_button.setToolTip('Stop this answer')
         self.stop_button.clicked.connect(lambda: self.worker and self.worker.requestInterruption())
         self.stop_button.hide()
         self.offered_private = False
         self.warming = False
-        self.settings_button = QPushButton('Settings')
-        self.settings_button.clicked.connect(self.open_settings)
-        self.new_chat_button = QPushButton('New chat')
-        self.new_chat_button.clicked.connect(self.new_chat)
-        self.export_button = QPushButton('Export chat')
-        self.export_button.clicked.connect(self.export_chat)
-        self.resume_button = QPushButton('Resume chat')
-        self.resume_button.setToolTip('Restore a previously exported JSON conversation. Attachments are not restored.')
-        self.resume_button.clicked.connect(self.resume_chat)
         self.auto_save_enabled = QSettings('PaksaIT', 'PaksaAI').value('auto_save_conversations', False, type=bool)
-        self.auto_save_button = QPushButton()
-        self.auto_save_button.clicked.connect(self.toggle_auto_save)
-        self.update_auto_save_button()
-        self.image_button = QPushButton('Attach image')
-        self.image_button.clicked.connect(self.attach_image)
-        self.screen_button = QPushButton('Capture screen')
-        self.screen_button.setToolTip('Capture a screen image for review. Nothing is sent until you explicitly send your message.')
-        self.screen_button.clicked.connect(self.capture_screen)
-        self.pdf_button = QPushButton('Attach PDF')
-        self.pdf_button.clicked.connect(self.attach_pdf)
-        self.clipboard_button = QPushButton('Use copied text')
-        self.clipboard_button.setToolTip('Review text copied from any application and attach it as context for your next message.')
-        self.clipboard_button.clicked.connect(self.attach_clipboard_text)
-        self.office_button = QPushButton('Attach Office file')
-        self.office_button.setToolTip('Analyse Excel, Word, PowerPoint, LibreOffice Writer, Calc, Impress, Draw and Math files, plus CSV/TSV data.')
-        self.office_button.clicked.connect(self.attach_office_document)
-        self.workspace_button = QPushButton('Select app window')
-        self.workspace_button.setToolTip('Choose a window with KDE’s picker and review its application name and title before attaching them.')
-        self.workspace_button.clicked.connect(self.select_workspace_window)
-        self.window_capture_button = QPushButton('Capture app window')
-        self.window_capture_button.setToolTip('Use the desktop permission dialog to select one application window, then review its screenshot before attaching.')
-        self.window_capture_button.clicked.connect(self.capture_app_window)
-        self.voice_button = QPushButton('Record voice')
-        self.voice_button.setToolTip('Record speech, transcribe it, then review the text before sending.')
-        self.voice_button.clicked.connect(self.toggle_voice_input)
-        self.conversation_voice_button = QPushButton('Voice conversation')
-        self.conversation_voice_button.setToolTip('Start a live microphone stream. Automatic speech detection creates turns; speaking while Paksa AI talks interrupts playback.')
-        self.conversation_voice_button.clicked.connect(self.toggle_voice_conversation)
-        self.end_voice_session_button = QPushButton('End voice session')
-        self.end_voice_session_button.setEnabled(False)
-        self.end_voice_session_button.clicked.connect(self.end_voice_session)
-        self.read_aloud_button = QPushButton('Read aloud')
-        self.read_aloud_button.setToolTip('Generate and play an AI-generated spoken version of the latest Paksa AI response.')
-        self.read_aloud_button.clicked.connect(self.read_aloud)
-        self.stop_audio_button = QPushButton('Stop audio')
-        self.stop_audio_button.setEnabled(False)
-        self.stop_audio_button.clicked.connect(self.stop_audio)
-        self.voice_selector = QComboBox()
-        self.voice_selector.addItems(['marin', 'cedar', 'alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse'])
-        self.voice_selector.setCurrentText(QSettings('PaksaIT', 'PaksaAI').value('tts_voice', 'marin'))
-        self.voice_selector.currentTextChanged.connect(lambda value: QSettings('PaksaIT', 'PaksaAI').setValue('tts_voice', value))
-        self.pending_attachments = []
+        self.attached_button = QPushButton()
+        self.attached_button.setToolTip('Goes along with your next message. Click to take it away again.')
+        self.attached_button.hide()
+        self.pending_attachments = Attached(self.show_attached)
+        self.attached_button.clicked.connect(lambda: self.pending_attachments.clear())
         self.workspace_process = None
         self.window_capture_bus = None
         self.window_capture_call_process = None
@@ -3542,89 +3467,303 @@ class MainWindow(QMainWindow):
         self.workspace_timeout.timeout.connect(self._workspace_window_timed_out)
         self.status = QLabel('Ready')
         self.status.setWordWrap(True)
-        top = WrappingRow()
-        top.addWidget(QLabel('<b>Paksa AI</b>'))
-        top.addWidget(self.new_chat_button)
-        top.addWidget(self.export_button)
-        top.addWidget(self.resume_button)
-        top.addWidget(self.auto_save_button)
-        top.addWidget(self.file_tools_button)
-        top.addWidget(self.workflows_button)
-        top.addWidget(self.action_history_button)
-        top.addWidget(self.memory_button)
-        top.addWidget(self.knowledge_button)
-        top.addWidget(self.conversation_history_button)
-        top.addWidget(self.script_review_button)
-        top.addWidget(self.private_button)
-        top.addWidget(self.settings_button)
-        bottom = WrappingRow()
-        bottom.addWidget(QLabel('Work mode'))
-        bottom.addWidget(self.work_mode_selector)
-        bottom.addWidget(self.image_button)
-        bottom.addWidget(self.screen_button)
-        bottom.addWidget(self.pdf_button)
-        bottom.addWidget(self.office_button)
-        bottom.addWidget(self.clipboard_button)
-        bottom.addWidget(self.workspace_button)
-        bottom.addWidget(self.window_capture_button)
-        bottom.addWidget(self.voice_button)
-        bottom.addWidget(self.conversation_voice_button)
-        bottom.addWidget(self.end_voice_session_button)
-        bottom.addWidget(self.read_aloud_button)
-        bottom.addWidget(self.voice_selector)
-        bottom.addWidget(self.stop_audio_button)
-        bottom.addWidget(self.plan_button)
-        bottom.addWidget(self.save_plan_button)
-        bottom.addWidget(self.checklist_button)
-        send_row = QHBoxLayout()
-        send_row.addWidget(self.status, 1)
-        send_row.addWidget(self.stop_button)
-        send_row.addWidget(self.send_button)
-        self.prompt.textChanged.connect(self.warm_up)
-        layout = QVBoxLayout()
-        layout.addLayout(top)
-        layout.addWidget(self.transcript, 1)
-        layout.addWidget(self.prompt)
-        layout.addLayout(send_row)
-        layout.addLayout(bottom)
-        root = QWidget()
-        root.setLayout(layout)
-        self.setCentralWidget(root)
-        self.prompt.sendRequested.connect(self.send_message)
         self.chatgpt_profile = QSettings('PaksaIT', 'PaksaAI').value('chatgpt_profile', {})
         if isinstance(self.chatgpt_profile, str):
             try:
                 self.chatgpt_profile = json.loads(self.chatgpt_profile)
             except json.JSONDecodeError:
                 self.chatgpt_profile = {}
+        self.build_menus()
+        top = QHBoxLayout()
+        top.addWidget(self.source_button)
+        top.addStretch(1)
+        for button in self.top_buttons:
+            top.addWidget(button)
+        self.ideas = QWidget()   # for whoever does not know what to ask. Gone after the first question
+        ideas = WrappingRow()
+        self.ideas.setLayout(ideas)
+        for text, start, send in (
+            ('Check my computer', 'Check my computer', True), ('Why is my internet slow?', 'Why is my internet slow?', True),
+            ('Write an email', 'Write a short, polite email to … about …', False), ('Explain something', 'Explain in simple words: ', False),
+            ('Automate a job', 'When a PDF arrives in Downloads, move it to Documents', False), ('What can you do?', 'help', True)):
+            idea = QPushButton(text)
+            idea.clicked.connect(lambda _, start=start, send=send: self.use_idea(start, send))
+            ideas.addWidget(idea)
+        send_row = QHBoxLayout()
+        for button in self.composer_buttons:
+            send_row.addWidget(button)
+        send_row.addStretch(1)
+        send_row.addWidget(self.stop_button)
+        send_row.addWidget(self.send_button)
+        busy_row = WrappingRow()
+        busy_row.addWidget(self.attached_button)
+        for button in self.busy_buttons:
+            busy_row.addWidget(button)
+        self.prompt.textChanged.connect(self.warm_up)
+        layout = QVBoxLayout()
+        layout.addLayout(top)
+        layout.addWidget(self.transcript, 1)
+        layout.addWidget(self.ideas)
+        layout.addWidget(self.status)
+        layout.addLayout(busy_row)
+        layout.addWidget(self.prompt)
+        layout.addLayout(send_row)
+        root = QWidget()
+        root.setLayout(layout)
+        self.setCentralWidget(root)
+        self.prompt.setFocus()
+        self.prompt.sendRequested.connect(self.send_message)
         self.chatgpt_signin_worker = None
-        self.chatgpt_signin_button = QPushButton('Continue with ChatGPT')
-        self.chatgpt_signin_button.clicked.connect(self.toggle_chatgpt_signin)
-        self.open_chatgpt_button = QPushButton('Open ChatGPT Free')
-        self.open_chatgpt_button.clicked.connect(lambda: QDesktopServices.openUrl(QUrl('https://chatgpt.com/')))
-        self.chatgpt_account_label = QLabel('Free local assistant')
-        self.manage_usage_button = QPushButton('Manage usage')
-        self.manage_usage_button.clicked.connect(lambda: QDesktopServices.openUrl(QUrl('https://chatgpt.com/settings/usage')))
-        self.manage_usage_button.setVisible(False)
         if self.chatgpt_profile.get('client_id'):
             self.chatgpt_signin_button.setText('Disconnect ChatGPT')
             self.chatgpt_account_label.setText(('ChatGPT plan connected: ' if self.chatgpt_profile.get('sharing') else 'ChatGPT signed in: ') + self.chatgpt_profile.get('email', 'account'))
             self.manage_usage_button.setVisible(bool(self.chatgpt_profile.get('sharing')))
-        account_row = QHBoxLayout()
-        account_row.addWidget(self.chatgpt_signin_button)
-        account_row.addWidget(self.open_chatgpt_button)
-        self.chatgpt_account_label.setWordWrap(True)
-        account_row.addWidget(self.chatgpt_account_label, 1)
-        account_row.addWidget(self.manage_usage_button)
-        layout.insertLayout(1, account_row)
-        self.append('Paksa AI', 'Welcome to Paksa AI. Type “help” to see what I can do. ' + (
-            'Ask me anything: the private AI answers on this computer, and nothing leaves it.' if self.uses_private() else
-            'For questions about anything, install the private AI (no account, and nothing leaves this computer), connect ChatGPT or add your own API key.'))
+        self.show_source()
+        self.append('Paksa AI', 'Hello! I can check and control this computer, and set up automations. ' + (
+            'Ask me anything else too: the private AI answers on this computer, and nothing leaves it.' if self.uses_private() else
+            'To ask me anything else, click “' + self.source_button.text() + '” at the top and choose who answers. The private AI needs no account, and nothing leaves this computer.'
+            if not self.source_button.property('online') else 'Ask me anything else too. Those questions go to the online service shown at the top.'))
         self.restore_auto_saved_session()
 
 
+    def action(self, name, text, icon, work, tip='', keys=''):
+        """One entry of a menu. It keeps the name of the button that it once was."""
+        entry = QAction(QIcon.fromTheme(icon), text, self)
+        entry.setToolTip(tip or text)
+        entry.triggered.connect(lambda _: work())
+        if keys:
+            entry.setShortcut(QKeySequence(keys))
+            self.addAction(entry)
+        setattr(self, name, entry)
+        return entry
+
+    def menu(self, text, icon, tip, *parts):
+        """A button with a menu. None is a line between two groups, and a text is the title of a group."""
+        button, menu = QToolButton(), QMenu(self)
+        menu.setToolTipsVisible(True)
+        for part in parts:
+            if part is None:
+                menu.addSeparator()
+            elif isinstance(part, str):
+                menu.addSection(part)
+            elif isinstance(part, QMenu):
+                menu.addMenu(part)
+            else:
+                menu.addAction(part)
+        button.setMenu(menu)
+        button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        return self.dress(button, text, icon, tip)
+
+    def dress(self, button, text, icon, tip):
+        button.setIcon(QIcon.fromTheme(icon))
+        button.setText(text)
+        button.setToolTip(tip)
+        button.setAccessibleName(text or tip)
+        button.setAutoRaise(True)
+        button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon if text else Qt.ToolButtonStyle.ToolButtonIconOnly)
+        return button
+
+    def choice(self, title, options, chosen, picked):
+        """A menu of which one is ticked."""
+        menu, group = QMenu(title, self), QActionGroup(self)
+        for option in options:
+            entry = menu.addAction(option)
+            entry.setCheckable(True)
+            entry.setChecked(option == chosen)
+            group.addAction(entry)
+        group.triggered.connect(lambda entry: picked(entry.text()))
+        menu.currentText = lambda: next((entry.text() for entry in group.actions() if entry.isChecked()), chosen)
+        return menu
+
+    def shown_while(self, entry, needed):
+        """A button that is there only while it is needed, such as “Stop audio”."""
+        button = QToolButton()
+        button.setDefaultAction(entry)
+        button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        show = lambda: button.setVisible(bool(needed()))
+        entry.changed.connect(show)
+        show()
+        return button
+
+    def build_menus(self):
+        """Everything that is not needed for every question is in one of these menus."""
+        do = self.action
+        settings = QSettings('PaksaIT', 'PaksaAI')
+        # Who answers, and so where a question goes
+        self.answer_private = do('use_private', 'Private AI, on this computer', 'security-high', self.choose_private, 'No account, and nothing you type leaves this computer.')
+        self.answer_online = do('use_online', 'ChatGPT or OpenAI, online', 'internet-web-browser', self.choose_online, 'Knows more, but what you send goes to OpenAI.')
+        self.answer_ollama = do('use_ollama', 'Ollama, on this computer', 'computer', lambda: self.choose_source('ollama'), 'For people who run their own models.')
+        who = QActionGroup(self)
+        who.setExclusionPolicy(QActionGroup.ExclusionPolicy.ExclusiveOptional)
+        for entry in (self.answer_private, self.answer_online, self.answer_ollama):
+            entry.setCheckable(True)
+            who.addAction(entry)
+        self.chatgpt_account_label = QAction('Free local assistant', self)
+        self.chatgpt_account_label.setEnabled(False)
+        self.source_button = self.menu('', 'security-high', '', 'Who answers', self.answer_private, self.answer_online, self.answer_ollama, 'Set up',
+            do('private_button', 'Install or change the private AI…', 'download', self.open_private_ai, 'An AI that runs on this computer: no account, and nothing you type leaves it.'),
+            do('chatgpt_signin_button', 'Continue with ChatGPT', 'im-user', self.toggle_chatgpt_signin),
+            do('manage_usage_button', 'Manage ChatGPT usage', 'view-statistics', lambda: QDesktopServices.openUrl(QUrl('https://chatgpt.com/settings/usage'))),
+            do('open_chatgpt_button', 'Open the ChatGPT website', 'internet-web-browser', lambda: QDesktopServices.openUrl(QUrl('https://chatgpt.com/'))),
+            do('settings_button', 'API key and models…', 'configure', self.open_settings), None, self.chatgpt_account_label)
+        self.manage_usage_button.setVisible(False)
+        new = QToolButton()
+        new.setDefaultAction(do('new_chat_button', 'New chat', 'document-new', self.new_chat, 'Start a new conversation (Ctrl+N)', 'Ctrl+N'))
+        self.dress(new, 'New chat', 'document-new', 'Start a new conversation (Ctrl+N)')
+        self.top_buttons = [new,
+            self.menu('Tools', 'configure', 'Files, plans and what Paksa AI knows about you', 'Files and jobs',
+                do('file_tools_button', 'File tools…', 'folder', self.open_file_tools, 'Create folders, rename or move files, and delete files with confirmation. Limited to your home folder.'),
+                do('workflows_button', 'Workflows…', 'system-run', self.open_workflows, 'Open several apps at once, for example everything you need in the morning.'),
+                do('script_review_button', 'Check a script…', 'document-preview', self.open_script_review, 'Looks at a script without running it, and can scan it for viruses.'), 'Plans',
+                do('plan_button', 'Plan what I typed', 'view-task', lambda: self.send_message(planning=True), 'Makes a step-by-step plan of the text in the box. It does not carry anything out.'),
+                do('save_plan_button', 'Save plan…', 'document-save', self.save_plan, 'Save the latest completed task plan as a Markdown file.'),
+                do('checklist_button', 'Task checklist…', 'checkmark', self.open_task_checklist, 'Create and track your own checklist. Its steps do not carry anything out.'), 'What Paksa AI may use',
+                do('memory_button', 'Memory…', 'user-identity', self.open_memory, 'Review, edit, add or delete what Paksa AI remembers about you.'),
+                do('knowledge_button', 'Knowledge…', 'folder-documents', self.open_knowledge_library, 'Documents that you chose for questions. They are not shared with an online AI unless you allow it.')),
+            self.menu('', 'application-menu', 'Conversations and history', 'This conversation',
+                do('copy_button', 'Copy the last answer', 'edit-copy', self.copy_answer, 'Ctrl+Shift+C', 'Ctrl+Shift+C'),
+                do('export_button', 'Export…', 'document-export', self.export_chat),
+                do('resume_button', 'Open an exported one…', 'document-import', self.resume_chat, 'Restore a previously exported JSON conversation. Attachments are not restored.'), 'All conversations',
+                do('auto_save_button', '', 'document-save', self.toggle_auto_save),
+                do('conversation_history_button', 'Saved conversations…', 'view-history', self.open_conversation_history, 'Search, restore or delete saved conversations.'), None,
+                do('action_history_button', 'What Paksa AI did…', 'view-list-text', self.open_action_history, 'Every action that was asked for, allowed or refused on this computer, and how it ended.'))]
+        self.save_plan_button.setEnabled(False)
+        self.update_auto_save_button()
+        mode = settings.value('work_mode', 'General')
+        self.work_mode_selector = self.choice('Kind of work', WORK_MODES, mode if mode in WORK_MODES else 'General', self.choose_mode)
+        voices = ['marin', 'cedar', 'alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse']
+        voice = settings.value('tts_voice', 'marin')
+        self.voice_selector = self.choice('Voice of Paksa AI', voices, voice if voice in voices else 'marin', lambda value: settings.setValue('tts_voice', value))
+        self.mode_button = self.menu('', 'view-list-details', 'Kind of work: what Paksa AI should be good at for your next questions')
+        self.mode_button.setMenu(self.work_mode_selector)
+        self.composer_buttons = [
+            self.menu('Add', 'list-add', 'Add a file, a picture or text to your question',
+                do('office_button', 'Document or spreadsheet…', 'x-office-document', self.attach_office_document, 'Word, Excel, PowerPoint, LibreOffice, CSV and TSV files.', 'Ctrl+O'),
+                do('pdf_button', 'PDF…', 'application-pdf', self.attach_pdf),
+                do('image_button', 'Picture…', 'image-x-generic', self.attach_image),
+                do('clipboard_button', 'Text that I copied…', 'edit-paste', self.attach_clipboard_text, 'Shows the text that you copied in any app before it is added.'), None,
+                do('screen_button', 'Picture of the screen…', 'video-display', self.capture_screen, 'You see the picture first. Nothing is sent until you send your message.'),
+                do('window_capture_button', 'Picture of one window…', 'window', self.capture_app_window, 'You choose the window and see the picture before it is added.'),
+                do('workspace_button', 'Which app I am using…', 'preferences-system-windows', self.select_workspace_window, 'Click a window: only its name and title are added, after you have seen them.')),
+            self.menu('Voice', 'audio-input-microphone', 'Speak instead of typing, or let answers be read aloud. Uses OpenAI, online',
+                do('voice_button', 'Record voice', 'media-record', self.toggle_voice_input, 'Record speech, turn it into text, then review the text before sending.'),
+                do('conversation_voice_button', 'Voice conversation', 'audio-input-microphone', self.toggle_voice_conversation, 'Talk with Paksa AI. The microphone stays on until you end it.'),
+                do('read_aloud_button', 'Read aloud', 'audio-volume-high', self.read_aloud, 'Lets an AI voice read the latest answer.'), self.voice_selector),
+            self.mode_button]
+        do('end_voice_session_button', 'End voice session', 'call-stop', self.end_voice_session)
+        do('stop_audio_button', 'Stop audio', 'media-playback-stop', self.stop_audio)
+        self.end_voice_session_button.setEnabled(False)
+        self.stop_audio_button.setEnabled(False)
+        self.busy_buttons = [
+            self.shown_while(self.voice_button, lambda: self.voice_button.text() != 'Record voice'),
+            self.shown_while(self.conversation_voice_button, lambda: self.conversation_voice_button.text() != 'Voice conversation'),
+            self.shown_while(self.end_voice_session_button, self.end_voice_session_button.isEnabled),
+            self.shown_while(self.stop_audio_button, self.stop_audio_button.isEnabled),
+            self.shown_while(self.save_plan_button, self.save_plan_button.isEnabled)]
+        self.choose_mode(self.work_mode_selector.currentText())
+
+    def choose_mode(self, mode):
+        QSettings('PaksaIT', 'PaksaAI').setValue('work_mode', mode)
+        self.dress(self.mode_button, mode, 'view-list-details', 'Kind of work: what Paksa AI should be good at for your next questions')
+
+    def show_source(self):
+        """The button at the top says who answers the next question. It has to agree with send_message."""
+        settings = QSettings('PaksaIT', 'PaksaAI')
+        provider, online = settings.value('provider', ''), False
+        if self.uses_private():
+            text, icon, tip = 'Private AI', 'security-high', 'The private AI on this computer answers. Nothing you type leaves it.'
+        elif provider == 'ollama':
+            text, icon, tip = 'Ollama', 'computer', 'Ollama on this computer answers.'
+        elif provider != 'private' and self.chatgpt_profile.get('client_id') and self.chatgpt_profile.get('sharing'):
+            text, icon, tip, online = 'ChatGPT, online', 'internet-web-browser', 'Your questions go to OpenAI, over your ChatGPT plan.', True
+        elif provider != 'private' and settings.value('api_key_saved', False, type=bool):
+            text, icon, tip, online = 'OpenAI, online', 'internet-web-browser', 'Your questions go to OpenAI, with your own API key.', True
+        elif private_ai.ready():
+            text, icon, tip = 'Private AI', 'security-high', 'The private AI on this computer answers. Nothing you type leaves it.'
+        else:
+            text, icon, tip = 'Choose an AI', 'dialog-question', 'Paksa AI checks and controls this computer by itself. To ask anything else, choose who answers.'
+        self.dress(self.source_button, text, icon, tip)
+        self.source_button.setProperty('online', online)
+        self.chatgpt_account_label.setVisible(bool(self.chatgpt_profile.get('client_id')))
+        self.answer_private.setChecked(text == 'Private AI')
+        self.answer_online.setChecked(online)
+        self.answer_ollama.setChecked(text == 'Ollama')
+        self.answer_ollama.setVisible(provider == 'ollama')
+
+    def choose_source(self, provider):
+        QSettings('PaksaIT', 'PaksaAI').setValue('provider', provider)
+        self.show_source()
+
+    def choose_private(self):
+        if private_ai.ready():
+            self.choose_source('private')
+            self.status.setText('The private AI answers from now on')
+        else:
+            self.open_private_ai()
+            self.show_source()
+
+    def choose_online(self):
+        """Never by accident: says first where the questions go."""
+        connected = bool(self.chatgpt_profile.get('sharing')) or QSettings('PaksaIT', 'PaksaAI').value('api_key_saved', False, type=bool)
+        if not connected:
+            self.show_source()
+            box = QMessageBox(QMessageBox.Icon.Question, 'Online AI', 'Connect to OpenAI with your ChatGPT account, or with your own API key. What you ask is then sent to OpenAI.', QMessageBox.StandardButton.Cancel, self)
+            sign_in = None if self.chatgpt_profile.get('client_id') else box.addButton('Sign in to ChatGPT', QMessageBox.ButtonRole.AcceptRole)
+            key = box.addButton('Enter an API key', QMessageBox.ButtonRole.AcceptRole)
+            box.exec()
+            if box.clickedButton() is key:
+                self.open_settings()
+                if QSettings('PaksaIT', 'PaksaAI').value('api_key_saved', False, type=bool):
+                    self.choose_source('cloud')
+            elif sign_in is not None and box.clickedButton() is sign_in:
+                self.choose_source('cloud')
+                self.toggle_chatgpt_signin()
+            return
+        self.choose_source('cloud')
+        self.status.setText('Questions go to OpenAI from now on. What you said to the private AI is not sent')
+
+    def show_attached(self):
+        count = len(self.pending_attachments)
+        self.attached_button.setText(f'{count} item{"s" if count > 1 else ""} added  ✕')
+        self.attached_button.setAccessibleName(f'Remove {count} added item{"s" if count > 1 else ""}')
+        self.attached_button.setVisible(bool(count))
+
+    def use_idea(self, text, send):
+        self.prompt.setPlainText(text)
+        self.prompt.setFocus()
+        cursor = self.prompt.textCursor()
+        cursor.movePosition(cursor.MoveOperation.End)
+        if '…' in text:   # what still has to be filled in is selected
+            cursor.setPosition(text.index('…'))
+            cursor.movePosition(cursor.MoveOperation.Right, cursor.MoveMode.KeepAnchor)
+        self.prompt.setTextCursor(cursor)
+        if send:
+            self.send_message()
+
+    def copy_answer(self):
+        answer = next((item['content'] for item in reversed(self.messages) if item.get('role') == 'assistant' and isinstance(item.get('content'), str)), '')
+        if answer:
+            QApplication.clipboard().setText(answer)
+        self.status.setText('The answer is copied' if answer else 'There is no answer yet')
+
+    def leave_answer(self):
+        """Another conversation is opened: an answer that is still being written must not land in it."""
+        worker = self.worker
+        if worker is None or not worker.isRunning() or not isinstance(worker, ResponseWorker):
+            return
+        for signal in (worker.chunk_received, worker.succeeded, worker.failed, worker.reading):
+            signal.disconnect()
+        worker.requestInterruption()
+        _background.add(worker)
+        worker.finished.connect(lambda: _background.discard(worker))
+        self.worker = None
+        self.pending_plan_request = False
+        self.status.setText('Ready')
+        self.stop_button.hide()
+        self.send_button.setEnabled(True)
+
     def update_auto_save_button(self):
-        self.auto_save_button.setText('Auto-save: ' + ('On' if self.auto_save_enabled else 'Off'))
+        self.auto_save_button.setText('Stop saving conversations…' if self.auto_save_enabled else 'Save conversations…')
         self.auto_save_button.setToolTip(
             'Conversation text is saved locally with owner-only permissions. Attachments are excluded.'
             if self.auto_save_enabled else 'Enable optional local conversation saving. Nothing is saved while this is off.'
@@ -3698,6 +3837,7 @@ class MainWindow(QMainWindow):
             QMessageBox.StandardButton.Yes,
         )
         if answer == QMessageBox.StandardButton.Yes:
+            self.leave_answer()
             self.messages = restored
             self.transcript.clear()
             for item in restored:
@@ -3726,6 +3866,7 @@ class MainWindow(QMainWindow):
             return False
         if self.auto_save_enabled and not self.persist_current_session():
             return False
+        self.leave_answer()
         self.session_id = session_id
         self.messages = restored
         QSettings('PaksaIT', 'PaksaAI').setValue('active_session_id', session_id)
@@ -3737,7 +3878,8 @@ class MainWindow(QMainWindow):
         return True
 
     def append(self, speaker, text):
-        self.transcript.appendPlainText(speaker + '\n' + text + '\n')
+        self.transcript.say(speaker, text, markdown=speaker == 'Paksa AI')
+        self.ideas.setVisible(not self.messages and not speaker.startswith('You'))
 
     def toggle_chatgpt_signin(self):
         if self.chatgpt_profile.get('client_id'):
@@ -3763,6 +3905,7 @@ class MainWindow(QMainWindow):
             self.chatgpt_signin_button.setText('Continue with ChatGPT')
             self.chatgpt_account_label.setText('Free local assistant')
             self.manage_usage_button.setVisible(False)
+            self.show_source()
             self.status.setText('ChatGPT disconnected; local assistant remains available')
             return
         if self.chatgpt_signin_worker and self.chatgpt_signin_worker.isRunning():
@@ -3795,6 +3938,7 @@ class MainWindow(QMainWindow):
             + profile.get('email', 'account')
         )
         self.manage_usage_button.setVisible(bool(profile.get('sharing')))
+        self.show_source()
         if profile.get('sharing'):
             self.append('Paksa AI', 'ChatGPT account connected. Eligible AI requests can use your authorized ChatGPT plan allowance. Manage app usage in ChatGPT Settings.')
             self.status.setText('ChatGPT plan connected')
@@ -3831,7 +3975,7 @@ class MainWindow(QMainWindow):
 
     def open_conversation_history(self):
         if not self.auto_save_enabled:
-            QMessageBox.information(self, 'Conversation history is off', 'Enable Auto-save to create local conversation history. You can still export and import conversations manually.')
+            QMessageBox.information(self, 'Conversations are not saved', 'Choose “Save conversations” in the same menu to create local conversation history. You can still export and import conversations manually.')
             return
         ConversationHistoryDialog(self).exec()
 
@@ -3873,6 +4017,7 @@ class MainWindow(QMainWindow):
             self.status.setText('The private AI is ready')
         elif settings.value('provider', '') == 'private' and not private_ai.installed():
             settings.remove('provider')
+        self.show_source()
         return accepted
 
     def warm_up(self):
@@ -3888,16 +4033,19 @@ class MainWindow(QMainWindow):
             try:
                 dialog.save_settings()
                 self.status.setText('Settings saved securely')
+                self.show_source()
             except Exception as exc:
                 QMessageBox.critical(self, 'Could not save settings', str(exc))
 
     def new_chat(self):
+        self.leave_answer()
         self.persist_current_session()
+        self.pending_attachments.clear()
         self.session_id = uuid.uuid4().hex
         QSettings('PaksaIT', 'PaksaAI').setValue('active_session_id', self.session_id)
         self.messages.clear()
         self.transcript.clear()
-        self.append('Paksa AI', 'New conversation started. ' + ('Local auto-save is enabled.' if self.auto_save_enabled else 'This conversation is kept in memory only.'))
+        self.append('Paksa AI', 'New conversation. ' + ('It is saved on this computer.' if self.auto_save_enabled else 'It is gone when you close this window.'))
 
     def export_chat(self):
         if not self.messages:
@@ -4002,6 +4150,7 @@ class MainWindow(QMainWindow):
             if answer != QMessageBox.StandardButton.Yes:
                 return
 
+        self.leave_answer()
         self.messages = restored
         self.pending_attachments.clear()
         self.prompt.clear()
@@ -4570,6 +4719,13 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, 'API key required', 'Add your personal OpenAI API key in Settings before using voice output.')
             self.open_settings()
             return
+        if self.messages[-1].get('local') and QMessageBox.question(
+            self, 'Send this answer to OpenAI?',
+            'This answer was made on this computer and has not left it. The voice is made by OpenAI, so reading it aloud sends the text there. Send it?',
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        ) != QMessageBox.StandardButton.Yes:
+            return
         self.stop_audio()
         self.read_aloud_button.setEnabled(False)
         self.status.setText('Generating AI voice…')
@@ -4884,7 +5040,7 @@ class MainWindow(QMainWindow):
                     stderr=subprocess.DEVNULL,
                 )
                 self.voice_api_key = api_key
-                self.voice_button.setText('Stop & transcribe')
+                self.voice_button.setText('Stop and transcribe')
                 self.status.setText('Recording… click Stop & transcribe when finished')
             except Exception as exc:
                 self.cleanup_recording()
@@ -5059,6 +5215,8 @@ class MainWindow(QMainWindow):
         else:
             try:
                 api_key = saved_secret(KEYRING_USERNAME)
+                QSettings('PaksaIT', 'PaksaAI').setValue('api_key_saved', bool(api_key))
+                self.show_source()
                 if api_key:
                     auth_type = 'api'
             except Exception:
@@ -5084,7 +5242,7 @@ class MainWindow(QMainWindow):
                 self.prompt.clear()
                 return
             self.append('Paksa AI — Free local assistant',
-                'I can handle basic Paksa OS tasks locally without an API key. Type “help” to see available commands. For questions about anything, install the private AI with the button above: it needs no account, and nothing leaves this computer. You can also connect ChatGPT, or add an OpenAI API key in Settings.')
+                'I can handle basic Paksa OS tasks locally without an API key. Type “help” to see available commands. For questions about anything, click “Choose an AI” at the top. The private AI needs no account, and nothing leaves this computer.')
             self.persist_current_session()
             self.status.setText('Free local mode — no cloud AI connection')
             self.prompt.clear()
@@ -5107,7 +5265,7 @@ class MainWindow(QMainWindow):
         memory_context = '\n'.join(_load_assistant_memory())
         task_context = _load_active_task_context() if QSettings('PaksaIT', 'PaksaAI').value('share_active_task_context', False, type=bool) else ''
         self.worker = ResponseWorker(api_key, model, for_the_model(self.messages) if at_home else for_the_cloud(self.messages), auth_type=auth_type, profile=self.chatgpt_profile, memory_context=memory_context, task_context=task_context, security_context=security_context, planning=planning, work_mode=self.work_mode_selector.currentText(), knowledge_context=_load_selected_knowledge_context())
-        self.transcript.appendPlainText('Paksa AI\n')
+        self.transcript.begin('Paksa AI')
         self.worker.chunk_received.connect(self.on_chunk)
         self.worker.succeeded.connect(self.on_success)
         self.worker.failed.connect(self.on_failure)
@@ -5117,11 +5275,7 @@ class MainWindow(QMainWindow):
         self.worker.start()
 
     def on_chunk(self, chunk):
-        cursor = self.transcript.textCursor()
-        cursor.movePosition(cursor.MoveOperation.End)
-        cursor.insertText(chunk)
-        self.transcript.setTextCursor(cursor)
-        self.transcript.ensureCursorVisible()
+        self.transcript.write(chunk)
 
     def on_success(self, answer):
         self.messages.append({'role': 'assistant', 'content': answer, **({'local': True} if self.messages and self.messages[-1].get('local') else {})})
@@ -5129,22 +5283,18 @@ class MainWindow(QMainWindow):
             self.last_plan_text = answer
             self.save_plan_button.setEnabled(True)
         self.pending_plan_request = False
-        cursor = self.transcript.textCursor()
-        cursor.movePosition(cursor.MoveOperation.End)
-        cursor.insertText('\n\n')
-        self.transcript.setTextCursor(cursor)
+        self.transcript.finish(answer)
         self.status.setText('Ready')
         self.persist_current_session()
 
     def on_failure(self, error):
         self.pending_plan_request = False
         if self.messages and self.messages[-1].get('role') == 'user':
-            self.messages.pop()
+            asked = self.messages.pop().get('content')
+            if isinstance(asked, list) and asked and not self.prompt.toPlainText().strip():
+                self.prompt.setPlainText(asked[0].get('text', ''))   # no need to type it again
         self.persist_current_session()
-        cursor = self.transcript.textCursor()
-        cursor.movePosition(cursor.MoveOperation.End)
-        cursor.insertText('\n[Stopped]\n\n' if error == 'stopped' else '\nRequest failed: ' + error + '\n\n')
-        self.transcript.setTextCursor(cursor)
+        self.transcript.write('\n[Stopped]' if error == 'stopped' else '\nThis did not work: ' + error)
         self.status.setText('Stopped' if error == 'stopped' else 'Request failed')
 
 
