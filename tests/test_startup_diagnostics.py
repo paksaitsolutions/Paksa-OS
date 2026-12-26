@@ -36,4 +36,37 @@ class StartupDiagnosticsTests(unittest.TestCase):
         r={"system_failed_units":[],"user_failed_units":[],"fstab_check":"issues","bootloader":{},"autostart_entries":[],"raw_journal":"password=secret","fstab_contents":"UUID=private"}
         out=STARTUP.format_startup(r)
         self.assertNotIn("password=secret",out); self.assertNotIn("UUID=private",out); self.assertIn("Read-only",out)
+    def test_desktop_autostart_inventory_reads_entries_without_executing_commands(self):
+        with tempfile.TemporaryDirectory() as directory:
+            user=Path(directory)/"user"; system=Path(directory)/"system"
+            user.mkdir(); system.mkdir()
+            (user/"enabled.desktop").write_text("[Desktop Entry]\\nType=Application\\nName=Clipboard Helper\\nExec=do-not-run\\n")
+            (user/"disabled.desktop").write_text("[Desktop Entry]\\nType=Application\\nName=Old Agent\\nHidden=true\\n")
+            (system/"enabled.desktop").write_text("[Desktop Entry]\\nType=Application\\nName=Lower Priority\\n")
+            (system/"system.desktop").write_text("[Desktop Entry]\\nType=Application\\nName=System Monitor\\nX-GNOME-Autostart-enabled=false\\n")
+            entries=STARTUP.desktop_autostart_inventory([(str(user),"User"),(str(system),"System")])
+        by_name={x["name"]:x for x in entries}
+        self.assertTrue(by_name["Clipboard Helper"]["enabled"])
+        self.assertFalse(by_name["Old Agent"]["enabled"])
+        self.assertFalse(by_name["System Monitor"]["enabled"])
+        self.assertNotIn("Lower Priority",by_name)
+        self.assertEqual(by_name["Clipboard Helper"]["scope"],"User")
+
+    def test_desktop_autostart_inventory_ignores_invalid_and_symlink_entries(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            (root/"broken.desktop").write_text("not a desktop entry")
+            target=root/"target"; target.write_text("[Desktop Entry]\\nName=Target\\n")
+            (root/"linked.desktop").symlink_to(target)
+            (root/"too-large.desktop").write_text("[Desktop Entry]\\n"+"X"*33000)
+            entries=STARTUP.desktop_autostart_inventory([(directory,"User")])
+        self.assertEqual(entries,[])
+
+    def test_startup_report_shows_enabled_and_disabled_autostart(self):
+        report=STARTUP.format_startup({"system_failed_units":[],"user_failed_units":[],
+            "bootloader":{},"autostart_entries":[{"name":"Agent","scope":"User","enabled":True},
+            {"name":"Legacy","scope":"System","enabled":False}]})
+        self.assertIn("1 enabled · 1 disabled",report)
+        self.assertIn("Legacy (System) · disabled",report)
+
 if __name__=="__main__": unittest.main()
