@@ -736,7 +736,7 @@ def format_filesystem_inventory(result):
     lines = ["FILESYSTEM CAPACITY AND MOUNT DIAGNOSTICS"]
     if not result.get("available"):
         lines.append("  Mount information unavailable.")
-        return "\\n".join(lines)
+        return "\n".join(lines)
     mounts = result.get("mounts", [])
     if not mounts:
         lines.append("  No readable mounted filesystems found.")
@@ -752,7 +752,7 @@ def format_filesystem_inventory(result):
         elif item.get("used_percent", 0) >= 85:
             lines.append("    Storage is becoming full; review usage and preserve important data.")
     lines.append("  Read-only inspection; Paksa does not unmount, repair or delete files.")
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 def collect_hardware():
     return {"cpu": cpu_info(), "memory": memory_info(), "batteries": battery_info(),
