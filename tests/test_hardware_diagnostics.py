@@ -582,4 +582,37 @@ class HardwareDiagnosticsTests(unittest.TestCase):
         self.assertIn("CPU PERFORMANCE AND THERMAL TELEMETRY", report)
 
 
+    def test_battery_info_reports_runtime_charge_limits_and_temperature(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory) / "BAT0"; base.mkdir()
+            values = {"type": "Battery", "capacity": "60", "status": "Discharging",
+                      "energy_full": "60000000", "energy_full_design": "70000000",
+                      "energy_now": "30000000", "power_now": "10000000",
+                      "charge_control_start_threshold": "40",
+                      "charge_control_end_threshold": "80", "temp": "325"}
+            for key, value in values.items():
+                (base / key).write_text(value)
+            result = HARDWARE.battery_info(directory)[0]
+        self.assertEqual(result["estimated_hours"], 3.0)
+        self.assertEqual(result["charge_start_threshold"], 40)
+        self.assertEqual(result["charge_end_threshold"], 80)
+        self.assertEqual(result["temperature_celsius"], 32.5)
+        report = HARDWARE.format_hardware({"batteries": [result]})
+        self.assertIn("Approximate time remaining: 3.0 hours", report)
+        self.assertIn("Charge limit thresholds: start 40% · stop 80%", report)
+
+    def test_battery_info_ignores_invalid_charge_thresholds_and_runtime(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory) / "BAT0"; base.mkdir()
+            for key, value in {"type": "Battery", "capacity": "50", "status": "Unknown",
+                               "charge_control_start_threshold": "120",
+                               "charge_control_end_threshold": "-1",
+                               "temp": "999999"}.items():
+                (base / key).write_text(value)
+            result = HARDWARE.battery_info(directory)[0]
+        self.assertIsNone(result["estimated_hours"])
+        self.assertIsNone(result["charge_start_threshold"])
+        self.assertIsNone(result["charge_end_threshold"])
+        self.assertIsNone(result["temperature_celsius"])
+
 if __name__ == "__main__": unittest.main()
