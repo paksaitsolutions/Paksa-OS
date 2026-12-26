@@ -593,7 +593,7 @@ def format_pci_device_inventory(result):
     result = result if isinstance(result, dict) else {}
     lines = ["PCI DEVICES AND DRIVER DIAGNOSTICS"]
     if not result.get("available"):
-        return "\\n".join(lines + ["  " + str(result.get("detail") or "PCI inventory unavailable.")])
+        return "\n".join(lines + ["  " + str(result.get("detail") or "PCI inventory unavailable.")])
     devices = result.get("devices", [])
     if not devices:
         lines.append("  No PCI devices were reported.")
@@ -607,7 +607,7 @@ def format_pci_device_inventory(result):
     lines += ["", "A device without a bound kernel driver is not automatically faulty; some devices use userspace drivers or are intentionally unused.",
               "For a non-working device, identify its exact model and use supported signed distribution drivers or the manufacturer's official support channel.",
               "Safety: read-only PCI inventory. Paksa does not load/unload modules or install drivers."]
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 
 def collect_hardware():
