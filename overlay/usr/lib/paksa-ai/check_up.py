@@ -109,8 +109,24 @@ def check_printer(result=None):
         return [("bad", "The print service is not running.", "Open Daily jobs → Device Doctor and choose the button that starts it.", "printing-start")]
     queues = [line.split()[1] for line in result.get("queues") or [] if line.split()[:1] == ["printer"] and len(line.split()) > 1]
     if not queues: return [("look", "No printer has been added yet.", "Turn the printer on, then add it.", "open:Add a printer")]
-    found = [("bad", f"The printer “{name}” is stopped.", "Check paper, ink and its cable or Wi-Fi. Then open Daily jobs → Device Doctor to turn it on again.", f"printer-on:{name}") for name in result.get("disabled_queues") or []]
-    found += [("bad", f"The printer “{name}” refuses new pages.", "Open System Settings → Printers and allow it to accept jobs.", "open:Add a printer") for name in result.get("rejecting_queues") or [] if name not in (result.get("disabled_queues") or [])]
+    queue_issues = {item.get("queue"): item for item in result.get("queue_issues") or []
+                    if isinstance(item, dict) and isinstance(item.get("queue"), str)}
+    found = []
+    for name in queues:
+        issue = queue_issues.get(name, {})
+        cause = issue.get("issue")
+        if cause and issue.get("guidance"):
+            titles = {"paper_jam": "reports a paper jam", "paper_empty": "has run out of paper",
+                      "cover_open": "has an open cover", "toner": "needs its toner checked",
+                      "ink": "needs its ink checked", "printer_unreachable": "cannot be reached",
+                      "print_pipeline": "has a driver or print-backend problem",
+                      "queue_paused": "is paused"}
+            found.append(("bad", f"The printer “{name}” {titles.get(cause, 'reports a problem')}.", issue["guidance"],
+                          f"printer-on:{name}" if name in (result.get("disabled_queues") or []) else "open:Add a printer"))
+        elif name in (result.get("disabled_queues") or []):
+            found.append(("bad", f"The printer “{name}” is stopped.", "Check paper, ink and its cable or Wi-Fi. Then open Daily jobs → Device Doctor to turn it on again.", f"printer-on:{name}"))
+        elif name in (result.get("rejecting_queues") or []):
+            found.append(("bad", f"The printer “{name}” refuses new pages.", "Open System Settings → Printers and allow it to accept jobs.", "open:Add a printer"))
     waiting = len(result.get("pending_jobs") or [])
     if waiting: found.append(("look", f"{waiting} document{'s are' if waiting > 1 else ' is'} waiting to be printed.", "Check that the printer is on and has paper. You can cancel old ones in System Settings → Printers.", "open:Add a printer"))
     return found or [("good", f"Printing is ready: {', '.join(queues[:3])}.", "If nothing comes out, check that the printer is on, and its paper and ink.")]
