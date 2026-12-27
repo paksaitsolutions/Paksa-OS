@@ -48,7 +48,7 @@ def save_diagnostic_report(path, content):
         flags |= os.O_NOFOLLOW
     descriptor = os.open(path, flags, 0o600)
     try:
-        with os.fdopen(descriptor, "w", encoding="utf-8", newline="\\n") as stream:
+        with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as stream:
             descriptor = -1
             stream.write(content)
             stream.flush()
@@ -126,7 +126,7 @@ class Check(QWidget):
         except OSError as fault:
             QMessageBox.warning(self, "Report not saved", f"The report could not be saved: {fault}")
         else:
-            QMessageBox.information(self, "Report saved", f"Saved a private diagnostic report to:\\n{path}\\n\\nReview it before sharing; it may contain device names, queue names and local system details.")
+            QMessageBox.information(self, "Report saved", f"Saved a private diagnostic report to:\n{path}\n\nReview it before sharing; it may contain device names, queue names and local system details.")
 
     def copy_report(self): QApplication.clipboard().setText(self.text); self.copy.setText("Copied")
 
@@ -163,13 +163,13 @@ def add_pages(window, tabs):
         report = format_device_diagnostics(result)
         structured = diagnose_device_status(result)
         if structured["diagnoses"]:
-            report += "\\n\\nLIKELY CAUSES (WITH EVIDENCE)"
+            report += "\n\nLIKELY CAUSES (WITH EVIDENCE)"
             checks = {item["id"]: item for item in structured["checks"]}
             for diagnosis in structured["diagnoses"]:
                 evidence = [checks[key]["evidence"] for key in diagnosis["evidence"] if key in checks]
-                report += "\\n  {} · {} confidence".format(diagnosis["id"].replace("_", " ").capitalize(), diagnosis["confidence"])
-                report += "\\n    " + diagnosis["explanation"]
-                report += "\\n    Evidence: " + "; ".join(evidence)
+                report += "\n  {} · {} confidence".format(diagnosis["id"].replace("_", " ").capitalize(), diagnosis["confidence"])
+                report += "\n    " + diagnosis["explanation"]
+                report += "\n    Evidence: " + "; ".join(evidence)
         return report
 
     made = page("Printer, scanner and Bluetooth", "Looks at the print service, printers that are connected or stopped, scanners and Bluetooth. Looking for network printers takes up to half a minute.", diagnose_devices, format_devices,
