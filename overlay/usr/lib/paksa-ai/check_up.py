@@ -140,7 +140,8 @@ def check_bluetooth(result=None):
             for item in devices[:5]:
                 name = re.sub(r"[^A-Za-z0-9 _.-]", "", item.get("name") or "Bluetooth device")[:48].strip() or "Bluetooth device"
                 address = item["address"].replace(":", "_")
-                action = "bluetooth-connect:" + address
+                action_id = "bluetooth-connect"
+                action = action_id + ":" + address
                 found.append(("look", f"{name} is paired but not connected.", "Make sure it is powered on and nearby. Connect only if you recognize this device.", action))
             return found
         return [("look", "Bluetooth is on, but none of your devices is connected.", "Turn the device on, bring it close, and click it under the Bluetooth icon at the bottom right.", "open:Bluetooth")]
