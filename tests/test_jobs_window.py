@@ -26,6 +26,12 @@ class Window(unittest.TestCase):
         pages = re.findall(r'addTab\([^\n]*?"([A-Z][\w &]+)"\)', WINDOW + CHECKS); self.assertEqual(len(pages), 16); self.assertEqual([n for n in re.findall(r'tabs\.open\("([^"]+)"\)', WINDOW) if n not in pages], [])
         for told in re.findall(r"Daily jobs → ([A-Z][a-z]+(?: [A-Z][a-z]+)*)", (LIB / "paksa-ai/check_up.py").read_text()): self.assertIn(told, pages)
 
+    def test_storage_report_export_is_preview_based_and_never_overwrites(self):
+        self.assertIn('looks.push("Export CSV report", self.export_storage_report)', WINDOW)
+        self.assertIn('open(path, "x", encoding="utf-8", newline="")', WINDOW)
+        self.assertIn('self.export_button.setEnabled(False)', WINDOW)
+        self.assertIn('csv.writer(stream).writerows(rows)', WINDOW)
+
     def test_measures_only_while_it_is_seen(self): self.assertIn('if name == "Performance": self.measure(); self.show_startup(); self.timer.start()\n        else: self.timer.stop()', WINDOW); self.assertIn("if self.isMinimized(): return", WINDOW)
 
     def test_slow_work_is_not_done_in_the_window(self):
