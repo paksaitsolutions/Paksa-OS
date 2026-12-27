@@ -75,6 +75,20 @@ class Repair(unittest.TestCase):
             run.side_effect = [done(1), done(0), done(0)]; self.assertEqual(R.run("wifi-on"), "")
             run.side_effect = subprocess.TimeoutExpired("x", 1); self.assertIn("too long", R.run("clean-up"))
 
+    def test_bluetooth_connect_targets_only_a_valid_paired_device_address(self):
+        done = mock.Mock(returncode=0)
+        with mock.patch.object(R.time, "sleep"), mock.patch.object(R.subprocess, "run", return_value=done) as run:
+            self.assertEqual(R.label("bluetooth-connect:AA_BB_CC_DD_EE_FF"), "Connect")
+            self.assertEqual(R.run("bluetooth-connect:AA_BB_CC_DD_EE_FF"), "")
+            self.assertEqual(run.call_args.args[0], ["bluetoothctl", "connect", "AA:BB:CC:DD:EE:FF"])
+            for invalid in ("bluetooth-connect:", "bluetooth-connect:AA_BB_CC_DD_EE_FG",
+                            "bluetooth-connect:AA_BB_CC_DD_EE_FF;shutdown",
+                            "bluetooth-connect:AA:BB:CC:DD:EE:FF"):
+                run.reset_mock()
+                self.assertIn("can't be repaired", R.run(invalid))
+                run.assert_not_called()
+
+
     def test_repairing_software_never_removes_an_app(self):
         part = HELPER[HELPER.index("  repair-packages)"):]; self.assertIn("--no-remove", part[:part.index(";;")])
 
