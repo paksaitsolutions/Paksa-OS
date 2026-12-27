@@ -49,6 +49,22 @@ class Answers(unittest.TestCase):
             causes = {v.value for n in ast.walk(body) if isinstance(n, ast.Dict) for k, v in zip(n.keys, n.values) if isinstance(k, ast.Constant) and k.value == "cause"}
             self.assertEqual(causes - good, set(table), file)
 
+    def test_bluetooth_connect_is_offered_only_for_known_paired_addresses(self):
+        result = {"service": "active", "powered": "yes", "soft_blocked": False,
+                  "paired_not_connected": ["AA:BB:CC:DD:EE:FF", "not-an-address"],
+                  "connected_devices": [],
+                  "paired_device_states": [
+                      {"address": "AA:BB:CC:DD:EE:FF", "name": "Known Headphones", "state": "paired_not_connected"},
+                      {"address": "not-an-address", "name": "Untrusted text", "state": "paired_not_connected"},
+                      {"address": "11:22:33:44:55:66", "name": "Already connected", "state": "connected"}]}
+        found = check_up.check_bluetooth(result)
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0][1], "Known Headphones is paired but not connected.")
+        self.assertEqual(found[0][3], "bluetooth-connect:AA_BB_CC_DD_EE_FF")
+        self.assertIn("recognize this device", found[0][2])
+        result["paired_device_states"] = [{"address": "not-an-address", "name": "Invalid", "state": "paired_not_connected"}]
+        self.assertEqual(check_up.check_bluetooth(result)[0][3], "open:Bluetooth")
+
     def test_a_failing_disk_and_a_full_disk(self):
         modules = {"hardware_diagnostics": types.SimpleNamespace(disk_health=lambda: {"devices": [{"status": "warning", "detail": "ACME 1 · FAILING", "device": "/dev/sda"}]}),
                    "performance": types.SimpleNamespace(snapshot=lambda: {"disk": {"free": 2e9, "total": 100e9}})}
