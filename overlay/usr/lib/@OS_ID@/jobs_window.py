@@ -1,5 +1,5 @@
 """The window of Daily jobs. The work itself is in @OS_ID@-jobs, which gives its functions as “j”."""
-import datetime, os, re, shutil, sys, time
+import csv, datetime, os, re, shutil, sys, time
 
 from PyQt6.QtCore import QDate, QEvent, QSize, Qt, QTime, QTimer
 from PyQt6.QtGui import QIcon, QKeySequence, QShortcut
@@ -250,13 +250,36 @@ class Window(QWidget):
 
     # ---------- Storage ----------
     def storage_page(self):
-        self.scan_button = looks.push("Choose a folder", self.choose_folder, main=True); area, box, self.storage_title = self.page("Find large files and copies", "Looks through a folder that you choose. It never deletes, moves or changes a file.", self.scan_button)
+        self.scan_button = looks.push("Choose a folder", self.choose_folder, main=True); self.export_button = looks.push("Export CSV report", self.export_storage_report); self.export_button.setEnabled(False); area, box, self.storage_title = self.page("Find large files and copies", "Looks through a folder that you choose. It never deletes, moves or changes a file.", self.scan_button, self.export_button)
         self.places = QWidget(); cards = looks.Cards(23 * self.fontMetrics().horizontalAdvance("n"), 10, 4); self.places.setLayout(cards); box.addWidget(self.places)
         for icon, name, kind in (("user-home", "Everything of mine", None), ("folder-download", "Downloads", "DOWNLOAD"), ("folder-documents", "Documents", "DOCUMENTS"), ("folder-videos", "Videos", "VIDEOS")): tile = looks.Tile(QIcon.fromTheme(icon), name); tile.clicked.connect(lambda _=False, kind=kind: self.scan(self.j.folder(kind) if kind else self.j.HOME)); cards.addWidget(tile)
-        self.scan_about = looks.note(""); self.scan_about.hide(); box.addWidget(self.scan_about); self.found = QWidget(); inside = QVBoxLayout(self.found); inside.setContentsMargins(0, 0, 0, 0); inside.setSpacing(10); self.found.hide(); box.addWidget(self.found)
+        self.scan_result = None; self.scan_about = looks.note(""); self.scan_about.hide(); box.addWidget(self.scan_about); self.found = QWidget(); inside = QVBoxLayout(self.found); inside.setContentsMargins(0, 0, 0, 0); inside.setSpacing(10); self.found.hide(); box.addWidget(self.found)
         self.largest = self.table("Largest files", ("Name", "Folder", "Size")); self.copies = self.table("Files that exist more than once", ("Name", "Copies", "Size of each"))
         for title, table in (("LARGEST FILES", self.largest), ("THE SAME FILE MORE THAN ONCE", self.copies)): table.setMinimumHeight(230); table.itemActivated.connect(lambda item, _c: self.show_file(item)); inside.addWidget(looks.section(title)); inside.addWidget(table)
         self.largest.header().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch); inside.addWidget(looks.push("Show in its folder", lambda: self.show_file((self.copies if self.copies.hasFocus() else self.last_table()).currentItem())), 0, Qt.AlignmentFlag.AlignLeft); box.addStretch(1); return area
+
+    def export_storage_report(self):
+        if not self.scan_result: return self.say("Run a storage scan first.")
+        path, _ = QFileDialog.getSaveFileName(self, "Save storage report", os.path.join(self.j.HOME, "storage-report.csv"), "CSV files (*.csv)")
+        if not path: return
+        rows = [["Paksa OS Storage Report"], ["Folder", self.scan_result["root"]],
+                ["Files scanned", self.scan_result["files_scanned"]], ["Total bytes", self.scan_result["total_bytes"]],
+                ["Skipped", self.scan_result["skipped"]], ["Scan truncated", "yes" if self.scan_result["truncated"] else "no"],
+                [], ["Category", "File", "Size (bytes)", "Duplicate group"]]
+        for item in self.scan_result["largest"]:
+            rows.append(["Largest file", item["path"], item["size"], ""])
+        for index, group in enumerate(self.scan_result["duplicates"], 1):
+            for item in group["paths"]:
+                rows.append(["Duplicate", item, group["size"], index])
+        try:
+            # Exclusive creation prevents accidental overwrite, including a race after the save dialog.
+            with open(path, "x", encoding="utf-8", newline="") as stream:
+                csv.writer(stream).writerows(rows)
+        except FileExistsError:
+            return self.say("That file already exists. Choose a new filename so the report cannot overwrite your data.")
+        except OSError as fault:
+            return self.say(f"The report could not be saved. ({fault})")
+        self.say(f"Storage report saved to {path}")
 
     def last_table(self): return self.copies if self.copies.currentItem() and not self.largest.currentItem() else self.largest
 
@@ -276,7 +299,7 @@ class Window(QWidget):
     def scanned(self, path, result, fault):
         self.scan_button.setEnabled(True); self.places.setEnabled(True); size = self.j.format_bytes; self.storage_title.setText("Find large files and copies"); self.found.setVisible(bool(result))
         if not result: return self.scan_about.setText(f"This folder could not be read. ({fault})")
-        home = self.j.HOME; short = lambda p: "Home" + p[len(home):] if p == home or p.startswith(home + "/") else p; self.largest.clear(); self.copies.clear()
+        self.scan_result = result; self.export_button.setEnabled(True); home = self.j.HOME; short = lambda p: "Home" + p[len(home):] if p == home or p.startswith(home + "/") else p; self.largest.clear(); self.copies.clear()
         wasted = sum(g["size"] * (len(g["paths"]) - 1) for g in result["duplicates"])
         self.scan_about.setText(f"{short(path)}: {self.j.count(result['files_scanned'], 'file')}, {size(result['total_bytes'])}." + (f" Copies take {size(wasted)}." if wasted else "") + (f" {self.j.count(result['skipped'], 'file')} could not be read or is a link." if result["skipped"] else "") + (" There are more files than can be looked at in one go: choose a smaller folder for the rest." if result["truncated"] else ""))
         for f in result["largest"]: self.line(self.largest, (os.path.basename(f["path"]), short(os.path.dirname(f["path"])), size(f["size"])), [f["path"]])
