@@ -26,6 +26,22 @@ class Window(unittest.TestCase):
         pages = re.findall(r'addTab\([^\n]*?"([A-Z][\w &]+)"\)', WINDOW + CHECKS); self.assertEqual(len(pages), 16); self.assertEqual([n for n in re.findall(r'tabs\.open\("([^"]+)"\)', WINDOW) if n not in pages], [])
         for told in re.findall(r"Daily jobs → ([A-Z][a-z]+(?: [A-Z][a-z]+)*)", (LIB / "paksa-ai/check_up.py").read_text()): self.assertIn(told, pages)
 
+    def test_diagnostic_report_export_is_private_and_never_overwrites(self):
+        import tempfile, stat
+        save, = functions(CHECKS, "save_diagnostic_report", os=os)
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "report.txt")
+            self.assertEqual(save(path, "Device report\\n"), path)
+            self.assertEqual(Path(path).read_text(), "Device report\\n")
+            self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
+            with self.assertRaises(FileExistsError):
+                save(path, "replacement")
+            self.assertEqual(Path(path).read_text(), "Device report\\n")
+        self.assertIn('looks.push("Save report", self.save_report', CHECKS)
+        self.assertIn('os.O_EXCL', CHECKS)
+        self.assertIn('FileExistsError', CHECKS)
+        self.assertIn('self.save.setVisible(bool(result))', CHECKS)
+
     def test_storage_report_export_is_preview_based_and_never_overwrites(self):
         self.assertIn('looks.push("Export CSV report", self.export_storage_report)', WINDOW)
         self.assertIn('open(path, "x", encoding="utf-8", newline="")', WINDOW)
