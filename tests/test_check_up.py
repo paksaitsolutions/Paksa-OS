@@ -49,6 +49,28 @@ class Answers(unittest.TestCase):
             causes = {v.value for n in ast.walk(body) if isinstance(n, ast.Dict) for k, v in zip(n.keys, n.values) if isinstance(k, ast.Constant) and k.value == "cause"}
             self.assertEqual(causes - good, set(table), file)
 
+    def test_printer_queue_faults_are_explained_from_device_doctor_evidence(self):
+        result = {"service": "active", "scheduler_ready": True,
+                  "queues": ["printer Office is idle. enabled"], "disabled_queues": [],
+                  "rejecting_queues": [], "pending_jobs": [],
+                  "queue_issues": [{"queue": "Office", "issue": "paper_jam",
+                                    "guidance": "Clear the paper jam using the manufacturer's instructions."}]}
+        found = check_up.check_printer(result)
+        self.assertEqual(found[0][0], "bad")
+        self.assertIn("paper jam", found[0][1])
+        self.assertIn("Clear the paper jam", found[0][2])
+        self.assertEqual(found[0][3], "open:Add a printer")
+
+    def test_disabled_printer_with_specific_fault_keeps_safe_queue_repair(self):
+        result = {"service": "active", "scheduler_ready": True,
+                  "queues": ["printer Office disabled"], "disabled_queues": ["Office"],
+                  "rejecting_queues": [], "pending_jobs": [],
+                  "queue_issues": [{"queue": "Office", "issue": "paper_jam",
+                                    "guidance": "Clear the jam first."}]}
+        found = check_up.check_printer(result)
+        self.assertIn("paper jam", found[0][1])
+        self.assertEqual(found[0][3], "printer-on:Office")
+
     def test_bluetooth_connect_is_offered_only_for_known_paired_addresses(self):
         result = {"service": "active", "powered": "yes", "soft_blocked": False,
                   "paired_not_connected": ["AA:BB:CC:DD:EE:FF", "not-an-address"],
