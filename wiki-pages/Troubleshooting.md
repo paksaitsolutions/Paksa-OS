@@ -108,7 +108,11 @@ Include exact steps, expected and actual behavior, Paksa OS version, hardware mo
 For vulnerabilities, use private reporting rather than a public issue.
 
 
-## Printer Setup Assistant
+## Printer
+### Printer fault explanations
+
+Device Doctor reads CUPS queue status and reason text to identify common conditions such as paper jams, empty paper trays, open covers, low or empty ink/toner, unreachable printers, and driver/backend failures. Paksa AI presents only recognised fault categories and bounded guidance; it does not execute printer-driver commands or clear a jam. A stopped queue can still offer the existing explicit re-enable action, while other faults open printer settings for user review.
+ Setup Assistant
 
 Open Daily Jobs → Device Doctor, choose **Check now**, and then **Add a printer** when CUPS is ready. The assistant opens the packaged system-config-printer application; it does not add queues, fetch drivers or alter firewall settings itself.
 
