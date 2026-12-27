@@ -245,3 +245,8 @@ Paksa only reads hardware and power-policy status. It does not alter firmware, c
 6. If the filesystem is full, free space before attempting package recovery.
 
 The diagnostic never performs package installation, removal, upgrade or configuration. Its simulation uses local package indexes and does not establish that repositories are currently reachable.
+
+
+## Connect an already-paired Bluetooth device
+
+In **Paksa OS Center → Repair** or **Daily Jobs → Device Doctor**, run the Bluetooth check. If Bluetooth is on and no paired device is connected, Paksa can offer a **Connect** action for devices that BlueZ already reports as paired. Choose it only for a device you recognize and have powered on nearby. Paksa asks BlueZ to connect to that exact paired address, then reruns diagnostics; it does not pair, trust, or remove devices. If the device is not already paired, use KDE Bluetooth Settings and verify the pairing request on both devices.
