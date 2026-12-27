@@ -1,6 +1,6 @@
 # Device Setup & Recovery Wizard
 
-Status: implementation specification  
+Status: structured diagnosis engine integrated into Device Doctor; guided repair history remains planned  
 Target: Paksa OS Center / Device Doctor  
 Scope: guided setup and recovery for printers and Bluetooth devices
 
@@ -79,7 +79,7 @@ Verification must re-read adapter and device state. A successful command dispatc
 
 ## Proposed internal interface
 
-The UI should consume structured results rather than parse terminal output:
+The first structured diagnosis layer is implemented in `device_recovery.py` and is now displayed by Device Doctor alongside the existing detailed report. It maps current read-only observations to stable check IDs, confidence levels, diagnosis IDs and supporting evidence. It does not execute repairs or turn unavailable data into a confirmed fault. The remaining wizard interface and recovery history are still planned.\n\nThe target UI should consume structured results rather than parse terminal output:
 
 - `DeviceSummary`: stable local ID, kind, display name, connection type, availability.
 - `DiagnosticCheck`: check ID, status (pass/warn/fail/unavailable), safe evidence, timestamp.
