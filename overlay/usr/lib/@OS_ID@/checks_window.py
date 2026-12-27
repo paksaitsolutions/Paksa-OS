@@ -104,6 +104,7 @@ def add_pages(window, tabs):
     """Each of these names is also used by the catalogue and by Paksa AI's advice."""
     from audio_diagnostics import collect_audio, format_audio
     from device_doctor import bluetooth_pairing_guidance, diagnose_devices, format_device_diagnostics, printer_setup_guidance, scanner_setup_guidance
+    from device_recovery import diagnose_device_status
     from display_diagnostics import collect_display, format_display
     from hardware_diagnostics import collect_hardware, format_hardware
     from network_diagnostics import format_diagnostics, run_diagnostics
@@ -120,7 +121,20 @@ def add_pages(window, tabs):
     page = lambda *parts, **more: looks.middle(Check(*parts, **more))
     made = page("Internet and network", "Looks at Wi-Fi or cable, VPN, router, website names and the way to the internet. It asks your router and one address on the internet, and reads no passwords.", run_diagnostics, format_diagnostics, {"network": check_up.check_network}, more=[("Network settings", place("Wi-Fi and network"))])
     tabs.addTab(made, icon("network-wired"), "Network Diagnostics")
-    made = page("Printer, scanner and Bluetooth", "Looks at the print service, printers that are connected or stopped, scanners and Bluetooth. Looking for network printers takes up to half a minute.", diagnose_devices, format_device_diagnostics,
+    def format_devices(result):
+        report = format_device_diagnostics(result)
+        structured = diagnose_device_status(result)
+        if structured["diagnoses"]:
+            report += "\\n\\nLIKELY CAUSES (WITH EVIDENCE)"
+            checks = {item["id"]: item for item in structured["checks"]}
+            for diagnosis in structured["diagnoses"]:
+                evidence = [checks[key]["evidence"] for key in diagnosis["evidence"] if key in checks]
+                report += "\\n  {} · {} confidence".format(diagnosis["id"].replace("_", " ").capitalize(), diagnosis["confidence"])
+                report += "\\n    " + diagnosis["explanation"]
+                report += "\\n    Evidence: " + "; ".join(evidence)
+        return report
+
+    made = page("Printer, scanner and Bluetooth", "Looks at the print service, printers that are connected or stopped, scanners and Bluetooth. Looking for network printers takes up to half a minute.", diagnose_devices, format_devices,
                 {"printer": lambda r: check_up.check_printer(r.get("printers")), "bluetooth": lambda r: check_up.check_bluetooth(r.get("bluetooth")), "scanner": lambda r: check_up.check_scanner(r.get("scanners"))},
                 more=[("Add a printer", guided("Add a printer", printer_setup_guidance, "printers", "Add a printer")), ("Set up a scanner", guided("Set up a scanner", scanner_setup_guidance, "scanners", "Scan a document")), ("Connect Bluetooth", guided("Connect a Bluetooth device", bluetooth_pairing_guidance, "bluetooth", "Bluetooth"))])
     tabs.addTab(made, icon("printer"), "Device Doctor")
