@@ -31,12 +31,12 @@ class Window(unittest.TestCase):
         save, = functions(CHECKS, "save_diagnostic_report", os=os)
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "report.txt")
-            self.assertEqual(save(path, "Device report\\n"), path)
-            self.assertEqual(Path(path).read_text(), "Device report\\n")
+            self.assertEqual(save(path, "Device report\n"), path)
+            self.assertEqual(Path(path).read_text(), "Device report\n")
             self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
             with self.assertRaises(FileExistsError):
                 save(path, "replacement")
-            self.assertEqual(Path(path).read_text(), "Device report\\n")
+            self.assertEqual(Path(path).read_text(), "Device report\n")
         self.assertIn('looks.push("Save report", self.save_report', CHECKS)
         self.assertIn('os.O_EXCL', CHECKS)
         self.assertIn('FileExistsError', CHECKS)
