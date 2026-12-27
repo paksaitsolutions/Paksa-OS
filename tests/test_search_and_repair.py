@@ -53,6 +53,8 @@ class Search(unittest.TestCase):
 class Repair(unittest.TestCase):
     def test_every_button_of_the_check_up_does_something(self):
         names = set(re.findall(r'"(open:[^"]+|[a-z]+(?:-[a-z]+)*)"\)\)?(?:,|\]|$| for)', CHECK_UP, re.M)); offered = {n for n in names if n.startswith("open:") or n in R.REPAIRS} | {"printer-on"}
+        # Dynamic per-device actions are assembled from a validated action ID.
+        offered.update(re.findall(r'action_id\s*=\s*"(bluetooth-connect)"', CHECK_UP))
         self.assertEqual({n for n in offered if not n.startswith("open:")}, set(R.REPAIRS)); self.assertIn('f"printer-on:{name}"', CHECK_UP)
         for name in offered:
             self.assertTrue(R.label(name))
