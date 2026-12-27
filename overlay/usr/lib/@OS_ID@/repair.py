@@ -17,6 +17,7 @@ REPAIRS = {  # name: (what the button says, the steps). A step is allowed to fai
     "printer-on": ("Turn it on again", [_root("device-doctor-cups-enable", "{}")]),
     "bluetooth-start": ("Start Bluetooth", [_root("device-doctor-bluetooth-start")]),
     "bluetooth-on": ("Turn on Bluetooth", [["rfkill", "unblock", "bluetooth"], ["sleep", "1"], ["bluetoothctl", "power", "on"]]),
+    "bluetooth-connect": ("Connect", [["bluetoothctl", "connect", "{}"]]),
     "services": ("Start them again", [_root("restart-failed")]),
     "packages": ("Repair", [_root("repair-packages")]),
     "clean-up": ("Clean up", [_root("clean-up")]),
@@ -34,6 +35,9 @@ def run(name):
     """Does one repair. Returns '' or what went wrong, in plain words."""
     what, _, about = name.partition(":")
     if about and not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,126}", about): return "This can't be repaired from here."
+    if what == "bluetooth-connect":
+        if not re.fullmatch(r"(?:[0-9A-Fa-f]{2}_){5}[0-9A-Fa-f]{2}", about): return "This can't be repaired from here."
+        about = about.replace("_", ":")
     problem = ""
     for step in REPAIRS[what][1]:
         step = [about if part == "{}" else part for part in step]
