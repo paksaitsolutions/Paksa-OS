@@ -290,11 +290,11 @@ class Window(QWidget):
 
     def choose_folder(self):
         path = QFileDialog.getExistingDirectory(self, "Choose a folder", self.j.HOME)
-        if path: self.scan(path)
+        if path: self.scan_result = None; self.export_button.setEnabled(False); self.scan(path)
 
     def scan(self, path):
         if not path: return self.say("This folder is missing.")
-        self.scan_button.setEnabled(False); self.places.setEnabled(False); self.storage_title.setText("Looking…"); self.scan_about.setText(path); self.scan_about.show(); Task(lambda: scan_storage(path), self, lambda result, fault: self.scanned(path, result, fault))
+        self.scan_result = None; self.export_button.setEnabled(False); self.scan_button.setEnabled(False); self.places.setEnabled(False); self.storage_title.setText("Looking…"); self.scan_about.setText(path); self.scan_about.show(); Task(lambda: scan_storage(path), self, lambda result, fault: self.scanned(path, result, fault))
 
     def scanned(self, path, result, fault):
         self.scan_button.setEnabled(True); self.places.setEnabled(True); size = self.j.format_bytes; self.storage_title.setText("Find large files and copies"); self.found.setVisible(bool(result))
