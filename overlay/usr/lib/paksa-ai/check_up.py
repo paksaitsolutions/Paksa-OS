@@ -131,7 +131,19 @@ def check_bluetooth(result=None):
     if result.get("hard_blocked"): return [("bad", "Bluetooth is switched off with a key or switch.", "Press the airplane or Bluetooth key of this computer.")]
     if result.get("service") != "active": return [("bad", "The Bluetooth service is not running.", "Open Daily jobs → Device Doctor and choose the button that starts it.", "bluetooth-start")]
     if result.get("soft_blocked") or result.get("powered") == "no": return [("bad", "Bluetooth is off.", "Say “turn on Bluetooth”.", "bluetooth-on")]
-    if result.get("paired_not_connected") and not result.get("connected_devices"): return [("look", "Bluetooth is on, but none of your devices is connected.", "Turn the device on, bring it close, and click it under the Bluetooth icon at the bottom right.", "open:Bluetooth")]
+    if result.get("paired_not_connected") and not result.get("connected_devices"):
+        devices = [item for item in result.get("paired_device_states", [])
+                   if item.get("state") == "paired_not_connected"
+                   and re.fullmatch(r"(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}", item.get("address", ""))]
+        if devices:
+            found = []
+            for item in devices[:5]:
+                name = re.sub(r"[^A-Za-z0-9 _.-]", "", item.get("name") or "Bluetooth device")[:48].strip() or "Bluetooth device"
+                address = item["address"].replace(":", "_")
+                action = "bluetooth-connect:" + address
+                found.append(("look", f"{name} is paired but not connected.", "Make sure it is powered on and nearby. Connect only if you recognize this device.", action))
+            return found
+        return [("look", "Bluetooth is on, but none of your devices is connected.", "Turn the device on, bring it close, and click it under the Bluetooth icon at the bottom right.", "open:Bluetooth")]
     return [("good", "Bluetooth is on.", "")]
 
 
