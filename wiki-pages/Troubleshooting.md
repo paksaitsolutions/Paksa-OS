@@ -140,6 +140,17 @@ Diagnostics only enumerate scanner discovery information. Paksa does not read, s
 
 Paksa AI distinguishes a scanner that SANE can use from USB scanner hardware that is visible but has no usable SANE device entry. It also reports when scanner discovery tools are unavailable or fail, rather than incorrectly claiming that no scanner is connected. When USB hardware is detected, check power and cabling and use a supported SANE backend from Ubuntu's signed repositories or the manufacturer's official Linux support. These checks do not install drivers or access scanned documents.
 
+## USB flash drive or external storage not opening
+
+Ask Paksa AI to **check my USB drive** or open **Hardware Diagnostics → Removable Storage**. Paksa distinguishes a drive that is not detected, detected but not mounted, read-only, or reporting no filesystem.
+
+- **Not detected:** reconnect directly, try another port/cable, and check USB diagnostics.
+- **Detected but not mounted:** select it in the file manager. If mounting fails, inspect the filesystem and system logs before attempting repair.
+- **Read-only:** check a physical lock switch and system/device write-protection policy. Back up readable files.
+- **No filesystem reported:** do not format a drive that may contain important data. Seek recovery help before making changes.
+
+Paksa's check is read-only. It does not mount, format, repair, eject or modify removable storage, and it does not assume an unrecognised filesystem means the drive is empty.
+
 ## USB device and driver diagnostics
 
 Open **Hardware Diagnostics** and choose **Run hardware and USB diagnostics**. Paksa lists USB vendor/product IDs, readable device names, interface types and currently bound kernel drivers. Where the system can resolve a module alias, possible module names are shown as suggestions.
