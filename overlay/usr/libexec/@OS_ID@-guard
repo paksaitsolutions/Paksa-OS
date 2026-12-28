@@ -402,19 +402,39 @@ class Decoys:
         self.fan = self.libc.fanotify_init(1 | 2 | 4, os.O_RDONLY | os.O_CLOEXEC | os.O_LARGEFILE)
         if self.fan < 0: raise OSError(ctypes.get_errno(), "fanotify_init")
         self.ino = self.libc.inotify_init1(os.O_CLOEXEC | os.O_NONBLOCK)
-        self.watched, self.names, self.readers, self.gone, self.done = {}, {}, collections.deque(maxlen=200), collections.deque(maxlen=50), {}
+        self.watched, self.names, self.readers, self.gone, self.done = {}, {}, collections.deque(maxlen=200), collections.deque(maxlen=50), {}; self.tampered = set()
 
     def find(self):
+        discovered = set()
         for p in people():
             for name in DECOYS:
                 for path in [f"{p.pw_dir}/{name}"] + glob.glob(f"{glob.escape(p.pw_dir)}/*/{name}"):
+                    discovered.add(path)
                     try: s = os.lstat(path)
                     except OSError: continue
-                    if not stat.S_ISREG(s.st_mode) or s.st_uid != p.pw_uid or self.watched.get(path) == s.st_ino: continue
+                    if not stat.S_ISREG(s.st_mode) or s.st_uid != p.pw_uid: continue
+                    previous = self.watched.get(path)
+                    if previous is not None and previous != s.st_ino:
+                        self.tampered.add(path)
+                        self.guard.log.add("warning", "A ransomware warning file was replaced",
+                            f"A protected decoy file in your home folder was replaced: {clean(os.path.relpath(path, p.pw_dir), 100)}. Guard could not safely identify which program did this. If you did not replace it, disconnect from the network and check your files.", p.pw_uid)
+                    if previous == s.st_ino: continue
                     raw = os.fsencode(path)
                     if self.libc.fanotify_mark(self.fan, self.ADD | self.NOFOLLOW, ctypes.c_uint64(self.OPEN_PERM | self.MODIFY | self.CLOSE_WRITE), -100, raw) < 0: continue
                     wd = self.libc.inotify_add_watch(self.ino, raw, self.GONE | 0x02000000)
                     self.watched[path] = s.st_ino; self.names[wd] = (path, p.pw_uid)
+        for path, inode in list(self.watched.items()):
+            if path in discovered: continue
+            try: current = os.lstat(path)
+            except OSError: current = None
+            if current is None or current.st_ino != inode:
+                if path not in self.tampered:
+                    owner = next((p for p in people() if path == p.pw_dir or path.startswith(p.pw_dir + "/")), None)
+                    uid = owner.pw_uid if owner else None
+                    self.guard.log.add("warning", "A ransomware warning file is missing",
+                        "A protected decoy file was removed or moved. Guard cannot safely identify which program did this. If you did not remove it, disconnect from the network and check your files.", uid)
+                    self.tampered.add(path)
+
 
     def fan_event(self):
         """Answer first: the program that opens a decoy waits for it."""
