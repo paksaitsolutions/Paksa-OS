@@ -67,7 +67,10 @@ If the chosen implementation cannot safely traverse user homes with the helper's
 ## Systemd and packaging requirements
 
 - Dedicated helper unit with explicit `CapabilityBoundingSet`, `NoNewPrivileges=yes`, `ProtectSystem=strict`, `ProtectHome=read-only`, `RestrictAddressFamilies=AF_UNIX`, resource limits, and no network access.
-- Socket directory and socket are root-owned and not writable by ordinary users; verify mode and ownership at startup.
+- Prefer a systemd-managed runtime directory rather than helper-created parent paths. The helper unit should declare `RuntimeDirectory=@OS_ID@-guard-fanotify`, `RuntimeDirectoryMode=0700`, and `UMask=0077`; systemd then owns creation and cleanup of the private directory.
+- Bind only a fixed socket basename directly inside that runtime directory, set the socket mode to `0600`, and verify directory/socket ownership and modes before accepting clients. The protocol validator opens the directory with `O_DIRECTORY|O_NOFOLLOW`, inspects it with `fstat`, and inspects the socket relative to that directory FD without following symlinks.
+- Do not unlink an existing socket by pathname during startup or shutdown. If a stale endpoint exists, fail closed and let the service manager/operator resolve it; any future cleanup routine must pin and verify the socket inode through the trusted directory FD before removal.
+- Socket directory and socket are root-owned and not accessible to ordinary users; verify mode and ownership at startup.
 - Helper executable and unit are installed in the desktop package and checked by `scripts/check-packages.sh`.
 - Guard parent loses `CAP_SYS_ADMIN` only after integration and VM tests prove monitoring and user file access continue to work.
 - The helper must have no shell or command-execution path and no network address families.
