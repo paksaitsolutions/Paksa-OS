@@ -40,7 +40,7 @@ class GuardServiceSecurityTests(unittest.TestCase):
 
 
     def test_guard_capabilities_are_backed_by_current_source_operations(self):
-        source = (UNIT.parents[4] / "libexec/@OS_ID@-guard").read_text(encoding="utf-8")
+        source = (Path(__file__).resolve().parents[1] / "overlay/usr/libexec/@OS_ID@-guard").read_text(encoding="utf-8")
         # Keep the privileged operations visible to reviewers. This is a
         # regression tripwire, not a substitute for runtime capability tests.
         for operation in ("fanotify_init", "fanotify_mark", "/proc/{pid}/stat",
