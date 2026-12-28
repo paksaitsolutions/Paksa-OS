@@ -96,6 +96,20 @@ class Answers(unittest.TestCase):
                          "my computer is too hot"):
             self.assertEqual(check_up.wanted_checks(question), ["thermal"], question)
 
+    def test_sleep_inhibitor_is_explained_without_terminating_apps(self):
+        found = check_up.check_sleep({"supported_states": ["mem"], "memory_modes": ["deep"], "inhibitor_count": 2})
+        self.assertIn("preventing the computer from sleeping", found[0][1])
+        self.assertIn("does not terminate them", found[0][2])
+
+    def test_sleep_unavailable_is_not_misreported_as_hardware_failure(self):
+        found = check_up.check_sleep({"supported_states": [], "memory_modes": [], "inhibitor_count": None})
+        self.assertIn("did not report supported sleep states", found[0][1])
+
+    def test_sleep_supported_is_reported_without_claiming_resume_was_tested(self):
+        found = check_up.check_sleep({"supported_states": ["mem"], "memory_modes": ["deep"], "inhibitor_count": 0})
+        self.assertEqual(found[0][0], "good")
+        self.assertIn("does not test actual suspend or wake hardware", found[0][2])
+
     def test_usb_device_reports_unconfigured_device(self):
         result = {"available": True, "devices": [{"manufacturer": "Example", "product": "Phone",
                   "issues": [{"code": "usb_not_configured"}]}]}
