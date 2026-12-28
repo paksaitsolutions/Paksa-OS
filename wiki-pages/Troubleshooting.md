@@ -346,3 +346,14 @@ Ask Paksa AI to **check crashes and unexpected restarts**. It examines the previ
 - **Filesystem or storage error:** back up important data promptly and use trusted offline disk diagnostics before attempting repair.
 
 Paksa classifies recognised signatures locally and does not display raw journal messages. Missing journal history is reported as unavailable, not as proof that no crash occurred. Application crashes and sudden power loss may leave no useful kernel record. The check does not repair filesystems, change drivers or restart services.
+
+
+## Applications keep crashing or closing unexpectedly
+
+Ask Paksa AI to **check application crashes**. The local check reads recent systemd-coredump metadata from the last seven days and groups records by a sanitised application name. It does not retrieve, inspect, upload or expose core-dump contents, process command lines, user IDs or environment variables.
+
+- **An application appears repeatedly:** update it from Ubuntu's signed repositories or the publisher's official source, temporarily review recently added extensions, and check application-specific logs.
+- **History unavailable:** the coredump utility or service may be missing, disabled or inaccessible. This is not evidence that applications are stable.
+- **No records found:** some applications close without producing a core dump, so absence of records does not prove that no crash occurred.
+
+Paksa does not delete core dumps, change dump retention, restart applications or modify systemd-coredump settings.
