@@ -414,6 +414,31 @@ class PermissionResponseLedgerTests(unittest.TestCase):
             ledger.respond_once(10, [], 2, lambda *_: None)
         self.assertIn(10, ledger.pending)
 
+    def test_concurrent_duplicate_response_writes_at_most_once(self):
+        import threading
+        ledger = protocol.PermissionResponseLedger()
+        ledger.register(11, 1000, 1)
+        calls = []
+        barrier = threading.Barrier(3)
+        outcomes = []
+        def worker(verdict):
+            barrier.wait()
+            try:
+                outcomes.append(ledger.respond_once(
+                    11, verdict, 2,
+                    lambda event_id, selected: calls.append((event_id, selected))))
+            except protocol.ProtocolError:
+                outcomes.append("rejected")
+        threads = [threading.Thread(target=worker, args=(v,)) for v in ("ALLOW", "DENY")]
+        for thread in threads:
+            thread.start()
+        barrier.wait()
+        for thread in threads:
+            thread.join(timeout=2)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(outcomes.count("rejected"), 1)
+        self.assertEqual(len(outcomes), 2)
+
 
 if __name__ == "__main__":
     unittest.main()
