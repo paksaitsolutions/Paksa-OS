@@ -111,6 +111,19 @@ class Answers(unittest.TestCase):
         found = check_up.check_crash({"available": False, "categories": [], "records_examined": 0})
         self.assertIn("history is unavailable", found[0][1])
 
+    def test_application_crash_questions_route_to_local_check(self):
+        for question in ("my application keeps crashing", "apps crash on opening", "my app keeps closing"):
+            self.assertEqual(check_up.wanted_checks(question), ["app_crash"], question)
+
+    def test_application_crash_check_reports_repeated_app_only(self):
+        found = check_up.check_application_crashes({"available": True, "applications": [{"application": "firefox", "crashes": 3}]})
+        self.assertIn("firefox", found[0][1])
+        self.assertIn("last seven days", found[0][1])
+
+    def test_application_crash_check_distinguishes_unavailable_history(self):
+        found = check_up.check_application_crashes({"available": False, "applications": []})
+        self.assertIn("history is unavailable", found[0][1])
+
     def test_sleep_and_wake_questions_route_to_local_check(self):
         for question in ("my laptop will not sleep", "my computer will not wake up",
                          "my laptop is not resuming", "my computer cannot hibernate"):
