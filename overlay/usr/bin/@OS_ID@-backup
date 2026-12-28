@@ -129,7 +129,8 @@ def folders(drive):
 
 
 def set_up(uuid, folder, password):
-    if len(password) < 8: raise Problem("Use at least 8 characters for the password.")
+    if len(password) < (8 if folder else 12):
+        raise Problem("Use at least 8 characters for an existing backup, or at least 12 for a new backup.")
     if folder and not safe_name(folder): raise Problem("That is not a backup folder.")
     name = next((d["name"] for d in drives() if d["uuid"] == uuid), "")
     with connected(uuid) as drive:
@@ -326,8 +327,8 @@ def window():
 
     def ready(*_):
         new = not what.currentData(); form.setRowVisible(two, new)
-        advice.setText("Choose a password and write it down on paper. You need it to get your files back on another computer, and nobody can recover it for you. Without it, whoever finds the drive can’t read your files." if new else "Type the password that was chosen when this backup was started.")
-        begin.setEnabled(bool(pick.currentData()) and len(one.text()) >= 8 and (not new or one.text() == two.text()))
+        advice.setText("Choose a unique password of at least 12 characters, preferably several words. Write it down and keep it somewhere safe. You need it to get your files back on another computer, and nobody can recover it for you. Without it, whoever finds the drive can’t read your files." if new else "Type the password that was chosen when this backup was started.")
+        begin.setEnabled(bool(pick.currentData()) and len(one.text()) >= (12 if new else 8) and (not new or one.text() == two.text()))
 
     def set_it_up():
         begin.setEnabled(False); begin.setText("One moment…"); trouble.setText("")
