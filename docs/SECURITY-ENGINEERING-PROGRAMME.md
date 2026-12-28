@@ -142,3 +142,10 @@ The change does not alter the policy options or require additional user interact
 New encrypted backup repositories now require at least 12 characters, with the desktop recommending a unique multi-word passphrase. Existing repositories retain the previous eight-character minimum when reopening them, preserving access to backups already in use. The GUI validates the appropriate minimum before enabling the action, so the requirement is clear before the user starts.
 
 The backup format, encryption, daily automation, ransomware-change warning and retention behavior are unchanged. This is a password-strength improvement, not a substitute for keeping the recovery password safe: Paksa OS cannot recover a lost restic repository password.
+
+
+## Ransomware decoy removal and replacement detection
+
+Paksa Guard's periodic decoy discovery now compares previously watched decoy paths with their current filesystem state. It raises a user-scoped warning when a previously watched decoy disappears or its inode changes because the file was replaced. A replacement is re-armed for fanotify monitoring. Alerts are deduplicated for the same path during the Guard process lifetime.
+
+This is deliberately an alert-only signal: a periodic filesystem comparison cannot reliably attribute the change to a process, so Guard does not freeze a guessed process. Existing high-confidence fanotify-based containment for direct decoy modification remains unchanged. Regression tests cover missing, replaced and repeated-missing decoys.
