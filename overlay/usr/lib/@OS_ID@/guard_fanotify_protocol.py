@@ -235,6 +235,85 @@ def verify_peer_credentials(sock, expected_uid=0):
     return {"pid": pid, "uid": uid, "gid": gid}
 
 
+
+def open_private_runtime_directory(directory, expected_uid=0, expected_gid=0):
+    """Open and validate a systemd-managed private runtime directory.
+
+    The returned descriptor pins the directory inode. The caller owns it and
+    must close it. This function never creates or changes filesystem objects.
+    """
+    _integer(expected_uid, "expected_uid")
+    _integer(expected_gid, "expected_gid")
+    if not isinstance(directory, str) or not os.path.isabs(directory):
+        raise ProtocolError("runtime directory must be an absolute path")
+    flags = (os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+             | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0))
+    try:
+        directory_fd = os.open(directory, flags)
+        info = os.fstat(directory_fd)
+        if (not stat.S_ISDIR(info.st_mode) or info.st_uid != expected_uid
+                or info.st_gid != expected_gid
+                or stat.S_IMODE(info.st_mode) != 0o700):
+            raise ProtocolError("runtime directory ownership or mode is invalid")
+        return directory_fd
+    except OSError as exc:
+        raise ProtocolError("runtime directory is unavailable or unsafe") from exc
+    except Exception:
+        if "directory_fd" in locals():
+            os.close(directory_fd)
+        raise
+
+
+def bind_private_listener(directory, socket_name="broker.sock",
+                          expected_uid=0, expected_gid=0, backlog=8):
+    """Bind a private AF_UNIX listener without replacing an existing endpoint.
+
+    Returns (listener, directory_fd, (device, inode)). The caller must close
+    both descriptors. The socket is intentionally not unlinked on shutdown:
+    systemd owns RuntimeDirectory cleanup, avoiding unsafe pathname deletion.
+    """
+    if (not isinstance(socket_name, str) or not socket_name
+            or socket_name in (".", "..") or "/" in socket_name
+            or "\\x00" in socket_name):
+        raise ProtocolError("invalid socket basename")
+    _integer(backlog, "backlog", 1)
+    directory_fd = open_private_runtime_directory(
+        directory, expected_uid, expected_gid)
+    path = os.path.join(directory, socket_name)
+    try:
+        try:
+            os.stat(socket_name, dir_fd=directory_fd, follow_symlinks=False)
+        except FileNotFoundError:
+            pass
+        else:
+            raise ProtocolError("socket endpoint already exists")
+        listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            old_umask = os.umask(0o077)
+            try:
+                listener.bind(path)
+            finally:
+                os.umask(old_umask)
+            os.chmod(socket_name, 0o600, dir_fd=directory_fd,
+                     follow_symlinks=False)
+            info = os.stat(socket_name, dir_fd=directory_fd,
+                           follow_symlinks=False)
+            if (not stat.S_ISSOCK(info.st_mode)
+                    or info.st_uid != expected_uid or info.st_gid != expected_gid
+                    or stat.S_IMODE(info.st_mode) != 0o600):
+                raise ProtocolError("bound socket failed ownership or mode validation")
+            listener.listen(backlog)
+            return listener, directory_fd, (info.st_dev, info.st_ino)
+        except Exception:
+            listener.close()
+            # Never unlink by pathname here. systemd removes the private
+            # RuntimeDirectory after the service exits.
+            raise
+    except Exception:
+        os.close(directory_fd)
+        raise
+
+
 def validate_socket_endpoint(directory, socket_path, expected_uid=0, expected_gid=0):
     """Validate a pre-created private socket and its immediate parent directory.
 
