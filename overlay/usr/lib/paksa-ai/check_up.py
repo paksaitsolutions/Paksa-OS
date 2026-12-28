@@ -20,6 +20,7 @@ THINGS = (
     ("sound", r"sound|audio|speakers?|headphones?|headset|microphone|mic"),
     ("screen", r"screen|monitor|display|projector"),
     ("battery", r"battery|charger|charging"),
+    ("thermal", r"overheat(?:ing|s)?|fan|cooling|temperature|too hot"),
     ("startup", r"start-?up|starting|starts?|boot|boots|booting"),
     ("usb_storage", r"usb drive|flash drive|memory stick|usb stick|external drive|removable drive"),
     ("usb_device", r"usb device|usb port|usb cable|usb connection|phone|mobile|android"),
@@ -29,7 +30,7 @@ THINGS = (
 )
 COMPUTER = r"computer|pc|laptop|system|everything|machine"
 TROUBLE = (r"slow|slowly|not work(?:ing)?|(?:does|do|did|is|are|wo|ca)n['’]?t|cannot|can not|does not|do not|will not|broken|dead|stopped|problems?|trouble|wrong|fail(?:s|ed|ing)?|"
-           r"no|not|hang(?:s|ing)?|freez(?:es|ing)|stuck|lost|issues?|error|drains?|draining|flicker(?:s|ing)?|black|long|hot|offline|disconnect(?:s|ed|ing)?")
+           r"no|not|hang(?:s|ing)?|freez(?:es|ing)|stuck|lost|issues?|error|drains?|draining|flicker(?:s|ing)?|black|long|hot|overheat(?:ing|s)?|offline|disconnect(?:s|ed|ing)?")
 CHECK = r"(?:please )?(?:check|check up|test|diagnose|troubleshoot|fix|repair|examine|look at)(?: up)?(?: on)?"
 OTHER = (r"write|story|poem|essay|e-?mail|letter|translate|explain|code|python|script|function|mean|means|between|best|buy|recommend|price|film|movie|book|"
          r"screenshot|window|turn|open|find|sort|make|create|your|history|share")
@@ -280,6 +281,41 @@ def check_screen(result=None):
     return _from(SCREEN, diagnose_display(result or collect_display()), "A screen is connected and turned on.")
 
 
+def check_thermal(result=None):
+    from hardware_diagnostics import cooling_fan_inventory, temperatures
+    result = result or {"temperatures": temperatures(), "cooling": cooling_fan_inventory()}
+    readings = [item for item in result.get("temperatures", [])
+                if isinstance(item.get("celsius"), (int, float))]
+    cooling = result.get("cooling", {})
+    fans = cooling.get("fans", []) if isinstance(cooling, dict) else []
+    found = []
+    for item in readings:
+        value = item["celsius"]
+        label = " ".join(str(part) for part in (item.get("device"), item.get("sensor")) if part) or "Temperature sensor"
+        if value >= 95:
+            found.append(("bad", f"{label} reports a very high temperature ({value:.1f} °C).",
+                          "Save your work, stop demanding tasks and shut the computer down if the temperature remains high or it becomes unstable. Check vents and seek service."))
+        elif value >= 85:
+            found.append(("look", f"{label} reports a high temperature ({value:.1f} °C).",
+                          "Check that vents are clear, use the computer on a hard surface and reduce demanding workloads."))
+    for fan in fans:
+        if fan.get("fault") is True:
+            label = fan.get("label") or "Cooling fan"
+            found.append(("bad", f"{label} reports a hardware fan fault.",
+                          "Stop demanding workloads and arrange inspection using the manufacturer's service guidance. Do not open the power supply."))
+    if found:
+        return found[:8]
+    if not readings and not fans:
+        return [("look", "Temperature and fan telemetry are unavailable; cooling health could not be confirmed.",
+                 "Some computers do not expose sensors to Linux. Check firmware or manufacturer diagnostics and watch for unusual heat, loud fan noise or unexpected shutdowns.")]
+    if readings:
+        peak = max(readings, key=lambda item: item["celsius"])
+        return [("good", f"Reported temperatures are within the check-up alert range; highest reading is {peak['celsius']:.1f} °C.",
+                 "Fan telemetry is observational only; zero RPM can be normal when a fan-stop mode is active.")]
+    return [("look", "No readable temperature sensors were reported, but fan telemetry is available.",
+             "Check firmware or manufacturer temperature diagnostics if the computer feels unusually hot.")]
+
+
 def check_battery(result=None):
     from power_diagnostics import collect_power
     result, found = result or collect_power(), []
@@ -362,8 +398,8 @@ def check_software(result=None):
 
 CHECKS = {"network": ("Internet", check_network), "security": ("Security", None), "speed": ("Speed", check_speed), "disk": ("Disk", check_disk), "startup": ("Start-up", check_startup),
           "software": ("Apps and updates", check_software), "sound": ("Sound", check_sound), "screen": ("Screen", check_screen), "battery": ("Battery", check_battery),
-          "printer": ("Printer", check_printer), "bluetooth": ("Bluetooth", check_bluetooth), "scanner": ("Scanner", check_scanner), "usb_storage": ("USB storage", check_usb_storage), "input": ("Keyboard and mouse", check_input), "camera": ("Camera", check_camera), "usb_device": ("USB devices", check_usb_device)}
-OPTIONAL = {"printer", "bluetooth", "scanner", "usb_storage", "input", "camera", "usb_device"}  # not having one is nothing to report in a check of everything
+          "printer": ("Printer", check_printer), "bluetooth": ("Bluetooth", check_bluetooth), "scanner": ("Scanner", check_scanner), "usb_storage": ("USB storage", check_usb_storage), "input": ("Keyboard and mouse", check_input), "camera": ("Camera", check_camera), "usb_device": ("USB devices", check_usb_device), "thermal": ("Cooling and temperature", check_thermal)}
+OPTIONAL = {"printer", "bluetooth", "scanner", "usb_storage", "input", "camera", "usb_device", "thermal"}  # not having one is nothing to report in a check of everything
 
 
 def look(names, security):
