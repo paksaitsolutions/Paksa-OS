@@ -108,7 +108,16 @@ def check_printer(result=None):
     if result.get("service") != "active" or not result.get("scheduler_ready"):
         return [("bad", "The print service is not running.", "Open Daily jobs → Device Doctor and choose the button that starts it.", "printing-start")]
     queues = [line.split()[1] for line in result.get("queues") or [] if line.split()[:1] == ["printer"] and len(line.split()) > 1]
-    if not queues: return [("look", "No printer has been added yet.", "Turn the printer on, then add it.", "open:Add a printer")]
+    if not queues:
+        if result.get("usb_printer_interfaces") and result.get("device_scan_available") and not result.get("usb_uri_detected"):
+            return [("look", "A USB printer interface is visible, but CUPS has not found a usable USB printer connection.",
+                     "Check the USB cable and printer power, reconnect the cable, then check again. If it persists, install only a trusted distribution or manufacturer driver and review printer settings.",
+                     "open:Add a printer")]
+        if result.get("usb_uri_detected") or result.get("devices"):
+            return [("look", "A printer connection is visible, but no printer queue has been configured.",
+                     "Add the detected printer in System Settings → Printers. Prefer driverless IPP where the printer supports it.",
+                     "open:Add a printer")]
+        return [("look", "No printer has been added yet.", "Turn the printer on, check its USB or network connection, then add it.", "open:Add a printer")]
     queue_issues = {item.get("queue"): item for item in result.get("queue_issues") or []
                     if isinstance(item, dict) and isinstance(item.get("queue"), str)}
     found = []
