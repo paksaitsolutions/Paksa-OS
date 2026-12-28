@@ -60,15 +60,44 @@ def ask(c, path, body, ip=None):
     finally: link.close()
 
 
+def checked_order(c, text):
+    """Validate the complete signed order before any field can drive a privileged action."""
+    try:
+        o = json.loads(text)
+        if not isinstance(o, dict): return None
+        if type(o.get("computer")) is not str or o["computer"] != c.get("id"): return None
+        if type(o.get("serial")) is not int or o["serial"] < 1: return None
+        if type(o.get("cut_off")) is not bool: return None
+        if type(o.get("policy")) is not str or len(o["policy"].encode("utf-8")) > 60_000: return None
+        actions = o.get("actions")
+        if type(actions) is not list or len(actions) > 200: return None
+        seen = set()
+        for action in actions:
+            if type(action) is not dict: return None
+            ident, what, until = action.get("id"), action.get("do"), action.get("until")
+            if type(ident) is not str or not re.fullmatch(r"[0-9a-f]{16}", ident) or ident in seen: return None
+            if type(what) is not str or what not in ("update", "lock"): return None
+            if type(until) is not int or not 0 < until < 1 << 53: return None
+            seen.add(ident)
+        return o
+    except (ValueError, TypeError, UnicodeError, RecursionError):
+        return None
+
+
 def valid(c, order):
-    """The order, if the company's key signed it for this computer and it is not older than the last one."""
+    """Accept only a correctly signed, well-formed order addressed to this computer."""
+    import binascii
     from cryptography.exceptions import InvalidSignature
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
     try:
-        Ed25519PublicKey.from_public_bytes(base64.b64decode(c["key"])).verify(base64.b64decode(order["signature"]), b"@OS_ID@ order 1\n" + order["text"].encode())
-        o = json.loads(order["text"])
-    except (InvalidSignature, ValueError, TypeError, KeyError): return None
-    return o if o["computer"] == c["id"] else None
+        if type(order) is not dict or type(order.get("text")) is not str or type(order.get("signature")) is not str: return None
+        key = base64.b64decode(c["key"], validate=True)
+        signature = base64.b64decode(order["signature"], validate=True)
+        if len(key) != 32 or len(signature) != 64: return None
+        Ed25519PublicKey.from_public_bytes(key).verify(signature, b"@OS_ID@ order 1\\n" + order["text"].encode("utf-8"))
+        return checked_order(c, order["text"])
+    except (InvalidSignature, ValueError, TypeError, KeyError, binascii.Error, UnicodeError):
+        return None
 
 
 # ---------- Following orders ----------
