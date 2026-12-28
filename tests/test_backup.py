@@ -71,6 +71,20 @@ class Backup(unittest.TestCase):
             with self.assertRaises(self.m["Problem"]): self.m["set_up"]("U-1", folder, password)
         self.assertEqual(os.listdir(self.drive), []); self.assertFalse(os.path.exists(self.m["KEY"]))
 
+    def test_new_backup_requires_twelve_character_password(self):
+        for password in ("12345678", "elevenchars"):
+            with self.subTest(password=password):
+                with self.assertRaisesRegex(self.m["Problem"], "12"):
+                    self.m["set_up"]("U-1", "", password)
+        self.assertEqual(os.listdir(self.drive), [])
+        self.assertFalse(os.path.exists(self.m["KEY"]))
+
+    def test_existing_backup_keeps_legacy_password_compatibility(self):
+        # The minimum for opening an existing repository stays at eight
+        # characters so users never lose access to older backups.
+        with self.assertRaisesRegex(self.m["Problem"], "not connected"):
+            self.m["set_up"]("missing", "existing-backup", "green river")
+
     @unittest.skipUnless(shutil.which("restic"), "restic is not installed")
     def test_round_trip(self):
         m = self.m; docs = self.home / "Documents"; docs.mkdir()
