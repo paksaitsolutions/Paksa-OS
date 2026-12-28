@@ -19,6 +19,7 @@ THINGS = (
     ("screen", r"screen|monitor|display|projector"),
     ("battery", r"battery|charger|charging"),
     ("startup", r"start-?up|starting|starts?|boot|boots|booting"),
+    ("usb_storage", r"usb drive|flash drive|memory stick|usb stick|external drive|removable drive"),
     ("disk", r"disk|hard drive|drive|ssd|storage"),
     ("software", r"updates?|updating|packages?|installing"),
     ("security", r"safe|secure|security|hacked|virus|viruses|malware"),
@@ -227,6 +228,31 @@ def check_disk(health=None):
     return found or [("good", f"No disk reports a fault, and {space['free'] / 1e9:.0f} GB is free.", "")]
 
 
+def check_usb_storage(result=None):
+    from hardware_diagnostics import removable_storage_inventory
+    result = result or removable_storage_inventory()
+    if not result.get("available"):
+        return [("look", "USB storage detection is unavailable, so the drive state could not be checked.",
+                 "Reconnect the drive and run Hardware Diagnostics. If it remains unavailable, check that the system's block-device tools are installed.")]
+    devices = result.get("devices") or []
+    if not devices:
+        return [("look", "No USB or removable storage device is currently visible.",
+                 "Reconnect the drive directly, try another USB port or cable, and check whether it appears in Hardware Diagnostics → Removable Storage.")]
+    found = []
+    for item in devices[:8]:
+        label = item.get("label") or item.get("model") or item.get("path") or "Removable drive"
+        if item.get("read_only"):
+            found.append(("look", f"{label} reports read-only status.",
+                          "Check the drive's physical lock switch and any system or device write-protection policy. Copy important readable files before further troubleshooting."))
+        if not item.get("filesystem"):
+            found.append(("look", f"{label} has no filesystem reported.",
+                          "Do not format it if it may contain files. Check the partition and filesystem with a trusted disk utility, and back up recoverable data first."))
+        elif not item.get("mountpoints"):
+            found.append(("look", f"{label} is detected but is not mounted.",
+                          "Open the file manager and select the drive. If it fails, inspect the filesystem and system logs before attempting repair."))
+    return found or [("good", f"Removable storage is detected and mounted ({len(devices)} device{'s' if len(devices) != 1 else ''}).", "")]
+
+
 def check_speed():
     from performance import cpu_percent, process_usage, snapshot
     before = snapshot(); time.sleep(2); now = snapshot(); found = []
@@ -251,8 +277,8 @@ def check_software(result=None):
 
 CHECKS = {"network": ("Internet", check_network), "security": ("Security", None), "speed": ("Speed", check_speed), "disk": ("Disk", check_disk), "startup": ("Start-up", check_startup),
           "software": ("Apps and updates", check_software), "sound": ("Sound", check_sound), "screen": ("Screen", check_screen), "battery": ("Battery", check_battery),
-          "printer": ("Printer", check_printer), "bluetooth": ("Bluetooth", check_bluetooth), "scanner": ("Scanner", check_scanner)}
-OPTIONAL = {"printer", "bluetooth", "scanner"}  # not having one is nothing to report in a check of everything
+          "printer": ("Printer", check_printer), "bluetooth": ("Bluetooth", check_bluetooth), "scanner": ("Scanner", check_scanner), "usb_storage": ("USB storage", check_usb_storage)}
+OPTIONAL = {"printer", "bluetooth", "scanner", "usb_storage"}  # not having one is nothing to report in a check of everything
 
 
 def look(names, security):
