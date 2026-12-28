@@ -136,6 +136,10 @@ Open Daily Jobs → Device Doctor and choose **Check now**. The report now inclu
 Diagnostics only enumerate scanner discovery information. Paksa does not read, scan or upload documents.
 
 
+### Scanner detection results
+
+Paksa AI distinguishes a scanner that SANE can use from USB scanner hardware that is visible but has no usable SANE device entry. It also reports when scanner discovery tools are unavailable or fail, rather than incorrectly claiming that no scanner is connected. When USB hardware is detected, check power and cabling and use a supported SANE backend from Ubuntu's signed repositories or the manufacturer's official Linux support. These checks do not install drivers or access scanned documents.
+
 ## USB device and driver diagnostics
 
 Open **Hardware Diagnostics** and choose **Run hardware and USB diagnostics**. Paksa lists USB vendor/product IDs, readable device names, interface types and currently bound kernel drivers. Where the system can resolve a module alias, possible module names are shown as suggestions.
