@@ -4,6 +4,7 @@ from pathlib import Path
 from unittest import mock
 AI = Path(__file__).resolve().parents[1] / "overlay/usr/lib/paksa-ai"
 sys.path.insert(0, str(AI))
+sys.path.insert(0, str(AI.parent / "@OS_ID@"))
 import check_up
 
 

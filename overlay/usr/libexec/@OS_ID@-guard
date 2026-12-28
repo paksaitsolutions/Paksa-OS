@@ -409,10 +409,10 @@ class Decoys:
         for p in people():
             for name in DECOYS:
                 for path in [f"{p.pw_dir}/{name}"] + glob.glob(f"{glob.escape(p.pw_dir)}/*/{name}"):
-                    discovered.add(path)
                     try: s = os.lstat(path)
                     except OSError: continue
                     if not stat.S_ISREG(s.st_mode) or s.st_uid != p.pw_uid: continue
+                    discovered.add(path)
                     previous = self.watched.get(path)
                     if previous is not None and previous != s.st_ino:
                         self.tampered.add(path)
@@ -427,7 +427,7 @@ class Decoys:
             if path in discovered: continue
             try: current = os.lstat(path)
             except OSError: current = None
-            if current is None or current.st_ino != inode:
+            if current is None or current.st_ino != inode or not stat.S_ISREG(current.st_mode):
                 if path not in self.tampered:
                     owner = next((p for p in people() if path == p.pw_dir or path.startswith(p.pw_dir + "/")), None)
                     uid = owner.pw_uid if owner else None

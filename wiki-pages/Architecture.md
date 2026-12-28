@@ -5,7 +5,7 @@ Paksa OS is assembled from an Ubuntu base, curated package manifest, Paksa files
 ## Build flow
 
 ```text
-config/os.conf + config/packages.list (on the ISO) + config/download.list (downloaded when installing)
+config/os.conf + config/packages.list (on the ISO) + config/download.list (downloaded after the first start)
                 |
                 v
       10-bootstrap.sh

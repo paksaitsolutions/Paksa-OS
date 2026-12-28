@@ -5,7 +5,7 @@ mount_fs
 say "Installing Firefox"
 key="$FS/etc/apt/keyrings/packages.mozilla.org.asc"
 install -d -m 755 "$(dirname "$key")"
-curl -fsSL https://packages.mozilla.org/apt/repo-signing-key.gpg -o "$key"
+curl -fsSL --retry 3 --connect-timeout 20 https://packages.mozilla.org/apt/repo-signing-key.gpg -o "$key"
 # Published by Mozilla: https://support.mozilla.org/kb/install-firefox-linux
 want=35BAA0B33E9EB396F59CA838C0BA5CE6DC6315A3
 gpg --show-keys --with-colons "$key" | grep -q "^fpr:*$want:" || { rm "$key"; echo "Mozilla signing key does not match, stopping." >&2; exit 1; }
@@ -28,5 +28,8 @@ if [ -n "${SSL_CERT_FILE:-}" ]; then   # building behind a proxy with its own ce
   cp "$SSL_CERT_FILE" "$FS/run/build-ca.crt"; opts=(-o Acquire::https::CAInfo=/run/build-ca.crt)
 fi
 in_fs apt-get "${opts[@]}" update -q
+# Never silently fall back to Ubuntu's transitional Snap package when Mozilla is unreachable.
+candidate=$(in_fs apt-cache policy firefox | awk '$1 == "Candidate:" {print $2; exit}')
+case "$candidate" in ""|"(none)"|*snap*) echo "Mozilla Firefox package unavailable; check repository DNS/connectivity and key." >&2; exit 1 ;; esac
 in_fs apt-get "${opts[@]}" install -y -q --no-install-recommends firefox
 in_fs apt-cache policy firefox | sed -n '1,3p'

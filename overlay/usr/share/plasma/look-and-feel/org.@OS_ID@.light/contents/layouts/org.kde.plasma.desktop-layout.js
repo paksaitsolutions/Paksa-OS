@@ -20,6 +20,7 @@ start.writeConfig("global", "Alt+F1");
 var tasks = bar.addWidget("org.kde.plasma.icontasks");
 tasks.currentConfigGroup = ["General"];
 tasks.writeConfig("launchers", [
+    "applications:@OS_ID@-center.desktop",
     "applications:org.kde.dolphin.desktop",
     "applications:firefox.desktop",
     "applications:org.kde.discover.desktop",

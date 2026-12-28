@@ -7,5 +7,7 @@ After=network-online.target
 [Service]
 Type=oneshot
 ExecStart=/usr/libexec/@OS_ID@-get-apps later
-Nice=10
+Nice=15
+CPUWeight=20
+IOWeight=20
 IOSchedulingClass=idle

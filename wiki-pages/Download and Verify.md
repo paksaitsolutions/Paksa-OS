@@ -7,12 +7,11 @@
 
 If a release only shows "Source code", it was made by hand without an ISO. Choose another one.
 
-### What the installer downloads
+### What downloads after installation
 
 The ISO has everything to start, protect and install the system, with Firefox and LibreOffice. It leaves out other apps so that it stays under 2 GB, the most that GitHub allows: mail, media players, more video formats, more printers, and more languages for spell checking, scans and typing. The list is [config/download.list](https://github.com/paksaitsolutions/Paksa-OS/blob/main/config/download.list).
 
-- **With internet:** the installer downloads them from Ubuntu's signed archive, so installing takes longer.
-- **Without internet, or on a slow connection:** the system installs without them. They come by themselves when the installed computer is online, but not over a connection with a data limit. To start it yourself, choose **Download now** in Paksa OS Center.
+- **With or without internet:** the installer finishes using the ISO's apps. Additional apps are downloaded from Ubuntu's signed archive by a low-priority background service after the first start, but not over a metered connection. To start it yourself, choose **Download now** in Paksa OS Center.
 
 ## Build an ISO with GitHub Actions
 

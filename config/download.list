@@ -1,5 +1,5 @@
 # Apps that every computer gets, but that are not on the ISO, to keep it small. One package per line.
-# The installer downloads them. Without internet they come by themselves after the first start.
+# Downloaded in the background after the first start, on an unmetered connection.
 
 # --- Mail, pictures, music, video, documents ---
 evolution

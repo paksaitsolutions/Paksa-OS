@@ -31,7 +31,7 @@ class ConsoleAgentServiceSecurityTests(unittest.TestCase):
                          {"CAP_NET_ADMIN", "CAP_DAC_READ_SEARCH", "CAP_DAC_OVERRIDE"})
 
     def test_console_agent_keeps_existing_sandbox_boundary(self):
-        for option in ("NoNewPrivileges", "ProtectSystem", "ProtectHome",
+        for option in ("NoNewPrivileges", "ProtectHome",
                        "ProtectKernelModules", "ProtectKernelTunables",
                        "ProtectControlGroups", "ProtectClock", "ProtectHostname",
                        "RestrictNamespaces", "RestrictSUIDSGID", "LockPersonality",

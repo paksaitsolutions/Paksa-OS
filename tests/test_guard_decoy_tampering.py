@@ -1,5 +1,7 @@
 """Regression tests for missing or replaced Paksa Guard decoy files."""
 import importlib.util
+import importlib.machinery
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,7 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 SOURCE = Path(__file__).resolve().parents[1] / "overlay/usr/libexec/@OS_ID@-guard"
-SPEC = importlib.util.spec_from_file_location("paksa_guard_decoy_tampering", SOURCE)
+SPEC = importlib.util.spec_from_loader("paksa_guard_decoy_tampering", importlib.machinery.SourceFileLoader("paksa_guard_decoy_tampering", str(SOURCE)))
 GUARD = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(GUARD)
 
@@ -25,7 +27,7 @@ class DecoyTamperingTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.home = Path(self.temp.name)
-        self.person = SimpleNamespace(pw_dir=str(self.home), pw_uid=1234)
+        self.person = SimpleNamespace(pw_dir=str(self.home), pw_uid=os.getuid())
         self.log = Log()
         self.decoys = GUARD.Decoys.__new__(GUARD.Decoys)
         self.decoys.guard = SimpleNamespace(log=self.log)
@@ -46,7 +48,7 @@ class DecoyTamperingTests(unittest.TestCase):
             self.decoys.find()
         self.assertEqual(len(self.log.events), 1)
         self.assertEqual(self.log.events[0][0:2], ("warning", "A ransomware warning file is missing"))
-        self.assertEqual(self.log.events[0][3], 1234)
+        self.assertEqual(self.log.events[0][3], os.getuid())
         self.assertEqual(self.decoys.watched[path], 99)
 
     def test_replaced_decoy_is_reported_and_new_inode_is_watched(self):

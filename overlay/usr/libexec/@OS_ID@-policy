@@ -96,7 +96,7 @@ def load(path, trusted=True):
         if values[key] and not os.path.isfile(values[key]):
             raise Mistake(f"{key}: {values[key]} does not exist")
     if values["UsbStorage"] != "allow":
-        source = re.sub(r"\\[.*", "", run("findmnt", "-no", "SOURCE", "/").strip())
+        source = re.sub(r"\[.*", "", run("findmnt", "-no", "SOURCE", "/").strip())
         if not source.startswith("/dev/"):
             raise Mistake("UsbStorage must be “allow” until this system is installed: now it runs from the stick or DVD that it was started with")
         disks = run("lsblk", "-snro", "NAME,TRAN", source)
