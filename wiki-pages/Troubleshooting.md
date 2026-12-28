@@ -390,3 +390,11 @@ Ask Paksa AI to **check my disk**. A filesystem can run out of file entries (ino
 - **Do not delete system files or application data blindly.** Back up important data and identify what owns the files before cleanup.
 
 Paksa checks inode availability on the root filesystem only. Filesystems that do not expose inode counts are reported as unavailable; the check does not delete files or modify storage.
+
+## Review Flatpak application permissions
+
+Ask Paksa AI to **check app permissions**. The local audit inspects up to 40 installed Flatpak applications and flags broad permission categories such as host/home filesystem access, all device classes, or D-Bus access. These permissions can be legitimate for an application's function; a finding is a prompt to review, not proof of malicious behavior.
+
+Open **System Settings → App Permissions** to review the application and its publisher. Do not revoke permissions blindly, because an app may stop working. If Flatpak or its metadata cannot be queried, Paksa reports the result as unavailable rather than declaring the applications safe.
+
+The audit uses read-only Flatpak list and permission-inspection commands. It does not install, remove, launch, sandbox, or change permissions for applications. It does not inspect non-Flatpak applications and is not a complete security audit.
