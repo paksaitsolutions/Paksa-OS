@@ -1,0 +1,185 @@
+"""Strict, bounded IPC primitives for the future Paksa Guard fanotify broker.
+
+This module deliberately does not open sockets or fanotify descriptors. It is
+safe to unit-test before the broker is connected to the live Guard service.
+"""
+import json
+import socket
+import struct
+
+VERSION = 1
+MAX_FRAME = 4096
+MAX_PENDING = 128
+EVENT_TYPES = frozenset({"open_permission", "modify", "close_write"})
+VERDICTS = frozenset({"ALLOW", "DENY"})
+_EVENT_KEYS = frozenset({
+    "version", "type", "event_id", "event", "pid", "uid",
+    "device", "inode", "deadline_ns",
+})
+_VERDICT_KEYS = frozenset({"version", "type", "event_id", "verdict"})
+
+
+class ProtocolError(ValueError):
+    """An IPC frame or event lifecycle transition is invalid."""
+
+
+def _integer(value, name, minimum=0):
+    if type(value) is not int or value < minimum:
+        raise ProtocolError(f"{name} must be an integer >= {minimum}")
+    return value
+
+
+def _object_pairs(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ProtocolError("duplicate JSON field")
+        result[key] = value
+    return result
+
+
+def _reject_constant(_value):
+    raise ProtocolError("non-finite JSON number")
+
+
+def _encode(message):
+    try:
+        body = json.dumps(message, ensure_ascii=True, separators=(",", ":"),
+                          allow_nan=False).encode("ascii")
+    except (TypeError, ValueError, UnicodeError) as exc:
+        raise ProtocolError("message cannot be encoded") from exc
+    if not body or len(body) > MAX_FRAME:
+        raise ProtocolError("message size is outside the allowed range")
+    return struct.pack("!I", len(body)) + body
+
+
+def encode_event(event_id, event, pid, uid, device, inode, deadline_ns):
+    _integer(event_id, "event_id", 1)
+    _integer(pid, "pid")
+    _integer(uid, "uid")
+    _integer(device, "device")
+    _integer(inode, "inode")
+    _integer(deadline_ns, "deadline_ns", 1)
+    if event not in EVENT_TYPES:
+        raise ProtocolError("unsupported event type")
+    return _encode({
+        "version": VERSION, "type": "event", "event_id": event_id,
+        "event": event, "pid": pid, "uid": uid, "device": device,
+        "inode": inode, "deadline_ns": deadline_ns,
+    })
+
+
+def encode_verdict(event_id, verdict):
+    _integer(event_id, "event_id", 1)
+    if verdict not in VERDICTS:
+        raise ProtocolError("unsupported verdict")
+    return _encode({
+        "version": VERSION, "type": "verdict", "event_id": event_id,
+        "verdict": verdict,
+    })
+
+
+def decode_frame(frame):
+    """Decode exactly one complete four-byte-length-prefixed JSON frame."""
+    if not isinstance(frame, bytes) or len(frame) < 5:
+        raise ProtocolError("truncated frame")
+    size = struct.unpack("!I", frame[:4])[0]
+    if size < 2 or size > MAX_FRAME:
+        raise ProtocolError("invalid frame length")
+    if len(frame) != size + 4:
+        raise ProtocolError("frame length mismatch")
+    try:
+        message = json.loads(
+            frame[4:].decode("ascii"),
+            object_pairs_hook=_object_pairs,
+            parse_constant=_reject_constant,
+        )
+    except (UnicodeError, json.JSONDecodeError) as exc:
+        raise ProtocolError("invalid JSON frame") from exc
+    if not isinstance(message, dict):
+        raise ProtocolError("message must be an object")
+    if type(message.get("version")) is not int or message["version"] != VERSION:
+        raise ProtocolError("unsupported protocol version")
+
+    kind = message.get("type")
+    if kind == "event":
+        if frozenset(message) != _EVENT_KEYS:
+            raise ProtocolError("event fields do not match the protocol")
+        _integer(message["event_id"], "event_id", 1)
+        _integer(message["pid"], "pid")
+        _integer(message["uid"], "uid")
+        _integer(message["device"], "device")
+        _integer(message["inode"], "inode")
+        _integer(message["deadline_ns"], "deadline_ns", 1)
+        if message["event"] not in EVENT_TYPES:
+            raise ProtocolError("unsupported event type")
+    elif kind == "verdict":
+        if frozenset(message) != _VERDICT_KEYS:
+            raise ProtocolError("verdict fields do not match the protocol")
+        _integer(message["event_id"], "event_id", 1)
+        if message["verdict"] not in VERDICTS:
+            raise ProtocolError("unsupported verdict")
+    else:
+        raise ProtocolError("unknown message type")
+    return message
+
+
+class OutstandingEvents:
+    """Bounded, single-use event IDs; stale and duplicate replies are rejected."""
+
+    def __init__(self, maximum=MAX_PENDING):
+        if type(maximum) is not int or not 1 <= maximum <= MAX_PENDING:
+            raise ValueError("invalid pending-event limit")
+        self.maximum = maximum
+        self.last_id = 0
+        self.pending = {}
+
+    def register(self, event_id, deadline_ns, now_ns):
+        _integer(event_id, "event_id", 1)
+        _integer(deadline_ns, "deadline_ns", 1)
+        _integer(now_ns, "now_ns")
+        if event_id <= self.last_id:
+            raise ProtocolError("duplicate or stale event ID")
+        if deadline_ns <= now_ns:
+            raise ProtocolError("event deadline has passed")
+        if len(self.pending) >= self.maximum:
+            raise ProtocolError("pending-event queue is full")
+        self.last_id = event_id
+        self.pending[event_id] = deadline_ns
+
+    def complete(self, event_id, verdict, now_ns):
+        _integer(event_id, "event_id", 1)
+        _integer(now_ns, "now_ns")
+        if verdict not in VERDICTS:
+            raise ProtocolError("unsupported verdict")
+        deadline = self.pending.get(event_id)
+        if deadline is None:
+            raise ProtocolError("unknown, duplicate, or stale event ID")
+        del self.pending[event_id]
+        if now_ns >= deadline:
+            raise ProtocolError("event verdict arrived after its deadline")
+        return verdict
+
+    def expire(self, now_ns):
+        _integer(now_ns, "now_ns")
+        expired = [event_id for event_id, deadline in self.pending.items()
+                   if now_ns >= deadline]
+        for event_id in expired:
+            del self.pending[event_id]
+        return expired
+
+
+def verify_peer_credentials(sock, expected_uid=0):
+    """Require a connected AF_UNIX peer with the expected effective UID."""
+    _integer(expected_uid, "expected_uid")
+    if not hasattr(socket, "SO_PEERCRED"):
+        raise ProtocolError("peer credential verification is unavailable")
+    try:
+        raw = sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED,
+                              struct.calcsize("3i"))
+        pid, uid, gid = struct.unpack("3i", raw)
+    except (OSError, struct.error) as exc:
+        raise ProtocolError("could not verify socket peer credentials") from exc
+    if pid <= 1 or uid != expected_uid or gid < 0:
+        raise ProtocolError("socket peer is not authorised")
+    return {"pid": pid, "uid": uid, "gid": gid}
