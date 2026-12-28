@@ -150,7 +150,7 @@ class OutstandingEvents:
     def complete(self, event_id, verdict, now_ns):
         _integer(event_id, "event_id", 1)
         _integer(now_ns, "now_ns")
-        if verdict not in VERDICTS:
+        if not isinstance(verdict, str) or verdict not in VERDICTS:
             raise ProtocolError("unsupported verdict")
         deadline = self.pending.get(event_id)
         if deadline is None:
