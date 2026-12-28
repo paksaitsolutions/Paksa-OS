@@ -416,3 +416,81 @@ class SocketLifecycleTests(unittest.TestCase):
 def stat_is_socket(mode):
     import stat
     return stat.S_ISSOCK(mode)
+
+
+class AuthenticatedTransportTests(unittest.TestCase):
+    def test_accepts_authenticated_local_stream_peer(self):
+        with tempfile.TemporaryDirectory() as root:
+            directory = os.path.join(root, "runtime")
+            os.mkdir(directory, 0o700)
+            listener, directory_fd, _ = protocol.bind_private_listener(
+                directory, expected_uid=os.geteuid(), expected_gid=os.getegid())
+            client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            try:
+                listener.settimeout(1)
+                client.connect(os.path.join(directory, "broker.sock"))
+                connection, credentials = protocol.accept_authenticated_connection(
+                    listener, expected_uid=os.geteuid(), timeout=1)
+                try:
+                    self.assertEqual(credentials["uid"], os.geteuid())
+                    self.assertEqual(credentials["pid"] > 1, True)
+                finally:
+                    connection.close()
+            finally:
+                client.close()
+                listener.close()
+                os.close(directory_fd)
+
+    def test_rejects_non_stream_listener_and_invalid_timeout(self):
+        listener = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        try:
+            with self.assertRaises(protocol.ProtocolError):
+                protocol.accept_authenticated_connection(listener)
+        finally:
+            listener.close()
+        listener = Mock()
+        listener.family = socket.AF_UNIX
+        listener.type = socket.SOCK_STREAM
+        for timeout in (0, -1, 31, True, "1"):
+            with self.subTest(timeout=timeout), self.assertRaises(protocol.ProtocolError):
+                protocol.accept_authenticated_connection(listener, timeout=timeout)
+        listener.accept.assert_not_called()
+
+    def test_receives_only_matching_single_use_verdict(self):
+        events = protocol.OutstandingEvents()
+        events.register(3, 1000, 100)
+        left, right = socket.socketpair()
+        try:
+            right.sendall(protocol.encode_verdict(3, "DENY"))
+            self.assertEqual(protocol.receive_verdict(left, events, 999),
+                             (3, "DENY"))
+            self.assertEqual(events.pending, {})
+        finally:
+            left.close()
+            right.close()
+
+    def test_rejects_event_frame_where_verdict_expected(self):
+        events = protocol.OutstandingEvents()
+        events.register(3, 1000, 100)
+        left, right = socket.socketpair()
+        try:
+            right.sendall(protocol.encode_event(3, "modify", 10, 1000, 1, 2, 900))
+            with self.assertRaisesRegex(protocol.ProtocolError, "expected a verdict"):
+                protocol.receive_verdict(left, events, 200)
+            self.assertIn(3, events.pending)
+        finally:
+            left.close()
+            right.close()
+
+    def test_rejects_wrong_event_id_and_expired_verdict(self):
+        for event_id, now in ((4, 200), (3, 1000)):
+            events = protocol.OutstandingEvents()
+            events.register(3, 1000, 100)
+            left, right = socket.socketpair()
+            try:
+                right.sendall(protocol.encode_verdict(event_id, "ALLOW"))
+                with self.assertRaises(protocol.ProtocolError):
+                    protocol.receive_verdict(left, events, now)
+            finally:
+                left.close()
+                right.close()
