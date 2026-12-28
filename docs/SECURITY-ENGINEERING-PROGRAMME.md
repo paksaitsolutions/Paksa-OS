@@ -121,3 +121,10 @@ The Family service requires elevated authority for three distinct functions: app
 The first hardening change adds `NoNewPrivileges=yes`, kernel module/tunable and control-group protection, clock/hostname protection, namespace and SUID/SGID restrictions, and personality locking. It deliberately does not add `ProtectSystem=strict` or `PrivateTmp`: the service writes administrator-owned settings under `/etc` and applies mount restrictions to shared folders such as `/tmp`. Enabling either without a complete writable-path and mount-namespace redesign could break enforcement or make it apply to the wrong filesystem view.
 
 Regression tests pin both the new restrictions and the intentional compatibility boundaries. This is a bounded hardening improvement, not a capability reduction. Further reduction requires splitting the service into narrower privileged helpers and proving each helper's inputs, outputs, identity checks and failure behavior.
+
+
+## Signed company-console order validation
+
+The company endpoint agent now validates the entire signed order payload before applying any field. It checks the target device identity, positive integer sequence number, boolean isolation switch, bounded policy text, bounded action list, unique fixed-format action identifiers, integer expiries and the explicit `update`/`lock` action allowlist. Base64 input and Ed25519 key/signature sizes are checked before verification; oversized payloads and malformed signed JSON are rejected. This protects the privileged agent from malformed or unexpectedly structured data even when it arrives through the authenticated console channel.
+
+This does not add user prompts to routine company-managed actions: valid, authorised signed orders continue to work. It also does not change the existing policy or network-isolation semantics. Regression tests cover malformed payloads, wrong device identity, type confusion, unapproved actions, duplicate identifiers and size limits.
