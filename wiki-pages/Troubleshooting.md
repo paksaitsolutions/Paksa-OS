@@ -321,3 +321,15 @@ In **Paksa OS Center → Repair** or **Daily Jobs → Device Doctor**, run the B
 ## USB printer detected but not installable
 
 Open **Daily Jobs → Device Doctor** and run the printer check. If Linux exposes a USB printer-class interface but CUPS reports no usable USB connection, check printer power and the USB cable, reconnect it, and run the check again. If the connection appears but no queue exists, add the printer in System Settings → Printers; prefer driverless IPP when supported. Use only drivers from trusted distribution repositories or the printer manufacturer. Paksa distinguishes missing diagnostic data from a confirmed hardware or driver fault and does not install drivers automatically.
+
+
+## Laptop will not sleep, wakes immediately or has suspend trouble
+
+Ask Paksa AI to **check sleep and wake**. The read-only check reports kernel-supported sleep states, available suspend memory modes and the number of active systemd inhibitors. It does not expose inhibitor application details or terminate applications.
+
+- **An inhibitor is reported:** save your work and close applications that may be preventing automatic sleep. Some media, backup, remote-session and presentation applications intentionally inhibit sleep.
+- **No sleep states are reported:** check BIOS/UEFI power settings, firmware updates and whether the system is running in a virtual machine. Some hardware does not expose suspend support.
+- **Sleep is supported but resume still fails:** this inventory cannot test the actual suspend/resume cycle. Check firmware and kernel updates, then collect a focused system journal report after reproducing the issue.
+- **Black screen after waking:** check graphics-driver support and external dock/monitor behavior; avoid forcing repeated hard power-offs when data may be writing.
+
+Paksa does not force suspend, change lid-close behavior, alter sleep modes, terminate inhibitors or modify firmware settings. A supported sleep state does not guarantee that the device's firmware and drivers can resume correctly.
