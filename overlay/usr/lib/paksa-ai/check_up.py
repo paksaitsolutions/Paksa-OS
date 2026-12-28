@@ -22,6 +22,7 @@ THINGS = (
     ("battery", r"battery|charger|charging"),
     ("startup", r"start-?up|starting|starts?|boot|boots|booting"),
     ("usb_storage", r"usb drive|flash drive|memory stick|usb stick|external drive|removable drive"),
+    ("usb_device", r"usb device|usb port|usb cable|usb connection|phone|mobile|android"),
     ("disk", r"disk|hard drive|drive|ssd|storage"),
     ("software", r"updates?|updating|packages?|installing"),
     ("security", r"safe|secure|security|hacked|virus|viruses|malware"),
@@ -42,6 +43,7 @@ def wanted_checks(text):
     has = lambda pattern: re.search(rf"\b(?:{pattern})\b", words)
     things = [name for name, pattern in THINGS if has(pattern)]
     if "usb_storage" in things and "disk" in things: things.remove("disk")
+    if "usb_storage" in things and "usb_device" in things: things.remove("usb_device")
     if re.fullmatch(rf"{CHECK} (?:my |this |the |whole |entire )*(?:{COMPUTER})(?: for (?:problems|errors|faults))?|health check|check[ -]?up", words): return ["everything"]
     if re.fullmatch(rf"(?:is|are) (?:my |this |the )*(?:{COMPUTER}) (?:ok|okay|healthy|fine|all right|alright)|what(?:['’]?s| is) wrong with (?:my |this |the )*(?:{COMPUTER})", words): return ["everything"]
     named = next((n for n, pattern in THINGS if re.fullmatch(rf"{CHECK} (?:my |this |the )*(?:{pattern})(?: (?:connection|health|status|problems?|speed|sound|time|security))?", words)), None)
@@ -223,6 +225,33 @@ def check_sound(result=None):
     return _from(SOUND, diagnose_audio(result or collect_audio()), "Sound is on, and speakers were found.")
 
 
+def check_usb_device(result=None):
+    from hardware_diagnostics import usb_inventory
+    result = result or usb_inventory()
+    if not result.get("available"):
+        return [("look", "USB device detection is unavailable; the system inventory could not be read.",
+                 "Check Hardware Diagnostics again. Do not install a driver until the exact device and model are identified.")]
+    devices = result.get("devices") or []
+    if not devices:
+        return [("look", "No external USB devices were reported by the system.",
+                 "Reconnect the device directly, try another port, and use a known data-capable cable. Some charging cables do not carry data.")]
+    found = []
+    for item in devices[:12]:
+        name = " ".join(part for part in (item.get("manufacturer"), item.get("product")) if part) or "USB device"
+        issues = {issue.get("code") for issue in item.get("issues", []) if isinstance(issue, dict)}
+        if "usb_not_authorized" in issues:
+            found.append(("look", f"{name} is blocked by the current USB authorization policy.",
+                          "Review the device authorization policy with the system administrator. Do not bypass company or security policy."))
+        if "usb_not_configured" in issues:
+            found.append(("look", f"{name} is detected but has no active USB configuration.",
+                          "Reconnect it directly to another USB port, check its power and cable, then run the check again."))
+        if "usb_no_interfaces" in issues:
+            found.append(("look", f"{name} is detected but exposes no USB interfaces.",
+                          "Check the cable, port and device power. If it persists, test the device on another computer."))
+    return found or [("good", f"USB device enumeration is working ({len(devices)} device{'s' if len(devices) != 1 else ''} detected).",
+                      "If one device still does not work, check its application, device mode and exact model's supported Linux driver.")]
+
+
 def check_camera(result=None):
     from hardware_diagnostics import camera_inventory
     result = result or camera_inventory()
@@ -333,8 +362,8 @@ def check_software(result=None):
 
 CHECKS = {"network": ("Internet", check_network), "security": ("Security", None), "speed": ("Speed", check_speed), "disk": ("Disk", check_disk), "startup": ("Start-up", check_startup),
           "software": ("Apps and updates", check_software), "sound": ("Sound", check_sound), "screen": ("Screen", check_screen), "battery": ("Battery", check_battery),
-          "printer": ("Printer", check_printer), "bluetooth": ("Bluetooth", check_bluetooth), "scanner": ("Scanner", check_scanner), "usb_storage": ("USB storage", check_usb_storage), "input": ("Keyboard and mouse", check_input), "camera": ("Camera", check_camera)}
-OPTIONAL = {"printer", "bluetooth", "scanner", "usb_storage", "input", "camera"}  # not having one is nothing to report in a check of everything
+          "printer": ("Printer", check_printer), "bluetooth": ("Bluetooth", check_bluetooth), "scanner": ("Scanner", check_scanner), "usb_storage": ("USB storage", check_usb_storage), "input": ("Keyboard and mouse", check_input), "camera": ("Camera", check_camera), "usb_device": ("USB devices", check_usb_device)}
+OPTIONAL = {"printer", "bluetooth", "scanner", "usb_storage", "input", "camera", "usb_device"}  # not having one is nothing to report in a check of everything
 
 
 def look(names, security):
