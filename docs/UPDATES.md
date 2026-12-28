@@ -53,3 +53,10 @@ Installed computers trust only the key they came with. If it is stolen, delete t
 ## If you make your own version
 
 Delete `config/update-key.asc`, set `UPDATES_URL` in `config/os.conf`, and create your own key. Without a key file, the update source is left out.
+
+
+## Build-time trust checks
+
+The read-only `scripts/check-packages.sh` verifier checks the generated desktop package when the public update key is present. It confirms that the APT source references the packaged Paksa-specific `Signed-By` keyring, that unattended upgrades are configured for the Paksa publisher, and that APT pinning gives the Paksa desktop package its intended priority while assigning other packages from that origin a negative priority. It also rejects insecure APT trust overrides such as `trusted=yes` and `allow-unauthenticated`.
+
+These checks validate the generated package configuration; they do not prove that the website, signing workflow, private-key custody or deployed repository are uncompromised. Keep the private signing key offline except when the protected publishing workflow needs it, require human approval for publication, and test the installed update path in a disposable VM before distributing an ISO.
