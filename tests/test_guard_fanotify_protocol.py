@@ -336,6 +336,85 @@ class PeerCredentialTests(unittest.TestCase):
             parent.close()
 
 
+class PermissionResponseLedgerTests(unittest.TestCase):
+    def test_responds_once_and_rejects_duplicate_response(self):
+        ledger = protocol.PermissionResponseLedger()
+        ledger.register(1, 1000, 100)
+        responses = []
+        self.assertEqual(
+            ledger.respond_once(1, "DENY", 999,
+                                lambda event_id, verdict: responses.append((event_id, verdict))),
+            "DENY")
+        self.assertEqual(responses, [(1, "DENY")])
+        with self.assertRaisesRegex(protocol.ProtocolError, "already answered"):
+            ledger.respond_once(1, "ALLOW", 999, lambda *_: self.fail("duplicate write"))
+
+    def test_late_verdict_is_converted_to_fail_open_allow(self):
+        ledger = protocol.PermissionResponseLedger()
+        ledger.register(2, 1000, 100)
+        responses = []
+        selected = ledger.respond_once(
+            2, "DENY", 1000, lambda event_id, verdict: responses.append((event_id, verdict)))
+        self.assertEqual(selected, "ALLOW")
+        self.assertEqual(responses, [(2, "ALLOW")])
+
+    def test_expiry_allows_each_event_exactly_once(self):
+        ledger = protocol.PermissionResponseLedger()
+        ledger.register(3, 100, 1)
+        ledger.register(4, 200, 1)
+        responses = []
+        self.assertEqual(
+            ledger.expire_and_allow(
+                100, lambda event_id, verdict: responses.append((event_id, verdict))),
+            [(3, "ALLOW")])
+        self.assertEqual(responses, [(3, "ALLOW")])
+        self.assertEqual(ledger.pending, {4: 200})
+
+    def test_queue_saturation_does_not_register_extra_event(self):
+        ledger = protocol.PermissionResponseLedger(maximum=1)
+        ledger.register(5, 1000, 1)
+        with self.assertRaisesRegex(protocol.ProtocolError, "full"):
+            ledger.register(6, 1000, 1)
+        self.assertEqual(ledger.pending, {5: 1000})
+
+    def test_failed_kernel_write_is_not_retried(self):
+        ledger = protocol.PermissionResponseLedger()
+        ledger.register(7, 1000, 1)
+        calls = []
+        def failed_write(event_id, verdict):
+            calls.append((event_id, verdict))
+            raise OSError("simulated fanotify write failure")
+        with self.assertRaisesRegex(protocol.ProtocolError, "not retryable"):
+            ledger.respond_once(7, "DENY", 2, failed_write)
+        with self.assertRaises(protocol.ProtocolError):
+            ledger.respond_once(7, "ALLOW", 3, failed_write)
+        self.assertEqual(calls, [(7, "DENY")])
+
+    def test_expiry_attempts_all_events_even_if_one_write_fails(self):
+        ledger = protocol.PermissionResponseLedger()
+        ledger.register(8, 100, 1)
+        ledger.register(9, 100, 1)
+        calls = []
+        def writer(event_id, verdict):
+            calls.append((event_id, verdict))
+            if event_id == 8:
+                raise OSError("simulated write failure")
+        with self.assertRaisesRegex(protocol.ProtocolError, "not retryable"):
+            ledger.expire_and_allow(100, writer)
+        self.assertEqual(calls, [(8, "ALLOW"), (9, "ALLOW")])
+        self.assertEqual(ledger.pending, {})
+
+    def test_invalid_limits_and_verdicts_are_rejected(self):
+        for maximum in (0, protocol.MAX_PENDING + 1, True):
+            with self.assertRaises(ValueError):
+                protocol.PermissionResponseLedger(maximum)
+        ledger = protocol.PermissionResponseLedger()
+        ledger.register(10, 100, 1)
+        with self.assertRaises(protocol.ProtocolError):
+            ledger.respond_once(10, [], 2, lambda *_: None)
+        self.assertIn(10, ledger.pending)
+
+
 if __name__ == "__main__":
     unittest.main()
 
