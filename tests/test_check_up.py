@@ -49,6 +49,31 @@ class Answers(unittest.TestCase):
             causes = {v.value for n in ast.walk(body) if isinstance(n, ast.Dict) for k, v in zip(n.keys, n.values) if isinstance(k, ast.Constant) and k.value == "cause"}
             self.assertEqual(causes - good, set(table), file)
 
+    def test_scanner_reports_usb_hardware_without_claiming_a_driver_fault(self):
+        result = {"devices": [], "usb_devices": ["found USB scanner"], "usb_scanner_interfaces": [],
+                  "scanimage_available": True, "scanimage_checked": True,
+                  "usb_probe_available": True, "usb_probe_checked": True}
+        found = check_up.check_scanner(result)
+        self.assertIn("USB scanner hardware is visible", found[0][1])
+        self.assertIn("SANE has not found", found[0][1])
+        self.assertIn("supported SANE backend", found[0][2])
+
+    def test_scanner_does_not_claim_no_device_when_scanimage_is_unavailable(self):
+        result = {"devices": [], "usb_devices": [], "usb_scanner_interfaces": [],
+                  "scanimage_available": False, "scanimage_checked": False,
+                  "usb_probe_available": True, "usb_probe_checked": True}
+        found = check_up.check_scanner(result)
+        self.assertIn("discovery could not be completed", found[0][1])
+        self.assertIn("cannot yet confirm", found[0][2])
+
+    def test_scanner_reports_no_device_only_after_successful_discovery(self):
+        result = {"devices": [], "usb_devices": [], "usb_scanner_interfaces": [],
+                  "scanimage_available": True, "scanimage_checked": True,
+                  "usb_probe_available": True, "usb_probe_checked": True}
+        found = check_up.check_scanner(result)
+        self.assertIn("No usable scanner was found", found[0][1])
+        self.assertIn("same trusted Wi-Fi or LAN", found[0][2])
+
     def test_detects_usb_printer_interface_without_a_usable_cups_connection(self):
         result = {"service": "active", "scheduler_ready": True, "queues": [],
                   "usb_printer_interfaces": [{"interface": "1-2:1.0", "driver": "usblp"}],
