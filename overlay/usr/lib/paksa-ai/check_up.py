@@ -44,8 +44,8 @@ def wanted_checks(text):
     if not isinstance(text, str) or len(text) > 120: return []
     words = re.sub(r"\s+", " ", text.casefold()).strip(" .!?")
     if not words or len(words.split()) > 12: return []
-    if re.search(r"\\b(?:my |this |the )?(?:app|application|program)\\b", words) and re.search(r"\\b(?:won.t open|cannot open|can.t open|will not start|won.t start|does not start|fails to launch|will not launch|won.t launch|not launching)\\b", words): return ["launcher"]
-    if re.search(rf"\\b(?:{OTHER})\\b", words): return []
+    if re.search(r"\b(?:my |this |the )?(?:app|application|program)\b", words) and re.search(r"\b(?:won.t open|cannot open|can.t open|will not start|won.t start|does not start|fails to launch|will not launch|won.t launch|not launching)\b", words): return ["launcher"]
+    if re.search(rf"\b(?:{OTHER})\b", words): return []
     has = lambda pattern: re.search(rf"\b(?:{pattern})\b", words)
     things = [name for name, pattern in THINGS if has(pattern)]
     if "app_crash" in things and "crash" in things: things.remove("crash")
