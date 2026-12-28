@@ -526,3 +526,65 @@ class EventNotificationTests(unittest.TestCase):
         finally:
             left.close()
             right.close()
+
+
+class DeadlineBoundExchangeTests(unittest.TestCase):
+    def test_round_trip_uses_monotonic_deadline_and_restores_timeout(self):
+        client, parent = socket.socketpair()
+        client.settimeout(4.0)
+        events = protocol.OutstandingEvents()
+        observed = []
+        def parent_side():
+            event = protocol.recv_frame(parent)
+            observed.append(event)
+            parent.sendall(protocol.encode_verdict(event["event_id"], "ALLOW"))
+        import threading
+        worker = threading.Thread(target=parent_side)
+        worker.start()
+        try:
+            verdict = protocol.request_event_verdict(
+                client, events, 21, "open_permission", 123, 1000, 5, 9,
+                5_000_000_000, lambda: 1_000_000_000)
+            self.assertEqual(verdict, "ALLOW")
+            self.assertEqual(client.gettimeout(), 4.0)
+            self.assertEqual(observed[0]["event_id"], 21)
+            self.assertEqual(events.pending, {})
+        finally:
+            worker.join(timeout=2)
+            client.close()
+            parent.close()
+
+    def test_expired_deadline_is_rejected_before_transmission(self):
+        client, parent = socket.socketpair()
+        events = protocol.OutstandingEvents()
+        try:
+            with self.assertRaisesRegex(protocol.ProtocolError, "passed"):
+                protocol.request_event_verdict(
+                    client, events, 22, "modify", 123, 1000, 5, 9,
+                    100, lambda: 100)
+            self.assertEqual(events.pending, {})
+            parent.settimeout(0.05)
+            with self.assertRaises(socket.timeout):
+                parent.recv(1)
+        finally:
+            client.close()
+            parent.close()
+
+    def test_mismatched_reply_is_rejected_and_pending_event_discarded(self):
+        client, parent = socket.socketpair()
+        events = protocol.OutstandingEvents()
+        import threading
+        worker = threading.Thread(
+            target=lambda: (protocol.recv_frame(parent),
+                            parent.sendall(protocol.encode_verdict(99, "DENY"))))
+        worker.start()
+        try:
+            with self.assertRaises(protocol.ProtocolError):
+                protocol.request_event_verdict(
+                    client, events, 23, "modify", 123, 1000, 5, 9,
+                    5_000_000_000, lambda: 1_000_000_000)
+            self.assertEqual(events.pending, {})
+        finally:
+            worker.join(timeout=2)
+            client.close()
+            parent.close()
