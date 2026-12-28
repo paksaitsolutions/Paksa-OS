@@ -372,6 +372,21 @@ def check_application_crashes(result=None):
              "Apps that close without producing a core dump are not covered by this check.")]
 
 
+def check_launchers(result=None):
+    from launcher_diagnostics import collect_launcher_health, diagnose_launcher_health
+    diagnosis = diagnose_launcher_health(result or collect_launcher_health())
+    if diagnosis["cause"] == "inventory_unavailable":
+        return [("look", "Desktop application launchers could not be checked.",
+                 diagnosis["detail"] + " Check that the application directories are accessible.")]
+    if diagnosis["cause"] == "missing_launcher_target":
+        return [("look", "The launcher for “{}” points to an executable that is missing or unavailable.".format(
+                    item["name"]),
+                 "Reinstall or repair that application using Discover or its trusted publisher. Do not download replacement executables from unknown sites.")
+                for item in diagnosis["issues"][:8]]
+    return [("good", "No missing executable targets were found in the inspected application launchers.",
+             "This checks launcher metadata only; it does not test whether every application can actually start.")]
+
+
 def check_battery(result=None):
     from power_diagnostics import collect_power
     result, found = result or collect_power(), []
