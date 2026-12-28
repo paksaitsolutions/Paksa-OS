@@ -17,7 +17,6 @@ MemoryMax=100M
 # Set up name filters and folders, count time, lock the screen. It has to work on the folders of the whole system.
 CapabilityBoundingSet=CAP_SYS_ADMIN CAP_NET_ADMIN CAP_SETUID CAP_SETGID CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_KILL CAP_FOWNER CAP_CHOWN
 NoNewPrivileges=yes
-ProtectSystem=strict
 ProtectKernelModules=yes
 ProtectKernelTunables=yes
 ProtectControlGroups=yes
@@ -25,7 +24,6 @@ ProtectClock=yes
 ProtectHostname=yes
 RestrictNamespaces=yes
 RestrictSUIDSGID=yes
-PrivateTmp=yes
 RestrictAddressFamilies=AF_UNIX AF_NETLINK
 RestrictRealtime=yes
 LockPersonality=yes
