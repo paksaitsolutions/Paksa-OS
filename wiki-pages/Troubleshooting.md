@@ -254,3 +254,8 @@ The diagnostic never performs package installation, removal, upgrade or configur
 ## Connect an already-paired Bluetooth device
 
 In **Paksa OS Center → Repair** or **Daily Jobs → Device Doctor**, run the Bluetooth check. If Bluetooth is on and no paired device is connected, Paksa can offer a **Connect** action for devices that BlueZ already reports as paired. Choose it only for a device you recognize and have powered on nearby. Paksa asks BlueZ to connect to that exact paired address, then reruns diagnostics; it does not pair, trust, or remove devices. If the device is not already paired, use KDE Bluetooth Settings and verify the pairing request on both devices.
+
+
+## USB printer detected but not installable
+
+Open **Daily Jobs → Device Doctor** and run the printer check. If Linux exposes a USB printer-class interface but CUPS reports no usable USB connection, check printer power and the USB cable, reconnect it, and run the check again. If the connection appears but no queue exists, add the printer in System Settings → Printers; prefer driverless IPP when supported. Use only drivers from trusted distribution repositories or the printer manufacturer. Paksa distinguishes missing diagnostic data from a confirmed hardware or driver fault and does not install drivers automatically.
