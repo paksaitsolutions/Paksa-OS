@@ -4,7 +4,9 @@ This module deliberately does not open sockets or fanotify descriptors. It is
 safe to unit-test before the broker is connected to the live Guard service.
 """
 import json
+import os
 import socket
+import stat
 import struct
 
 VERSION = 1
@@ -231,3 +233,37 @@ def verify_peer_credentials(sock, expected_uid=0):
     if pid <= 1 or uid != expected_uid or gid < 0:
         raise ProtocolError("socket peer is not authorised")
     return {"pid": pid, "uid": uid, "gid": gid}
+
+
+def validate_socket_endpoint(directory, socket_path, expected_uid=0, expected_gid=0):
+    """Validate a pre-created private socket and its immediate parent directory.
+
+    This is a read-only check. The service manager must create the directory
+    and socket; callers must still bind/connect using a trusted lifecycle.
+    """
+    _integer(expected_uid, "expected_uid")
+    _integer(expected_gid, "expected_gid")
+    if not isinstance(directory, str) or not isinstance(socket_path, str):
+        raise ProtocolError("socket paths must be strings")
+    directory = os.path.abspath(directory)
+    socket_path = os.path.abspath(socket_path)
+    if os.path.dirname(socket_path) != directory:
+        raise ProtocolError("socket must be directly inside its runtime directory")
+    try:
+        directory_info = os.lstat(directory)
+        socket_info = os.lstat(socket_path)
+    except OSError as exc:
+        raise ProtocolError("socket endpoint is unavailable") from exc
+    if not stat.S_ISDIR(directory_info.st_mode):
+        raise ProtocolError("socket runtime path is not a real directory")
+    if directory_info.st_uid != expected_uid or directory_info.st_gid != expected_gid:
+        raise ProtocolError("socket runtime directory ownership is invalid")
+    if stat.S_IMODE(directory_info.st_mode) & 0o022:
+        raise ProtocolError("socket runtime directory is group/world writable")
+    if not stat.S_ISSOCK(socket_info.st_mode):
+        raise ProtocolError("socket endpoint is not a Unix socket")
+    if socket_info.st_uid != expected_uid or socket_info.st_gid != expected_gid:
+        raise ProtocolError("socket endpoint ownership is invalid")
+    if stat.S_IMODE(socket_info.st_mode) != 0o600:
+        raise ProtocolError("socket endpoint permissions must be 0600")
+    return True
