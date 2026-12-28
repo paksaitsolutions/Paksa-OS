@@ -318,3 +318,101 @@ class PeerCredentialTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SocketLifecycleTests(unittest.TestCase):
+    def test_opens_only_private_owned_runtime_directory(self):
+        with tempfile.TemporaryDirectory() as root:
+            directory = os.path.join(root, "runtime")
+            os.mkdir(directory, 0o700)
+            fd = protocol.open_private_runtime_directory(
+                directory, os.geteuid(), os.getegid())
+            try:
+                self.assertTrue(os.fstat(fd).st_mode)
+            finally:
+                os.close(fd)
+            os.chmod(directory, 0o750)
+            with self.assertRaises(protocol.ProtocolError):
+                protocol.open_private_runtime_directory(
+                    directory, os.geteuid(), os.getegid())
+
+    def test_rejects_symlink_runtime_directory(self):
+        with tempfile.TemporaryDirectory() as root:
+            real = os.path.join(root, "real")
+            os.mkdir(real, 0o700)
+            alias = os.path.join(root, "alias")
+            os.symlink(real, alias)
+            with self.assertRaises(protocol.ProtocolError):
+                protocol.open_private_runtime_directory(
+                    alias, os.geteuid(), os.getegid())
+
+    def test_binds_private_listener_and_returns_pinned_identity(self):
+        with tempfile.TemporaryDirectory() as root:
+            directory = os.path.join(root, "runtime")
+            os.mkdir(directory, 0o700)
+            listener, directory_fd, identity = protocol.bind_private_listener(
+                directory, expected_uid=os.geteuid(),
+                expected_gid=os.getegid())
+            try:
+                info = os.stat("broker.sock", dir_fd=directory_fd,
+                               follow_symlinks=False)
+                self.assertTrue(stat_is_socket(info.st_mode))
+                self.assertEqual((info.st_dev, info.st_ino), identity)
+                self.assertEqual(info.st_uid, os.geteuid())
+                self.assertEqual(info.st_gid, os.getegid())
+                self.assertEqual(os.stat("broker.sock", dir_fd=directory_fd).st_mode & 0o777, 0o600)
+                self.assertEqual(listener.family, socket.AF_UNIX)
+                self.assertEqual(listener.type & 0xF, socket.SOCK_STREAM)
+            finally:
+                listener.close()
+                os.close(directory_fd)
+
+    def test_refuses_existing_socket_regular_file_and_symlink(self):
+        with tempfile.TemporaryDirectory() as root:
+            directory = os.path.join(root, "runtime")
+            os.mkdir(directory, 0o700)
+            path = os.path.join(directory, "broker.sock")
+            Path(path).write_text("preserve me")
+            with self.assertRaisesRegex(protocol.ProtocolError, "already exists"):
+                protocol.bind_private_listener(
+                    directory, expected_uid=os.geteuid(),
+                    expected_gid=os.getegid())
+            self.assertEqual(Path(path).read_text(), "preserve me")
+            os.unlink(path)
+            target = os.path.join(directory, "target")
+            Path(target).write_text("target")
+            os.symlink(target, path)
+            with self.assertRaisesRegex(protocol.ProtocolError, "already exists"):
+                protocol.bind_private_listener(
+                    directory, expected_uid=os.geteuid(),
+                    expected_gid=os.getegid())
+            self.assertTrue(os.path.islink(path))
+
+    def test_refuses_invalid_socket_basename(self):
+        with tempfile.TemporaryDirectory() as root:
+            directory = os.path.join(root, "runtime")
+            os.mkdir(directory, 0o700)
+            for name in ("", ".", "..", "../outside", "sub/socket", "\\x00"):
+                with self.subTest(name=name), self.assertRaises(protocol.ProtocolError):
+                    protocol.bind_private_listener(
+                        directory, name, os.geteuid(), os.getegid())
+
+    def test_does_not_remove_socket_on_listener_close(self):
+        with tempfile.TemporaryDirectory() as root:
+            directory = os.path.join(root, "runtime")
+            os.mkdir(directory, 0o700)
+            listener, directory_fd, identity = protocol.bind_private_listener(
+                directory, expected_uid=os.geteuid(),
+                expected_gid=os.getegid())
+            listener.close()
+            try:
+                info = os.stat("broker.sock", dir_fd=directory_fd,
+                               follow_symlinks=False)
+                self.assertEqual((info.st_dev, info.st_ino), identity)
+            finally:
+                os.close(directory_fd)
+
+
+def stat_is_socket(mode):
+    import stat
+    return stat.S_ISSOCK(mode)
