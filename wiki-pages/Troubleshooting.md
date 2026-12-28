@@ -333,3 +333,16 @@ Ask Paksa AI to **check sleep and wake**. The read-only check reports kernel-sup
 - **Black screen after waking:** check graphics-driver support and external dock/monitor behavior; avoid forcing repeated hard power-offs when data may be writing.
 
 Paksa does not force suspend, change lid-close behavior, alter sleep modes, terminate inhibitors or modify firmware settings. A supported sleep state does not guarantee that the device's firmware and drivers can resume correctly.
+
+
+## Computer crashes, restarts unexpectedly or shows a blue screen
+
+Ask Paksa AI to **check crashes and unexpected restarts**. It examines the previous boot's kernel journal for recognised signatures of memory exhaustion, CPU watchdog lockups, critical thermal events, graphics-driver faults and filesystem/storage I/O errors.
+
+- **Memory exhaustion:** close unusually memory-heavy workloads and check available RAM and swap.
+- **Watchdog or lockup:** install supported kernel and firmware updates; investigate recurring hardware instability.
+- **Thermal event:** check vents, fans and cooling diagnostics.
+- **Graphics fault:** check the GPU model, supported driver and recent graphics updates.
+- **Filesystem or storage error:** back up important data promptly and use trusted offline disk diagnostics before attempting repair.
+
+Paksa classifies recognised signatures locally and does not display raw journal messages. Missing journal history is reported as unavailable, not as proof that no crash occurred. Application crashes and sudden power loss may leave no useful kernel record. The check does not repair filesystems, change drivers or restart services.
