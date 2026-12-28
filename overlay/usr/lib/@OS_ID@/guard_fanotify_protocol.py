@@ -325,7 +325,8 @@ def recv_exact_until(sock, size, deadline_ns, clock_ns):
         raise ProtocolError("invalid deadline-bound read parameters")
     chunks = bytearray()
     while len(chunks) < size:
-        remaining_ns = deadline_ns - clock_ns()
+        now_ns = _integer(clock_ns(), "now_ns")
+        remaining_ns = deadline_ns - now_ns
         if remaining_ns <= 0:
             raise ProtocolError("event deadline expired while receiving")
         try:
