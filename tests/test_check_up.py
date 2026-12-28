@@ -111,6 +111,31 @@ class Answers(unittest.TestCase):
         found = check_up.check_crash({"available": False, "categories": [], "records_examined": 0})
         self.assertIn("history is unavailable", found[0][1])
 
+    def test_time_questions_route_to_local_check(self):
+        for question in ("my computer time is wrong", "clock is not synchronised",
+                         "date and time are incorrect", "time sync is not working"):
+            self.assertEqual(check_up.wanted_checks(question), ["time"], question)
+
+    def test_time_check_reports_unsynchronised_clock(self):
+        found = check_up.check_time({"available": True, "CanNTP": "yes", "NTP": "yes",
+                                     "NTPSynchronized": "no", "Timezone": "Asia/Karachi"})
+        self.assertIn("not currently confirmed as synchronised", found[0][1])
+        self.assertIn("Certificate errors", found[0][2])
+
+    def test_time_check_reports_disabled_network_sync(self):
+        found = check_up.check_time({"available": True, "CanNTP": "yes", "NTP": "no",
+                                     "NTPSynchronized": "no"})
+        self.assertIn("synchronisation is disabled", found[0][1])
+
+    def test_time_check_distinguishes_unavailable_status(self):
+        found = check_up.check_time({"available": False})
+        self.assertIn("status is unavailable", found[0][1])
+
+    def test_time_check_does_not_claim_external_clock_validation(self):
+        found = check_up.check_time({"available": True, "CanNTP": "yes", "NTP": "yes",
+                                     "NTPSynchronized": "yes"})
+        self.assertEqual(found[0][0], "good")
+        self.assertIn("does not independently validate", found[0][2])
     def test_application_launch_questions_route_to_local_check(self):
         for question in ("my app won't open", "this application cannot open", "my program fails to launch"):
             self.assertEqual(check_up.wanted_checks(question), ["launcher"], question)
