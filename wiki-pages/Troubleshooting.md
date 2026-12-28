@@ -380,3 +380,13 @@ Ask Paksa AI to **check my computer time**. It reads the systemd-reported networ
 - **HTTPS or login errors:** an incorrect clock can make certificates appear expired or not yet valid. Correct the time using trusted system settings before bypassing certificate warnings.
 
 The check does not set the clock, change the timezone, enable NTP, contact arbitrary time servers or override managed-device policy. A reported synchronised state is not an independent external validation of the clock.
+
+## Disk space is available but new files cannot be created
+
+Ask Paksa AI to **check my disk**. A filesystem can run out of file entries (inodes) even while it still has free gigabytes. This can prevent new files, updates or application data from being created.
+
+- **Almost no free inodes:** use Storage Analyzer to identify directories with unusually large numbers of small files.
+- **Low inode headroom:** review cache, temporary and application-data directories before making changes.
+- **Do not delete system files or application data blindly.** Back up important data and identify what owns the files before cleanup.
+
+Paksa checks inode availability on the root filesystem only. Filesystems that do not expose inode counts are reported as unavailable; the check does not delete files or modify storage.
