@@ -128,3 +128,10 @@ Regression tests pin both the new restrictions and the intentional compatibility
 The company endpoint agent now validates the entire signed order payload before applying any field. It checks the target device identity, positive integer sequence number, boolean isolation switch, bounded policy text, bounded action list, unique fixed-format action identifiers, integer expiries and the explicit `update`/`lock` action allowlist. Base64 input and Ed25519 key/signature sizes are checked before verification; oversized payloads and malformed signed JSON are rejected. This protects the privileged agent from malformed or unexpectedly structured data even when it arrives through the authenticated console channel.
 
 This does not add user prompts to routine company-managed actions: valid, authorised signed orders continue to work. It also does not change the existing policy or network-isolation semantics. Regression tests cover malformed payloads, wrong device identity, type confusion, unapproved actions, duplicate identifiers and size limits.
+
+
+## Privileged policy file input hardening
+
+The company policy loader now opens policy files with no-follow semantics, verifies the opened file descriptor refers to a regular file, enforces root ownership and non-group/world-writable permissions for the live policy, and bounds input to 256 KiB before parsing. This avoids symlink substitution, special-file blocking and unbounded parser input. Invalid UTF-8 and file access errors are reported as policy validation failures; previously applied settings remain in place under the existing failure path.
+
+The change does not alter the policy options or require additional user interaction. The company console and local administrator continue to use the same policy format. Regression tests cover valid input, symlinks, directories/FIFOs, oversized input and invalid UTF-8.
