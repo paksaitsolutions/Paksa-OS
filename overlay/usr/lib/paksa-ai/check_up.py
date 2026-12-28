@@ -39,6 +39,7 @@ def wanted_checks(text):
     if not words or len(words.split()) > 12 or re.search(rf"\b(?:{OTHER})\b", words): return []
     has = lambda pattern: re.search(rf"\b(?:{pattern})\b", words)
     things = [name for name, pattern in THINGS if has(pattern)]
+    if "usb_storage" in things and "disk" in things: things.remove("disk")
     if re.fullmatch(rf"{CHECK} (?:my |this |the |whole |entire )*(?:{COMPUTER})(?: for (?:problems|errors|faults))?|health check|check[ -]?up", words): return ["everything"]
     if re.fullmatch(rf"(?:is|are) (?:my |this |the )*(?:{COMPUTER}) (?:ok|okay|healthy|fine|all right|alright)|what(?:['’]?s| is) wrong with (?:my |this |the )*(?:{COMPUTER})", words): return ["everything"]
     named = next((n for n, pattern in THINGS if re.fullmatch(rf"{CHECK} (?:my |this |the )*(?:{pattern})(?: (?:connection|health|status|problems?|speed|sound|time|security))?", words)), None)
