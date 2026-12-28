@@ -263,8 +263,8 @@ def validate_socket_endpoint(directory, socket_path, expected_uid=0, expected_gi
             raise ProtocolError("socket runtime path is not a real directory")
         if directory_info.st_uid != expected_uid or directory_info.st_gid != expected_gid:
             raise ProtocolError("socket runtime directory ownership is invalid")
-        if stat.S_IMODE(directory_info.st_mode) & 0o022:
-            raise ProtocolError("socket runtime directory is group/world writable")
+        if stat.S_IMODE(directory_info.st_mode) & 0o077:
+            raise ProtocolError("socket runtime directory is accessible by group or world")
         try:
             socket_info = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
         except OSError as exc:
