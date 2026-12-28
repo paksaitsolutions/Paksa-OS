@@ -257,6 +257,8 @@ def open_private_runtime_directory(directory, expected_uid=0, expected_gid=0):
             raise ProtocolError("runtime directory ownership or mode is invalid")
         return directory_fd
     except OSError as exc:
+        if "directory_fd" in locals():
+            os.close(directory_fd)
         raise ProtocolError("runtime directory is unavailable or unsafe") from exc
     except Exception:
         if "directory_fd" in locals():
