@@ -215,6 +215,22 @@ class SocketFilesystemTests(unittest.TestCase):
             finally:
                 peer.close()
 
+    def test_rejects_group_or_world_accessible_directory(self):
+        with tempfile.TemporaryDirectory() as root:
+            directory = os.path.join(root, "guard")
+            os.mkdir(directory, 0o700)
+            path = os.path.join(directory, "broker.sock")
+            peer = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            try:
+                peer.bind(path)
+                os.chmod(path, 0o600)
+                os.chmod(directory, 0o750)
+                with self.assertRaisesRegex(protocol.ProtocolError, "accessible"):
+                    protocol.validate_socket_endpoint(
+                        directory, path, os.geteuid(), os.getegid())
+            finally:
+                peer.close()
+
     def test_rejects_writable_directory_and_path_escape(self):
         with tempfile.TemporaryDirectory() as root:
             directory = os.path.join(root, "guard")
