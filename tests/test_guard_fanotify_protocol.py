@@ -1,7 +1,9 @@
 """Tests for the isolated Guard fanotify broker IPC protocol."""
 import importlib.util
 import json
+import os
 import socket
+import tempfile
 import struct
 import unittest
 from pathlib import Path
@@ -138,6 +140,64 @@ class LifecycleTests(unittest.TestCase):
         for limit in (0, protocol.MAX_PENDING + 1, True):
             with self.assertRaises(ValueError):
                 protocol.OutstandingEvents(limit)
+
+
+class SocketFilesystemTests(unittest.TestCase):
+    def test_accepts_private_owned_socket_endpoint(self):
+        with tempfile.TemporaryDirectory() as root:
+            directory = os.path.join(root, "guard")
+            os.mkdir(directory, 0o700)
+            path = os.path.join(directory, "broker.sock")
+            peer = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            try:
+                peer.bind(path)
+                os.chmod(path, 0o600)
+                self.assertTrue(protocol.validate_socket_endpoint(
+                    directory, path, os.geteuid(), os.getegid()))
+            finally:
+                peer.close()
+
+    def test_rejects_symlink_socket_and_wrong_permissions(self):
+        with tempfile.TemporaryDirectory() as root:
+            directory = os.path.join(root, "guard")
+            os.mkdir(directory, 0o700)
+            path = os.path.join(directory, "broker.sock")
+            target = os.path.join(directory, "target")
+            Path(target).write_text("not a socket")
+            os.symlink(target, path)
+            with self.assertRaises(protocol.ProtocolError):
+                protocol.validate_socket_endpoint(
+                    directory, path, os.geteuid(), os.getegid())
+            os.unlink(path)
+
+            peer = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            try:
+                peer.bind(path)
+                os.chmod(path, 0o666)
+                with self.assertRaisesRegex(protocol.ProtocolError, "permissions"):
+                    protocol.validate_socket_endpoint(
+                        directory, path, os.geteuid(), os.getegid())
+            finally:
+                peer.close()
+
+    def test_rejects_writable_directory_and_path_escape(self):
+        with tempfile.TemporaryDirectory() as root:
+            directory = os.path.join(root, "guard")
+            os.mkdir(directory, 0o777)
+            path = os.path.join(directory, "broker.sock")
+            peer = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            try:
+                peer.bind(path)
+                os.chmod(path, 0o600)
+                with self.assertRaisesRegex(protocol.ProtocolError, "writable"):
+                    protocol.validate_socket_endpoint(
+                        directory, path, os.geteuid(), os.getegid())
+                with self.assertRaises(protocol.ProtocolError):
+                    protocol.validate_socket_endpoint(
+                        directory, os.path.join(root, "outside.sock"),
+                        os.geteuid(), os.getegid())
+            finally:
+                peer.close()
 
 
 class PeerCredentialTests(unittest.TestCase):
