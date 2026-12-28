@@ -178,6 +178,82 @@ class OutstandingEvents:
         del self.pending[event_id]
 
 
+class PermissionResponseLedger:
+    """Bounded, one-shot coordinator for broker-owned kernel permission events.
+
+    Kernel event descriptors stay in the broker and are never represented by
+    IPC data. The responder callback is the only adapter to the kernel API.
+    Entries are removed before invoking it so ambiguous write failures cannot
+    trigger a second response attempt for the same event.
+    """
+
+    def __init__(self, maximum=MAX_PENDING):
+        if type(maximum) is not int or not 1 <= maximum <= MAX_PENDING:
+            raise ValueError("invalid permission-event limit")
+        self.maximum = maximum
+        self.last_id = 0
+        self.pending = {}
+        self._lock = __import__("threading").Lock()
+
+    def register(self, event_id, deadline_ns, now_ns):
+        _integer(event_id, "event_id", 1)
+        _integer(deadline_ns, "deadline_ns", 1)
+        _integer(now_ns, "now_ns")
+        with self._lock:
+            if event_id <= self.last_id:
+                raise ProtocolError("duplicate or stale permission event ID")
+            if deadline_ns <= now_ns:
+                raise ProtocolError("permission event deadline has passed")
+            if len(self.pending) >= self.maximum:
+                raise ProtocolError("permission-event queue is full")
+            self.last_id = event_id
+            self.pending[event_id] = deadline_ns
+
+    def respond_once(self, event_id, verdict, now_ns, responder):
+        """Write exactly one selected response; late verdicts become ALLOW."""
+        _integer(event_id, "event_id", 1)
+        _integer(now_ns, "now_ns")
+        if not isinstance(verdict, str) or verdict not in VERDICTS:
+            raise ProtocolError("unsupported permission verdict")
+        if not callable(responder):
+            raise ProtocolError("permission responder must be callable")
+        with self._lock:
+            deadline = self.pending.get(event_id)
+            if deadline is None:
+                raise ProtocolError("unknown or already answered permission event")
+            del self.pending[event_id]
+        selected = verdict if now_ns < deadline else "ALLOW"
+        try:
+            responder(event_id, selected)
+        except Exception as exc:
+            raise ProtocolError(
+                "kernel permission response failed; event is not retryable") from exc
+        return selected
+
+    def expire_and_allow(self, now_ns, responder):
+        """Resolve every expired event with ALLOW, attempting each only once."""
+        _integer(now_ns, "now_ns")
+        if not callable(responder):
+            raise ProtocolError("permission responder must be callable")
+        with self._lock:
+            expired = [event_id for event_id, deadline in self.pending.items()
+                       if now_ns >= deadline]
+            for event_id in expired:
+                del self.pending[event_id]
+        results = []
+        failures = []
+        for event_id in expired:
+            try:
+                responder(event_id, "ALLOW")
+                results.append((event_id, "ALLOW"))
+            except Exception:
+                failures.append(event_id)
+        if failures:
+            raise ProtocolError(
+                "one or more kernel permission responses failed; events are not retryable")
+        return results
+
+
 def recv_exact(sock, size):
     """Read exactly size bytes; reject disconnects without accepting truncation."""
     _integer(size, "size", 1)
