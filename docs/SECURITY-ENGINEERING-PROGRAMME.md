@@ -149,3 +149,21 @@ The backup format, encryption, daily automation, ransomware-change warning and r
 Paksa Guard's periodic decoy discovery now compares previously watched decoy paths with their current filesystem state. It raises a user-scoped warning when a previously watched decoy disappears or its inode changes because the file was replaced. A replacement is re-armed for fanotify monitoring. Alerts are deduplicated for the same path during the Guard process lifetime.
 
 This is deliberately an alert-only signal: a periodic filesystem comparison cannot reliably attribute the change to a process, so Guard does not freeze a guessed process. Existing high-confidence fanotify-based containment for direct decoy modification remains unchanged. Regression tests cover missing, replaced and repeated-missing decoys.
+
+## Privileged service review: Paksa Guard capability inventory
+
+Guard remains a single root-owned service because its live detection and response loop currently combines filesystem permission monitoring, cross-user process inspection, process containment and durable evidence publication. The present capability set is not reduced in this change: each grant has a concrete operation in the current implementation.
+
+| Capability | Current operation requiring review | Evidence in Guard |
+|---|---|---|
+| `CAP_SYS_ADMIN` | Fanotify permission-event monitoring for protected decoy files | `fanotify_init` and `fanotify_mark` in the decoy monitor |
+| `CAP_SYS_PTRACE` | Inspecting other users' process metadata and file descriptors for detection and attribution | Reads under `/proc/<pid>`, including `exe`, `fd`, `stat`, and `cgroup` |
+| `CAP_DAC_READ_SEARCH` | Reading protected system and user security state across account boundaries | Snapshots include root-owned SSH, PAM, sudo and service configuration paths |
+| `CAP_KILL` | Stopping and resuming a verified process identity during containment and user resolution | `pidfd_send_signal` with `SIGSTOP` / `SIGCONT` |
+| `CAP_CHOWN` | Publishing per-user Guard alert projections with the correct owner | `atomic_write(..., owner=...)` calls `os.fchown` |
+
+The capability mapping is based on source-level operations and Linux permission semantics; it is not a claim that each capability has been validated on every supported kernel or deployment. Runtime validation must still confirm the service starts, fanotify monitoring is active, cross-user detection works, containment is correctly identity-pinned, and per-user projections remain readable only by their intended users.
+
+**Decision:** retain the current five-capability boundary for now. Removing any one without a helper redesign could silently disable ransomware monitoring, cross-user detection, process containment or user alert delivery. In particular, the Guard's `CAP_SYS_ADMIN` use is a high-value privilege concentration: the next design step is to isolate fanotify monitoring behind a narrowly specified helper or broker, not to remove the capability from the existing process and hope that monitoring continues.
+
+**Privilege-separation requirements:** any future helper must accept only bounded, typed requests; independently validate file identity and process start-time anchors; expose no arbitrary path, signal or command interface; preserve event evidence before containment; and fail safely without leaving a process frozen when durable logging fails. The parent Guard must not be able to turn helper access into arbitrary privileged operations. Tests must cover malformed requests, stale/recycled PIDs, symlink/path substitution, helper crash, unavailable fanotify, logging failure and normal desktop file access.
