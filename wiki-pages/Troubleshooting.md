@@ -368,3 +368,15 @@ Ask Paksa AI to **check my app won't open**. The local launcher check inspects v
 - **No missing target found:** the launcher metadata looks plausible, but this does not test application startup, dependencies, permissions or runtime crashes.
 
 Paksa skips hidden and non-application desktop entries. It does not modify launchers, install packages, change permissions or execute application code.
+
+
+## Incorrect system time or certificate errors
+
+Ask Paksa AI to **check my computer time**. It reads the systemd-reported network time configuration and synchronisation state.
+
+- **Synchronisation disabled:** review Date & Time settings. Managed devices may have administrator-controlled time policy.
+- **Not synchronised:** check internet connectivity and the configured time service, then run the check again.
+- **Status unavailable:** the system time-status interface could not be queried; this is not proof that the clock is wrong.
+- **HTTPS or login errors:** an incorrect clock can make certificates appear expired or not yet valid. Correct the time using trusted system settings before bypassing certificate warnings.
+
+The check does not set the clock, change the timezone, enable NTP, contact arbitrary time servers or override managed-device policy. A reported synchronised state is not an independent external validation of the clock.
