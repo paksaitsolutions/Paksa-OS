@@ -73,6 +73,18 @@ class FrameTests(unittest.TestCase):
             protocol.encode_event(1, "execute", 2, 1000, 1, 1, 500)
         with self.assertRaises(protocol.ProtocolError):
             protocol.encode_verdict(1, "RUN_COMMAND")
+        with self.assertRaises(protocol.ProtocolError):
+            protocol.encode_event(1, [], 2, 1000, 1, 1, 500)
+        with self.assertRaises(protocol.ProtocolError):
+            protocol.encode_verdict(1, [])
+        event = {"version": 1, "type": "event", "event_id": 1,
+                 "event": [], "pid": 2, "uid": 1000, "device": 1,
+                 "inode": 1, "deadline_ns": 500}
+        with self.assertRaises(protocol.ProtocolError):
+            protocol.decode_frame(raw_message(event))
+        verdict = {"version": 1, "type": "verdict", "event_id": 1, "verdict": []}
+        with self.assertRaises(protocol.ProtocolError):
+            protocol.decode_frame(raw_message(verdict))
 
     def test_rejects_non_object_message(self):
         with self.assertRaises(protocol.ProtocolError):
@@ -96,6 +108,12 @@ class LifecycleTests(unittest.TestCase):
                 events.complete(11, "ALLOW", 200)
             with self.subTest(event_id=event_id), self.assertRaises(protocol.ProtocolError):
                 events.register(event_id, 2000, 100)
+
+    def test_unhashable_verdict_is_rejected(self):
+        events = protocol.OutstandingEvents()
+        events.register(1, 100, 1)
+        with self.assertRaises(protocol.ProtocolError):
+            events.complete(1, [], 2)
 
     def test_expired_reply_is_rejected_and_removed(self):
         events = protocol.OutstandingEvents()
