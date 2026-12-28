@@ -32,6 +32,7 @@ THINGS = (
     ("usb_device", r"usb device|usb port|usb cable|usb connection|phone|mobile|android"),
     ("disk", r"disk|hard drive|drive|ssd|storage"),
     ("software", r"updates?|updating|packages?|installing"),
+    ("app_permissions", r"flatpak|app permissions?|application permissions?|permissions"),
     ("security", r"safe|secure|security|hacked|virus|viruses|malware"),
 )
 COMPUTER = r"computer|pc|laptop|system|everything|machine"
@@ -390,6 +391,30 @@ def check_launchers(result=None):
              "This checks launcher metadata only; it does not test whether every application can actually start.")]
 
 
+def check_app_permissions(result=None):
+    from flatpak_permissions import collect_flatpak_permissions, diagnose_flatpak_permissions
+    diagnosis = diagnose_flatpak_permissions(result or collect_flatpak_permissions())
+    if diagnosis["cause"] == "unavailable":
+        return [("look", "Flatpak application permissions could not be inspected.",
+                 "Check that Flatpak is installed and its application metadata is accessible. This is not proof that installed apps have safe permissions.")]
+    if diagnosis["cause"] == "broad_permissions":
+        labels = {"broad_filesystem": "broad filesystem access", "all_devices": "access to all device classes",
+                  "system_bus": "system D-Bus access", "session_bus": "session D-Bus access"}
+        found = []
+        for app in diagnosis["apps"]:
+            categories = [labels[x] for x in app.get("findings", []) if x in labels]
+            if categories:
+                app_id = re.sub(r"[^A-Za-z0-9_.-]", "", app.get("id", ""))[:100]
+                found.append(("look", f"Flatpak app {app_id} requests " + ", ".join(categories) + ".",
+                              "Review this app's publisher, purpose and permissions in System Settings → App Permissions. Broad access may be intentional; do not revoke permissions without checking what the app needs."))
+        return found[:8]
+    if diagnosis["unavailable"]:
+        return [("look", f"No broad permissions were flagged among {diagnosis['checked']} inspected Flatpak apps, but {diagnosis['unavailable']} permission record(s) could not be read.",
+                 "Review unavailable apps manually in System Settings → App Permissions.")]
+    return [("good", f"No broad permission categories were flagged in {diagnosis['checked']} inspected Flatpak apps.",
+             "This is a screening check, not a security certification. Review app permissions when installing or updating software.")]
+
+
 def check_time(result=None):
     """Read system clock synchronisation state without changing time or timezone."""
     if result is None:
@@ -526,9 +551,9 @@ def check_software(result=None):
 
 
 CHECKS = {"network": ("Internet", check_network), "security": ("Security", None), "speed": ("Speed", check_speed), "disk": ("Disk", check_disk), "startup": ("Start-up", check_startup),
-          "software": ("Apps and updates", check_software), "sound": ("Sound", check_sound), "screen": ("Screen", check_screen), "battery": ("Battery", check_battery), "time": ("Clock and time", check_time),
+          "software": ("Apps and updates", check_software), "app_permissions": ("App permissions", check_app_permissions), "sound": ("Sound", check_sound), "screen": ("Screen", check_screen), "battery": ("Battery", check_battery), "time": ("Clock and time", check_time),
           "printer": ("Printer", check_printer), "bluetooth": ("Bluetooth", check_bluetooth), "scanner": ("Scanner", check_scanner), "usb_storage": ("USB storage", check_usb_storage), "input": ("Keyboard and mouse", check_input), "camera": ("Camera", check_camera), "usb_device": ("USB devices", check_usb_device), "thermal": ("Cooling and temperature", check_thermal), "sleep": ("Sleep and wake", check_sleep), "crash": ("Crashes and unexpected restarts", check_crash), "app_crash": ("Application crashes", check_application_crashes), "launcher": ("Application launchers", check_launchers)}
-OPTIONAL = {"printer", "bluetooth", "scanner", "usb_storage", "input", "camera", "usb_device", "thermal", "sleep", "crash", "app_crash", "launcher"}  # not having one is nothing to report in a check of everything
+OPTIONAL = {"printer", "bluetooth", "scanner", "usb_storage", "input", "camera", "usb_device", "thermal", "sleep", "crash", "app_crash", "launcher", "app_permissions"}  # not having one is nothing to report in a check of everything
 
 
 def look(names, security):
