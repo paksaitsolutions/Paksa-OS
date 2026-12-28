@@ -39,6 +39,18 @@ Inspect the failed step before cleaning the build directory. Build scripts use m
 
 Check QEMU and OVMF installation. The helper expects `/usr/share/ovmf/OVMF.fd`; adjust the path if your distribution stores firmware elsewhere. Confirm the ISO exists under `output/`.
 
+## Computer overheating or fan problem
+
+Ask Paksa AI to check cooling and temperature. It reads available Linux temperature sensors and fan fault telemetry without changing cooling controls or running stress tests.
+
+- Keep air vents unobstructed; use a laptop on a hard, flat surface.
+- Reduce demanding workloads and close applications you do not need.
+- Power down before cleaning external vents. Follow the manufacturer's cleaning guidance.
+- A fan reporting zero RPM may be using a normal fan-stop mode; compare temperature and firmware status.
+- If temperatures remain very high, the computer shuts down unexpectedly, or a fan reports a fault, stop demanding workloads and arrange service. Never open a power supply.
+
+Sensor availability and thresholds vary by hardware. Missing telemetry is not proof of a cooling failure, and these readings are not a substitute for manufacturer diagnostics.
+
 ## USB device or phone not detected
 
 Ask Paksa AI to check USB devices. It distinguishes unavailable inventory, no external device reported, a device with no active USB configuration, and a device blocked by USB authorization policy.
