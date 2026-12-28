@@ -60,7 +60,7 @@ def encode_event(event_id, event, pid, uid, device, inode, deadline_ns):
     _integer(device, "device")
     _integer(inode, "inode")
     _integer(deadline_ns, "deadline_ns", 1)
-    if event not in EVENT_TYPES:
+    if not isinstance(event, str) or event not in EVENT_TYPES:
         raise ProtocolError("unsupported event type")
     return _encode({
         "version": VERSION, "type": "event", "event_id": event_id,
@@ -71,7 +71,7 @@ def encode_event(event_id, event, pid, uid, device, inode, deadline_ns):
 
 def encode_verdict(event_id, verdict):
     _integer(event_id, "event_id", 1)
-    if verdict not in VERDICTS:
+    if not isinstance(verdict, str) or verdict not in VERDICTS:
         raise ProtocolError("unsupported verdict")
     return _encode({
         "version": VERSION, "type": "verdict", "event_id": event_id,
@@ -111,13 +111,13 @@ def decode_frame(frame):
         _integer(message["device"], "device")
         _integer(message["inode"], "inode")
         _integer(message["deadline_ns"], "deadline_ns", 1)
-        if message["event"] not in EVENT_TYPES:
+        if not isinstance(message["event"], str) or message["event"] not in EVENT_TYPES:
             raise ProtocolError("unsupported event type")
     elif kind == "verdict":
         if frozenset(message) != _VERDICT_KEYS:
             raise ProtocolError("verdict fields do not match the protocol")
         _integer(message["event_id"], "event_id", 1)
-        if message["verdict"] not in VERDICTS:
+        if not isinstance(message["verdict"], str) or message["verdict"] not in VERDICTS:
             raise ProtocolError("unsupported verdict")
     else:
         raise ProtocolError("unknown message type")
