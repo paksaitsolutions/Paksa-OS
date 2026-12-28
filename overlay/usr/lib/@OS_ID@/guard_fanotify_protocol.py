@@ -249,21 +249,32 @@ def validate_socket_endpoint(directory, socket_path, expected_uid=0, expected_gi
     socket_path = os.path.abspath(socket_path)
     if os.path.dirname(socket_path) != directory:
         raise ProtocolError("socket must be directly inside its runtime directory")
+    name = os.path.basename(socket_path)
+    if name in ("", ".", ".."):
+        raise ProtocolError("invalid socket endpoint name")
+    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
     try:
-        directory_info = os.lstat(directory)
-        socket_info = os.lstat(socket_path)
+        directory_fd = os.open(directory, flags)
     except OSError as exc:
-        raise ProtocolError("socket endpoint is unavailable") from exc
-    if not stat.S_ISDIR(directory_info.st_mode):
-        raise ProtocolError("socket runtime path is not a real directory")
-    if directory_info.st_uid != expected_uid or directory_info.st_gid != expected_gid:
-        raise ProtocolError("socket runtime directory ownership is invalid")
-    if stat.S_IMODE(directory_info.st_mode) & 0o022:
-        raise ProtocolError("socket runtime directory is group/world writable")
-    if not stat.S_ISSOCK(socket_info.st_mode):
-        raise ProtocolError("socket endpoint is not a Unix socket")
-    if socket_info.st_uid != expected_uid or socket_info.st_gid != expected_gid:
-        raise ProtocolError("socket endpoint ownership is invalid")
-    if stat.S_IMODE(socket_info.st_mode) != 0o600:
-        raise ProtocolError("socket endpoint permissions must be 0600")
+        raise ProtocolError("socket runtime directory is unavailable or unsafe") from exc
+    try:
+        directory_info = os.fstat(directory_fd)
+        if not stat.S_ISDIR(directory_info.st_mode):
+            raise ProtocolError("socket runtime path is not a real directory")
+        if directory_info.st_uid != expected_uid or directory_info.st_gid != expected_gid:
+            raise ProtocolError("socket runtime directory ownership is invalid")
+        if stat.S_IMODE(directory_info.st_mode) & 0o022:
+            raise ProtocolError("socket runtime directory is group/world writable")
+        try:
+            socket_info = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+        except OSError as exc:
+            raise ProtocolError("socket endpoint is unavailable") from exc
+        if not stat.S_ISSOCK(socket_info.st_mode):
+            raise ProtocolError("socket endpoint is not a Unix socket")
+        if socket_info.st_uid != expected_uid or socket_info.st_gid != expected_gid:
+            raise ProtocolError("socket endpoint ownership is invalid")
+        if stat.S_IMODE(socket_info.st_mode) != 0o600:
+            raise ProtocolError("socket endpoint permissions must be 0600")
+    finally:
+        os.close(directory_fd)
     return True
