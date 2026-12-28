@@ -112,3 +112,12 @@ A security feature is not complete merely because code exists. Completion requir
 - VM validation for controls that depend on boot, kernel, firmware, systemd or hardware;
 - no unsupported claim of protection.
 
+
+
+## Privileged service review: Family service
+
+The Family service requires elevated authority for three distinct functions: applying system-wide mount restrictions to shared/user-writable folders, configuring nftables policy, and managing child account/session controls. Its existing capability boundary is explicit but broad: `CAP_SYS_ADMIN`, `CAP_NET_ADMIN`, `CAP_SETUID`, `CAP_SETGID`, `CAP_DAC_OVERRIDE`, `CAP_DAC_READ_SEARCH`, `CAP_KILL`, `CAP_FOWNER` and `CAP_CHOWN`.
+
+The first hardening change adds `NoNewPrivileges=yes`, kernel module/tunable and control-group protection, clock/hostname protection, namespace and SUID/SGID restrictions, and personality locking. It deliberately does not add `ProtectSystem=strict` or `PrivateTmp`: the service writes administrator-owned settings under `/etc` and applies mount restrictions to shared folders such as `/tmp`. Enabling either without a complete writable-path and mount-namespace redesign could break enforcement or make it apply to the wrong filesystem view.
+
+Regression tests pin both the new restrictions and the intentional compatibility boundaries. This is a bounded hardening improvement, not a capability reduction. Further reduction requires splitting the service into narrower privileged helpers and proving each helper's inputs, outputs, identity checks and failure behavior.
