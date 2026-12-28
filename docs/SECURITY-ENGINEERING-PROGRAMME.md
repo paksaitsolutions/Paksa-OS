@@ -135,3 +135,10 @@ This does not add user prompts to routine company-managed actions: valid, author
 The company policy loader now opens policy files with no-follow semantics, verifies the opened file descriptor refers to a regular file, enforces root ownership and non-group/world-writable permissions for the live policy, and bounds input to 256 KiB before parsing. This avoids symlink substitution, special-file blocking and unbounded parser input. Invalid UTF-8 and file access errors are reported as policy validation failures; previously applied settings remain in place under the existing failure path.
 
 The change does not alter the policy options or require additional user interaction. The company console and local administrator continue to use the same policy format. Regression tests cover valid input, symlinks, directories/FIFOs, oversized input and invalid UTF-8.
+
+
+## Encrypted user backup password strength
+
+New encrypted backup repositories now require at least 12 characters, with the desktop recommending a unique multi-word passphrase. Existing repositories retain the previous eight-character minimum when reopening them, preserving access to backups already in use. The GUI validates the appropriate minimum before enabling the action, so the requirement is clear before the user starts.
+
+The backup format, encryption, daily automation, ransomware-change warning and retention behavior are unchanged. This is a password-strength improvement, not a substitute for keeping the recovery password safe: Paksa OS cannot recover a lost restic repository password.
