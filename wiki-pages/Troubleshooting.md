@@ -140,6 +140,17 @@ Diagnostics only enumerate scanner discovery information. Paksa does not read, s
 
 Paksa AI distinguishes a scanner that SANE can use from USB scanner hardware that is visible but has no usable SANE device entry. It also reports when scanner discovery tools are unavailable or fail, rather than incorrectly claiming that no scanner is connected. When USB hardware is detected, check power and cabling and use a supported SANE backend from Ubuntu's signed repositories or the manufacturer's official Linux support. These checks do not install drivers or access scanned documents.
 
+## Keyboard, mouse or touchpad not responding
+
+Ask Paksa AI to **check my keyboard** or **check my mouse**. The local check reads Linux input-device names, driver links and device-node access metadata; it never reads keystrokes, pointer movement or touch events.
+
+- **Device not listed:** check its power, batteries, USB cable/receiver, Bluetooth connection and physical switches.
+- **Listed but node missing:** reconnect it and inspect its driver and USB/Bluetooth status in Hardware Diagnostics.
+- **Access restricted:** review desktop session policy. Do not apply broad permission changes to input devices.
+- **Laptop touchpad:** check its hardware function key, firmware setting and KDE touchpad settings.
+
+A listed device does not prove that its keys or buttons physically work; this check verifies operating-system visibility, not user input.
+
 ## USB flash drive or external storage not opening
 
 Ask Paksa AI to **check my USB drive** or open **Hardware Diagnostics → Removable Storage**. Paksa distinguishes a drive that is not detected, detected but not mounted, read-only, or reporting no filesystem.
