@@ -35,7 +35,7 @@ THINGS = (
 )
 COMPUTER = r"computer|pc|laptop|system|everything|machine"
 TROUBLE = (r"slow|slowly|crash(?:es|ed|ing)?|reboot(?:ed|s|ing)?|restart(?:ed|s|ing)?|shut down|shutdown|blue screen|not work(?:ing)?|(?:does|do|did|is|are|wo|ca)n['’]?t|cannot|can not|does not|do not|will not|broken|dead|stopped|problems?|trouble|wrong|fail(?:s|ed|ing)?|"
-           r"no|not|hang(?:s|ing)?|freez(?:es|ing)|stuck|lost|issues?|error|drains?|draining|flicker(?:s|ing)?|black|long|hot|overheat(?:ing|s)?|offline|disconnect(?:s|ed|ing)?")
+           r"no|not|incorrect|wrong|hang(?:s|ing)?|freez(?:es|ing)|stuck|lost|issues?|error|drains?|draining|flicker(?:s|ing)?|black|long|hot|overheat(?:ing|s)?|offline|disconnect(?:s|ed|ing)?")
 CHECK = r"(?:please )?(?:check|check up|test|diagnose|troubleshoot|fix|repair|examine|look at)(?: up)?(?: on)?"
 OTHER = (r"write|story|poem|essay|e-?mail|letter|translate|explain|code|python|script|function|mean|means|between|best|buy|recommend|price|film|movie|book|"
          r"screenshot|window|turn|open|find|sort|make|create|your|history|share")
