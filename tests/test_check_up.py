@@ -49,6 +49,29 @@ class Answers(unittest.TestCase):
             causes = {v.value for n in ast.walk(body) if isinstance(n, ast.Dict) for k, v in zip(n.keys, n.values) if isinstance(k, ast.Constant) and k.value == "cause"}
             self.assertEqual(causes - good, set(table), file)
 
+    def test_usb_storage_detects_unmounted_drive_without_mounting_it(self):
+        result = {"available": True, "devices": [{"label": "Backup", "path": "/dev/sdb1",
+                  "filesystem": "exfat", "mountpoints": [], "read_only": False}]}
+        found = check_up.check_usb_storage(result)
+        self.assertIn("detected but is not mounted", found[0][1])
+        self.assertIn("file manager", found[0][2])
+
+    def test_usb_storage_warns_against_formatting_unknown_filesystem(self):
+        result = {"available": True, "devices": [{"label": "Unknown drive", "filesystem": None,
+                  "mountpoints": [], "read_only": False}]}
+        found = check_up.check_usb_storage(result)
+        self.assertIn("no filesystem reported", found[0][1])
+        self.assertIn("Do not format", found[0][2])
+
+    def test_usb_storage_reports_detection_unavailable_separately_from_absence(self):
+        found = check_up.check_usb_storage({"available": False, "devices": []})
+        self.assertIn("detection is unavailable", found[0][1])
+        self.assertIn("could not be checked", found[0][1])
+
+    def test_usb_storage_question_routes_to_local_check(self):
+        self.assertEqual(check_up.wanted_checks("my USB drive is not showing"), ["usb_storage"])
+        self.assertEqual(check_up.wanted_checks("my flash drive is not mounting"), ["usb_storage"])
+
     def test_scanner_reports_usb_hardware_without_claiming_a_driver_fault(self):
         result = {"devices": [], "usb_devices": ["found USB scanner"], "usb_scanner_interfaces": [],
                   "scanimage_available": True, "scanimage_checked": True,
