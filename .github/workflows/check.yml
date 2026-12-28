@@ -30,6 +30,7 @@ jobs:
       - run: python3 tests/test_power_diagnostics.py
       - run: python3 tests/test_sleep_diagnostics.py
       - run: python3 tests/test_crash_diagnostics.py
+      - run: python3 tests/test_application_crash_diagnostics.py
       - run: python3 tests/test_check_up.py
       - run: python3 tests/test_package_diagnostics.py
       - run: python3 tests/test_device_doctor.py
