@@ -49,6 +49,31 @@ class Answers(unittest.TestCase):
             causes = {v.value for n in ast.walk(body) if isinstance(n, ast.Dict) for k, v in zip(n.keys, n.values) if isinstance(k, ast.Constant) and k.value == "cause"}
             self.assertEqual(causes - good, set(table), file)
 
+    def test_detects_usb_printer_interface_without_a_usable_cups_connection(self):
+        result = {"service": "active", "scheduler_ready": True, "queues": [],
+                  "usb_printer_interfaces": [{"interface": "1-2:1.0", "driver": "usblp"}],
+                  "device_scan_available": True, "usb_uri_detected": False}
+        found = check_up.check_printer(result)
+        self.assertIn("USB printer interface is visible", found[0][1])
+        self.assertIn("usable USB printer connection", found[0][1])
+        self.assertIn("USB cable", found[0][2])
+        self.assertEqual(found[0][3], "open:Add a printer")
+
+    def test_visible_printer_connection_without_queue_guides_user_to_add_it(self):
+        result = {"service": "active", "scheduler_ready": True, "queues": [],
+                  "usb_printer_interfaces": [], "device_scan_available": True,
+                  "usb_uri_detected": True, "devices": ["direct usb://Example/Printer"]}
+        found = check_up.check_printer(result)
+        self.assertIn("connection is visible", found[0][1])
+        self.assertIn("no printer queue", found[0][1])
+
+    def test_missing_device_scan_does_not_claim_usb_hardware_fault(self):
+        result = {"service": "active", "scheduler_ready": True, "queues": [],
+                  "usb_printer_interfaces": [{"interface": "1-2:1.0"}],
+                  "device_scan_available": False, "usb_uri_detected": False}
+        found = check_up.check_printer(result)
+        self.assertIn("No printer has been added", found[0][1])
+
     def test_printer_queue_faults_are_explained_from_device_doctor_evidence(self):
         result = {"service": "active", "scheduler_ready": True,
                   "queues": ["printer Office is idle. enabled"], "disabled_queues": [],
