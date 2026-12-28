@@ -1,6 +1,7 @@
 """“Why is my internet slow?” and “Check my computer”: Paksa AI looks for itself and answers in plain words.
 
 Everything here only reads, on this computer. It changes nothing and uses no AI service."""
+import os
 import re
 import subprocess
 import sys
@@ -445,7 +446,19 @@ def check_startup(result=None):
     return found or [("good", f"The last start went well{f' and took {round(seconds)} seconds' if isinstance(seconds, (int, float)) else ''}.", "")]
 
 
-def check_disk(health=None):
+def _root_inode_usage(path="/"):
+    """Return root filesystem inode usage, or None when the filesystem does not expose it."""
+    try:
+        stats = os.statvfs(path)
+        total, free = stats.f_files, stats.f_ffree
+        if not isinstance(total, int) or not isinstance(free, int) or total <= 0 or not 0 <= free <= total:
+            return None
+        return {"total": total, "free": free, "used_percent": 100 * (total - free) / total}
+    except OSError:
+        return None
+
+
+def check_disk(health=None, inode_usage=None):
     from hardware_diagnostics import disk_health
     from performance import snapshot
     found, space = [], snapshot()["disk"]
@@ -453,6 +466,15 @@ def check_disk(health=None):
         if disk.get("status") == "warning": found.append(("bad", f"The disk {str(disk.get('detail') or disk.get('device')).split(' · ')[0]} reports that it is failing.", "Back up your files today (Center → Back up my files), then have the disk replaced.", "open:Back up my files"))
     free = space["free"] / space["total"] if space.get("total") else 1
     if free < .10: found.append(("bad" if free < .05 else "look", f"Only {space['free'] / 1e9:.1f} GB is free.", "Open Daily jobs → Storage Analyzer to see what takes the space, and empty the Trash.", "clean-up"))
+    inode_usage = _root_inode_usage() if inode_usage is None else inode_usage
+    if isinstance(inode_usage, dict) and isinstance(inode_usage.get("used_percent"), (int, float)):
+        used = inode_usage["used_percent"]
+        if 0 <= used <= 100 and used >= 99:
+            found.append(("bad", "The root filesystem has almost no free file entries (inodes). New files may fail even though disk space remains.",
+                          "Use Storage Analyzer to locate directories containing very large numbers of small files. Review before deleting anything; do not remove system files."))
+        elif 0 <= used <= 100 and used >= 95:
+            found.append(("look", "The root filesystem is running low on free file entries (inodes).",
+                          "Review directories containing many small files in Storage Analyzer. Check what they are before removing anything."))
     return found or [("good", f"No disk reports a fault, and {space['free'] / 1e9:.0f} GB is free.", "")]
 
 
