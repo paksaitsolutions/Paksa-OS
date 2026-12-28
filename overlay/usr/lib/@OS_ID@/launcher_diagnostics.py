@@ -74,7 +74,7 @@ def collect_launcher_health(directories=None):
                 command = ""
             missing_try = bool(try_exec and _executable_available(try_exec) is False)
             missing_exec = bool(command and _executable_available(command) is False)
-            if missing_try or (not try_exec and (not command or missing_exec)):
+            if missing_try or not command or missing_exec:
                 entries.append({"name": name or filename[:-8],
                                 "filename": filename,
                                 "reason": "try_exec_missing" if missing_try else
