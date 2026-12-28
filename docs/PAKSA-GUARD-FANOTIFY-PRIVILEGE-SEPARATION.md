@@ -102,3 +102,5 @@ If the chosen implementation cannot safely traverse user homes with the helper's
 ## Non-goals
 
 This helper is not a general privileged file broker, process manager, command runner, or user-facing policy engine. It does not replace Guard's event chain, process identity checks, AppArmor, systemd sandboxing, or independent security validation.
+
+- The protocol module now includes a bounded event-notification sender: it validates and encodes the event, registers its monotonic deadline in the bounded outstanding-event table before writing, and uses the framed stream transport. A failed write leaves the ID pending for explicit expiry; callers must not reuse event IDs. This remains an isolated transport primitive, not a running broker or fanotify integration.
