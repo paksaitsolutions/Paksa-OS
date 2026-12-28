@@ -183,7 +183,8 @@ class SocketFilesystemTests(unittest.TestCase):
     def test_rejects_writable_directory_and_path_escape(self):
         with tempfile.TemporaryDirectory() as root:
             directory = os.path.join(root, "guard")
-            os.mkdir(directory, 0o777)
+            os.mkdir(directory, 0o700)
+            os.chmod(directory, 0o777)
             path = os.path.join(directory, "broker.sock")
             peer = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             try:
