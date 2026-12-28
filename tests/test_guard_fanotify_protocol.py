@@ -494,3 +494,35 @@ class AuthenticatedTransportTests(unittest.TestCase):
             finally:
                 left.close()
                 right.close()
+
+
+class EventNotificationTests(unittest.TestCase):
+    def test_sends_event_and_registers_deadline_before_write(self):
+        events = protocol.OutstandingEvents()
+        left, right = socket.socketpair()
+        try:
+            self.assertEqual(protocol.send_event_notification(
+                left, events, 8, "open_permission", 42, 1000, 7, 9,
+                5000, 100), 8)
+            message = protocol.recv_frame(right)
+            self.assertEqual(message["event_id"], 8)
+            self.assertEqual(message["event"], "open_permission")
+            self.assertEqual(events.pending, {8: 5000})
+        finally:
+            left.close()
+            right.close()
+
+    def test_rejects_full_queue_without_sending(self):
+        events = protocol.OutstandingEvents(maximum=1)
+        events.register(1, 5000, 100)
+        left, right = socket.socketpair()
+        try:
+            with self.assertRaisesRegex(protocol.ProtocolError, "full"):
+                protocol.send_event_notification(
+                    left, events, 2, "modify", 42, 1000, 7, 9, 5000, 100)
+            right.settimeout(0.05)
+            with self.assertRaises(socket.timeout):
+                right.recv(1)
+        finally:
+            left.close()
+            right.close()
