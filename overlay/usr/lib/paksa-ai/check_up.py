@@ -22,7 +22,7 @@ THINGS = (
     ("battery", r"battery|charger|charging"),
     ("thermal", r"overheat(?:ing|s)?|fan|cooling|temperature|too hot"),
     ("sleep", r"suspend|sleep(?:ing)?|hibernate|hibernat(?:e|ing)|wake up|waking up|resume"),
-    ("app_crash", r"application crash|app(?:lication)?s? crash(?:es|ed|ing)?|app keeps closing|program keeps closing"),
+    ("app_crash", r"application.*crash|app.*crash|app.*clos(?:e|es|ed|ing)|program.*clos(?:e|es|ed|ing)"),
     ("crash", r"crash(?:es|ed|ing)?|unexpected shutdown|blue screen|reboot|restart"),
     ("startup", r"start-?up|starting|starts?|boot|boots|booting"),
     ("usb_storage", r"usb drive|flash drive|memory stick|usb stick|external drive|removable drive"),
@@ -46,6 +46,7 @@ def wanted_checks(text):
     if not words or len(words.split()) > 12 or re.search(rf"\b(?:{OTHER})\b", words): return []
     has = lambda pattern: re.search(rf"\b(?:{pattern})\b", words)
     things = [name for name, pattern in THINGS if has(pattern)]
+    if "app_crash" in things and "crash" in things: things.remove("crash")
     if "usb_storage" in things and "disk" in things: things.remove("disk")
     if "usb_storage" in things and "usb_device" in things: things.remove("usb_device")
     if re.fullmatch(rf"{CHECK} (?:my |this |the |whole |entire )*(?:{COMPUTER})(?: for (?:problems|errors|faults))?|health check|check[ -]?up", words): return ["everything"]
