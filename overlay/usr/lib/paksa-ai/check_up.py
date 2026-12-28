@@ -22,6 +22,7 @@ THINGS = (
     ("battery", r"battery|charger|charging"),
     ("thermal", r"overheat(?:ing|s)?|fan|cooling|temperature|too hot"),
     ("sleep", r"suspend|sleep(?:ing)?|hibernate|hibernat(?:e|ing)|wake up|waking up|resume"),
+    ("crash", r"crash(?:es|ed|ing)?|unexpected shutdown|blue screen|reboot|restart"),
     ("startup", r"start-?up|starting|starts?|boot|boots|booting"),
     ("usb_storage", r"usb drive|flash drive|memory stick|usb stick|external drive|removable drive"),
     ("usb_device", r"usb device|usb port|usb cable|usb connection|phone|mobile|android"),
@@ -30,7 +31,7 @@ THINGS = (
     ("security", r"safe|secure|security|hacked|virus|viruses|malware"),
 )
 COMPUTER = r"computer|pc|laptop|system|everything|machine"
-TROUBLE = (r"slow|slowly|not work(?:ing)?|(?:does|do|did|is|are|wo|ca)n['’]?t|cannot|can not|does not|do not|will not|broken|dead|stopped|problems?|trouble|wrong|fail(?:s|ed|ing)?|"
+TROUBLE = (r"slow|slowly|crash(?:es|ed|ing)?|reboot(?:ed|s|ing)?|restart(?:ed|s|ing)?|shut down|shutdown|blue screen|not work(?:ing)?|(?:does|do|did|is|are|wo|ca)n['’]?t|cannot|can not|does not|do not|will not|broken|dead|stopped|problems?|trouble|wrong|fail(?:s|ed|ing)?|"
            r"no|not|hang(?:s|ing)?|freez(?:es|ing)|stuck|lost|issues?|error|drains?|draining|flicker(?:s|ing)?|black|long|hot|overheat(?:ing|s)?|offline|disconnect(?:s|ed|ing)?")
 CHECK = r"(?:please )?(?:check|check up|test|diagnose|troubleshoot|fix|repair|examine|look at)(?: up)?(?: on)?"
 OTHER = (r"write|story|poem|essay|e-?mail|letter|translate|explain|code|python|script|function|mean|means|between|best|buy|recommend|price|film|movie|book|"
@@ -336,6 +337,21 @@ def check_sleep(result=None):
 
 
 
+
+def check_crash(result=None):
+    from crash_diagnostics import collect_previous_boot, diagnose_previous_boot
+    diagnosis = diagnose_previous_boot(result or collect_previous_boot())
+    if diagnosis["cause"] == "history_unavailable":
+        return [("look", "Previous-boot crash history is unavailable.",
+                 diagnosis["detail"] + " Reproduce the problem and check again after confirming persistent journal storage is enabled.")]
+    if diagnosis["cause"] == "kernel_fault_signatures":
+        return [("look", item["detail"], "Back up important work. Check recent kernel, firmware and driver updates, and arrange hardware service if the problem repeats.")
+                for item in diagnosis.get("categories", [])[:5]]
+    return [("good", "No recognised previous-boot kernel failure signature was found.",
+             "This does not prove the shutdown was normal. Application crashes and sudden power loss may not leave a kernel journal record.")]
+
+
+
 def check_battery(result=None):
     from power_diagnostics import collect_power
     result, found = result or collect_power(), []
@@ -418,8 +434,8 @@ def check_software(result=None):
 
 CHECKS = {"network": ("Internet", check_network), "security": ("Security", None), "speed": ("Speed", check_speed), "disk": ("Disk", check_disk), "startup": ("Start-up", check_startup),
           "software": ("Apps and updates", check_software), "sound": ("Sound", check_sound), "screen": ("Screen", check_screen), "battery": ("Battery", check_battery),
-          "printer": ("Printer", check_printer), "bluetooth": ("Bluetooth", check_bluetooth), "scanner": ("Scanner", check_scanner), "usb_storage": ("USB storage", check_usb_storage), "input": ("Keyboard and mouse", check_input), "camera": ("Camera", check_camera), "usb_device": ("USB devices", check_usb_device), "thermal": ("Cooling and temperature", check_thermal), "sleep": ("Sleep and wake", check_sleep)}
-OPTIONAL = {"printer", "bluetooth", "scanner", "usb_storage", "input", "camera", "usb_device", "thermal", "sleep"}  # not having one is nothing to report in a check of everything
+          "printer": ("Printer", check_printer), "bluetooth": ("Bluetooth", check_bluetooth), "scanner": ("Scanner", check_scanner), "usb_storage": ("USB storage", check_usb_storage), "input": ("Keyboard and mouse", check_input), "camera": ("Camera", check_camera), "usb_device": ("USB devices", check_usb_device), "thermal": ("Cooling and temperature", check_thermal), "sleep": ("Sleep and wake", check_sleep), "crash": ("Crashes and unexpected restarts", check_crash)}
+OPTIONAL = {"printer", "bluetooth", "scanner", "usb_storage", "input", "camera", "usb_device", "thermal", "sleep", "crash"}  # not having one is nothing to report in a check of everything
 
 
 def look(names, security):
