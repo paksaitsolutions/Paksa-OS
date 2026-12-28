@@ -43,33 +43,67 @@ class Mistake(Exception): pass
 
 
 def load(path, trusted=True):
-    try: s = os.stat(path)
-    except FileNotFoundError: return None
-    if trusted and (s.st_uid != 0 or s.st_mode & (stat.S_IWGRP | stat.S_IWOTH)): raise Mistake(f"{path} must belong to root and be writable by root only")
-    parser = configparser.ConfigParser(interpolation=None, delimiters="=", comment_prefixes="#"); parser.optionxform = str
+    """Read a bounded regular policy file without following symlinks."""
+    flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
-        with open(path, encoding="utf-8") as f: parser.read_file(f)
-    except (configparser.Error, UnicodeError) as e: raise Mistake(str(e).replace("\n", " "))
-    if parser.sections() != ["Policy"] or parser.defaults(): raise Mistake("the file needs exactly one section, called [Policy]")
+        fd = os.open(path, flags)
+    except FileNotFoundError:
+        return None
+    except OSError as e:
+        raise Mistake(f"cannot safely open policy file: {e.strerror or e}") from e
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise Mistake("policy input must be a regular file, not a link or special device")
+        if trusted and (info.st_uid != 0 or info.st_mode & (stat.S_IWGRP | stat.S_IWOTH)):
+            raise Mistake(f"{path} must belong to root and be writable by root only")
+        if info.st_size > 262144:
+            raise Mistake("policy file is too large (maximum 256 KiB)")
+        with os.fdopen(fd, "r", encoding="utf-8", closefd=False) as stream:
+            content = stream.read(262145)
+        if len(content.encode("utf-8")) > 262144:
+            raise Mistake("policy file is too large (maximum 256 KiB)")
+    except UnicodeError as e:
+        raise Mistake("policy file must contain valid UTF-8 text") from e
+    finally:
+        os.close(fd)
+    parser = configparser.ConfigParser(interpolation=None, delimiters="=", comment_prefixes="#")
+    parser.optionxform = str
+    try:
+        parser.read_string(content)
+    except configparser.Error as e:
+        raise Mistake(str(e).replace("\\n", " ")) from e
+    if parser.sections() != ["Policy"] or parser.defaults():
+        raise Mistake("the file needs exactly one section, called [Policy]")
     values = {k: usual for k, (_, usual) in RULES.items()}
     for key, value in parser["Policy"].items():
-        if key not in RULES: raise Mistake(f"unknown setting “{key}”")
-        if key in ("BlockedSites", "SendLogsTo"): value = value.lower()
-        if value and not re.fullmatch(RULES[key][0], value): raise Mistake(f"“{value}” is not a valid value for {key}")
-        if value: values[key] = value
+        if key not in RULES:
+            raise Mistake(f"unknown setting “{key}”")
+        if key in ("BlockedSites", "SendLogsTo"):
+            value = value.lower()
+        if value and not re.fullmatch(RULES[key][0], value):
+            raise Mistake(f"“{value}” is not a valid value for {key}")
+        if value:
+            values[key] = value
     for name in sites(values):
-        if not re.fullmatch(HOST, name): raise Mistake(f"“{name}” in BlockedSites is not a site name, such as example.com")
-    if ":" in values["SendLogsTo"] and not 0 < int(values["SendLogsTo"].rpartition(":")[2]) < 65536: raise Mistake("SendLogsTo has a wrong port")
-    if bool(values["LogClientCertificate"]) != bool(values["LogClientKey"]): raise Mistake("LogClientCertificate and LogClientKey belong together")
+        if not re.fullmatch(HOST, name):
+            raise Mistake(f"“{name}” in BlockedSites is not a site name, such as example.com")
+    if ":" in values["SendLogsTo"] and not 0 < int(values["SendLogsTo"].rpartition(":")[2]) < 65536:
+        raise Mistake("SendLogsTo has a wrong port")
+    if bool(values["LogClientCertificate"]) != bool(values["LogClientKey"]):
+        raise Mistake("LogClientCertificate and LogClientKey belong together")
     for key in ("LogServerCA", "LogClientCertificate", "LogClientKey"):
-        if values[key] and not os.path.isfile(values[key]): raise Mistake(f"{key}: {values[key]} does not exist")
+        if values[key] and not os.path.isfile(values[key]):
+            raise Mistake(f"{key}: {values[key]} does not exist")
     if values["UsbStorage"] != "allow":
-        source = re.sub(r"\[.*", "", run("findmnt", "-no", "SOURCE", "/").strip())
-        if not source.startswith("/dev/"): raise Mistake("UsbStorage must be “allow” until this system is installed: now it runs from the stick or DVD that it was started with")
+        source = re.sub(r"\\[.*", "", run("findmnt", "-no", "SOURCE", "/").strip())
+        if not source.startswith("/dev/"):
+            raise Mistake("UsbStorage must be “allow” until this system is installed: now it runs from the stick or DVD that it was started with")
         disks = run("lsblk", "-snro", "NAME,TRAN", source)
         if "usb" in disks.split() or any(read(f"/sys/block/{n}/device/type").strip() == "SD" for n in disks.split()):
             raise Mistake("UsbStorage must be “allow”, because this system runs from a USB disk or memory card")
-    if values["SecurityLevel"] == "strict" and not values["ScreenLockMinutes"]: values["ScreenLockMinutes"] = "15"
+    if values["SecurityLevel"] == "strict" and not values["ScreenLockMinutes"]:
+        values["ScreenLockMinutes"] = "15"
     return values
 
 
