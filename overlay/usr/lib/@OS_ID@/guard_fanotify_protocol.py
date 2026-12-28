@@ -361,3 +361,36 @@ def validate_socket_endpoint(directory, socket_path, expected_uid=0, expected_gi
     finally:
         os.close(directory_fd)
     return True
+
+
+def accept_authenticated_connection(listener, expected_uid=0, timeout=1.0):
+    """Accept one bounded-time AF_UNIX stream connection and verify its peer."""
+    _integer(expected_uid, "expected_uid")
+    if (getattr(listener, "family", None) != socket.AF_UNIX
+            or (getattr(listener, "type", 0) & 0xF) != socket.SOCK_STREAM):
+        raise ProtocolError("listener must be an AF_UNIX stream")
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not 0 < timeout <= 30:
+        raise ProtocolError("connection timeout must be between 0 and 30 seconds")
+    try:
+        listener.settimeout(float(timeout))
+        connection, _ = listener.accept()
+    except OSError as exc:
+        raise ProtocolError("authenticated connection accept failed or timed out") from exc
+    try:
+        connection.settimeout(float(timeout))
+        credentials = verify_peer_credentials(connection, expected_uid)
+        return connection, credentials
+    except Exception:
+        connection.close()
+        raise
+
+
+def receive_verdict(connection, outstanding, now_ns):
+    """Read one verdict and consume only its matching outstanding event."""
+    if not isinstance(outstanding, OutstandingEvents):
+        raise ProtocolError("invalid outstanding-event registry")
+    message = recv_frame(connection)
+    if message.get("type") != "verdict":
+        raise ProtocolError("broker expected a verdict message")
+    verdict = outstanding.complete(message["event_id"], message["verdict"], now_ns)
+    return message["event_id"], verdict
