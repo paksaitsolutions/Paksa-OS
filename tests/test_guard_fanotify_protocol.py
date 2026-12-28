@@ -315,6 +315,26 @@ class PeerCredentialTests(unittest.TestCase):
             with self.assertRaises(protocol.ProtocolError):
                 protocol.verify_peer_credentials(peer)
 
+    def test_mismatched_reply_cannot_consume_another_pending_event(self):
+        client, parent = socket.socketpair()
+        events = protocol.OutstandingEvents()
+        events.register(24, 5_000_000_000, 1_000_000_000)
+        import threading
+        worker = threading.Thread(
+            target=lambda: (protocol.recv_frame(parent),
+                            parent.sendall(protocol.encode_verdict(24, "ALLOW"))))
+        worker.start()
+        try:
+            with self.assertRaisesRegex(protocol.ProtocolError, "does not match"):
+                protocol.request_event_verdict(
+                    client, events, 25, "modify", 123, 1000, 5, 9,
+                    5_000_000_000, lambda: 1_000_000_000)
+            self.assertEqual(events.pending, {24: 5_000_000_000})
+        finally:
+            worker.join(timeout=2)
+            client.close()
+            parent.close()
+
 
 if __name__ == "__main__":
     unittest.main()
