@@ -21,7 +21,7 @@ THINGS = (
     ("screen", r"screen|monitor|display|projector"),
     ("battery", r"battery|charger|charging"),
     ("thermal", r"overheat(?:ing|s)?|fan|cooling|temperature|too hot"),
-    ("sleep", r"suspend|sleep mode|sleeping|hibernate|hibernat(?:e|ing)|wake up|waking up|resume"),
+    ("sleep", r"suspend|sleep(?:ing)?|hibernate|hibernat(?:e|ing)|wake up|waking up|resume"),
     ("startup", r"start-?up|starting|starts?|boot|boots|booting"),
     ("usb_storage", r"usb drive|flash drive|memory stick|usb stick|external drive|removable drive"),
     ("usb_device", r"usb device|usb port|usb cable|usb connection|phone|mobile|android"),
