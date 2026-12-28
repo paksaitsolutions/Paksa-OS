@@ -394,3 +394,19 @@ def receive_verdict(connection, outstanding, now_ns):
         raise ProtocolError("broker expected a verdict message")
     verdict = outstanding.complete(message["event_id"], message["verdict"], now_ns)
     return message["event_id"], verdict
+
+
+def send_event_notification(connection, outstanding, event_id, event, pid, uid,
+                            device, inode, deadline_ns, now_ns):
+    """Register and send one bounded event notification to the Guard parent.
+
+    The caller must use a connected, authenticated AF_UNIX stream and a finite
+    socket timeout. A failed write leaves the ID pending until the caller
+    expires it; IDs are never reused within this registry's lifetime.
+    """
+    if not isinstance(outstanding, OutstandingEvents):
+        raise ProtocolError("invalid outstanding-event registry")
+    frame = encode_event(event_id, event, pid, uid, device, inode, deadline_ns)
+    outstanding.register(event_id, deadline_ns, now_ns)
+    send_frame(connection, frame)
+    return event_id
