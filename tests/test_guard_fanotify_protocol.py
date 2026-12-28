@@ -704,6 +704,36 @@ class DeadlineBoundExchangeTests(unittest.TestCase):
             client.close()
             parent.close()
 
+
+    def test_fragmented_verdict_cannot_extend_absolute_deadline(self):
+        import threading
+        import time
+        client, parent = socket.socketpair()
+        client.settimeout(3.0)
+        events = protocol.OutstandingEvents()
+        frame = protocol.encode_verdict(26, "ALLOW")
+        def slow_sender():
+            try:
+                for byte in frame:
+                    parent.sendall(bytes([byte]))
+                    time.sleep(0.04)
+            except OSError:
+                pass
+        worker = threading.Thread(target=slow_sender)
+        worker.start()
+        deadline = time.monotonic_ns() + 120_000_000
+        try:
+            with self.assertRaisesRegex(protocol.ProtocolError, "deadline-bound socket read failed|deadline expired"):
+                protocol.request_event_verdict(
+                    client, events, 26, "modify", 123, 1000, 5, 9,
+                    deadline, time.monotonic_ns)
+            self.assertEqual(client.gettimeout(), 3.0)
+            self.assertEqual(events.pending, {})
+        finally:
+            worker.join(timeout=2)
+            client.close()
+            parent.close()
+
     def test_expired_deadline_is_rejected_before_transmission(self):
         client, parent = socket.socketpair()
         events = protocol.OutstandingEvents()
