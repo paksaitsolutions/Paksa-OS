@@ -180,6 +180,41 @@ class SocketFilesystemTests(unittest.TestCase):
             finally:
                 peer.close()
 
+    def test_rejects_symlink_runtime_directory(self):
+        with tempfile.TemporaryDirectory() as root:
+            real = os.path.join(root, "real")
+            os.mkdir(real, 0o700)
+            alias = os.path.join(root, "alias")
+            os.symlink(real, alias)
+            path = os.path.join(alias, "broker.sock")
+            peer = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            try:
+                peer.bind(os.path.join(real, "broker.sock"))
+                os.chmod(os.path.join(real, "broker.sock"), 0o600)
+                with self.assertRaises(protocol.ProtocolError):
+                    protocol.validate_socket_endpoint(
+                        alias, path, os.geteuid(), os.getegid())
+            finally:
+                peer.close()
+
+    def test_rejects_directory_or_socket_owner_mismatch(self):
+        with tempfile.TemporaryDirectory() as root:
+            directory = os.path.join(root, "guard")
+            os.mkdir(directory, 0o700)
+            path = os.path.join(directory, "broker.sock")
+            peer = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            try:
+                peer.bind(path)
+                os.chmod(path, 0o600)
+                with self.assertRaises(protocol.ProtocolError):
+                    protocol.validate_socket_endpoint(
+                        directory, path, os.geteuid() + 1, os.getegid())
+                with self.assertRaises(protocol.ProtocolError):
+                    protocol.validate_socket_endpoint(
+                        directory, path, os.geteuid(), os.getegid() + 1)
+            finally:
+                peer.close()
+
     def test_rejects_writable_directory_and_path_escape(self):
         with tempfile.TemporaryDirectory() as root:
             directory = os.path.join(root, "guard")
