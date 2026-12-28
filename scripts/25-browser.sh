@@ -27,7 +27,11 @@ opts=()
 if [ -n "${SSL_CERT_FILE:-}" ]; then   # building behind a proxy with its own certificate
   cp "$SSL_CERT_FILE" "$FS/run/build-ca.crt"; opts=(-o Acquire::https::CAInfo=/run/build-ca.crt)
 fi
-in_fs apt-get "${opts[@]}" update -q
+in_fs apt-get "${opts[@]}" update -q 2>&1 || {
+  echo "APT index refresh failed while adding Mozilla Firefox repository." >&2
+  echo "Firefox will not be installed from an unverified or stale package index." >&2
+  exit 1
+}
 # Never silently fall back to Ubuntu's transitional Snap package when Mozilla is unreachable.
 candidate=$(in_fs apt-cache policy firefox | awk '$1 == "Candidate:" {print $2; exit}')
 case "$candidate" in ""|"(none)"|*snap*) echo "Mozilla Firefox package unavailable; check repository DNS/connectivity and key." >&2; exit 1 ;; esac
