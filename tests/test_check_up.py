@@ -67,6 +67,31 @@ class Answers(unittest.TestCase):
         found = check_up.check_input({"available": False, "devices": []})
         self.assertIn("detection is unavailable", found[0][1])
 
+    def test_usb_device_reports_unconfigured_device(self):
+        result = {"available": True, "devices": [{"manufacturer": "Example", "product": "Phone",
+                  "issues": [{"code": "usb_not_configured"}]}]}
+        found = check_up.check_usb_device(result)
+        self.assertIn("detected but has no active USB configuration", found[0][1])
+        self.assertIn("another USB port", found[0][2])
+
+    def test_usb_device_respects_authorization_policy(self):
+        result = {"available": True, "devices": [{"product": "Managed device",
+                  "issues": [{"code": "usb_not_authorized"}]}]}
+        found = check_up.check_usb_device(result)
+        self.assertIn("blocked by the current USB authorization policy", found[0][1])
+        self.assertIn("Do not bypass", found[0][2])
+
+    def test_usb_device_distinguishes_unavailable_inventory_and_no_devices(self):
+        found = check_up.check_usb_device({"available": False, "devices": []})
+        self.assertIn("detection is unavailable", found[0][1])
+        found = check_up.check_usb_device({"available": True, "devices": []})
+        self.assertIn("No external USB devices", found[0][1])
+
+    def test_usb_device_questions_route_to_local_check(self):
+        for question in ("my USB device is not detected", "my phone is not connecting to computer",
+                         "android not recognized"):
+            self.assertEqual(check_up.wanted_checks(question), ["usb_device"], question)
+
     def test_camera_reports_missing_device_node(self):
         found = check_up.check_camera({"available": True, "devices": [
             {"name": "Integrated Webcam", "node": "/dev/video0", "node_present": False, "readable": False}]})
