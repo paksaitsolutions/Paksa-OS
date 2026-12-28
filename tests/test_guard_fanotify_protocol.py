@@ -377,6 +377,32 @@ class PermissionResponseLedgerTests(unittest.TestCase):
             ledger.register(6, 1000, 1)
         self.assertEqual(ledger.pending, {5: 1000})
 
+    def test_queue_saturation_immediately_allows_and_consumes_id(self):
+        ledger = protocol.PermissionResponseLedger(maximum=1)
+        ledger.register(5, 1000, 1)
+        responses = []
+        result = ledger.register_or_allow(
+            6, 1000, 2,
+            lambda event_id, verdict: responses.append((event_id, verdict)))
+        self.assertEqual(result, "ALLOW")
+        self.assertEqual(responses, [(6, "ALLOW")])
+        self.assertEqual(ledger.pending, {5: 1000})
+        with self.assertRaisesRegex(protocol.ProtocolError, "stale"):
+            ledger.register_or_allow(6, 1000, 2, lambda *_: self.fail("replayed event"))
+
+    def test_saturation_allow_write_failure_is_not_retryable(self):
+        ledger = protocol.PermissionResponseLedger(maximum=1)
+        ledger.register(5, 1000, 1)
+        calls = []
+        def fail(event_id, verdict):
+            calls.append((event_id, verdict))
+            raise OSError("write failed")
+        with self.assertRaisesRegex(protocol.ProtocolError, "not retryable"):
+            ledger.register_or_allow(6, 1000, 2, fail)
+        self.assertEqual(calls, [(6, "ALLOW")])
+        with self.assertRaises(protocol.ProtocolError):
+            ledger.register_or_allow(6, 1000, 2, fail)
+
     def test_failed_kernel_write_is_not_retried(self):
         ledger = protocol.PermissionResponseLedger()
         ledger.register(7, 1000, 1)
