@@ -321,7 +321,7 @@ if __name__ == "__main__":
         case []: sys.exit(main())
         case ["--check", path]:
             try: print("No mistakes found: " + ("; ".join(words(load(path, False))) or "nothing to change"))
-            except (Mistake, TypeError) as e: sys.exit(f"Mistake: {e}" if isinstance(e, Mistake) else "The file does not exist.")
+            except (Mistake, OSError, TypeError) as e: sys.exit(f"Mistake: {e}" if isinstance(e, (Mistake, OSError)) else "The file does not exist.")
         case ["--blocked" | "--sd" as what, path] if path.startswith("/devices/") and ".." not in path:
             if what == "--sd":
                 card = os.path.realpath(f"/sys{path}/device")
