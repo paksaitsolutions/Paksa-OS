@@ -343,6 +343,24 @@ class Answers(unittest.TestCase):
         result["paired_device_states"] = [{"address": "not-an-address", "name": "Invalid", "state": "paired_not_connected"}]
         self.assertEqual(check_up.check_bluetooth(result)[0][3], "open:Bluetooth")
 
+    def test_disk_check_detects_inode_exhaustion_even_with_free_space(self):
+        modules = {"hardware_diagnostics": types.SimpleNamespace(disk_health=lambda: {"devices": []}),
+                   "performance": types.SimpleNamespace(snapshot=lambda: {"disk": {"free": 40e9, "total": 100e9}})}
+        with mock.patch.dict(sys.modules, modules):
+            found = check_up.check_disk(inode_usage={"total": 100000, "free": 500, "used_percent": 99.5})
+        self.assertIn("almost no free file entries", found[0][1])
+        self.assertIn("even though disk space remains", found[0][1])
+
+    def test_disk_check_warns_about_low_inode_headroom(self):
+        modules = {"hardware_diagnostics": types.SimpleNamespace(disk_health=lambda: {"devices": []}),
+                   "performance": types.SimpleNamespace(snapshot=lambda: {"disk": {"free": 40e9, "total": 100e9}})}
+        with mock.patch.dict(sys.modules, modules):
+            found = check_up.check_disk(inode_usage={"total": 100000, "free": 4000, "used_percent": 96})
+        self.assertIn("running low on free file entries", found[0][1])
+
+    def test_root_inode_usage_handles_unavailable_filesystem_stats(self):
+        with mock.patch.object(check_up.os, "statvfs", side_effect=OSError("unavailable")):
+            self.assertIsNone(check_up._root_inode_usage("/"))
     def test_a_failing_disk_and_a_full_disk(self):
         modules = {"hardware_diagnostics": types.SimpleNamespace(disk_health=lambda: {"devices": [{"status": "warning", "detail": "ACME 1 · FAILING", "device": "/dev/sda"}]}),
                    "performance": types.SimpleNamespace(snapshot=lambda: {"disk": {"free": 2e9, "total": 100e9}})}
