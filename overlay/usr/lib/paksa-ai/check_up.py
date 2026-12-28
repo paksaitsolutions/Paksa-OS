@@ -43,7 +43,9 @@ def wanted_checks(text):
     """The parts to look at, or [] for anything that isn't clearly about this computer: that stays a question for the AI."""
     if not isinstance(text, str) or len(text) > 120: return []
     words = re.sub(r"\s+", " ", text.casefold()).strip(" .!?")
-    if not words or len(words.split()) > 12 or re.search(rf"\b(?:{OTHER})\b", words): return []
+    if not words or len(words.split()) > 12: return []
+    if re.search(r"\\b(?:my |this |the )?(?:app|application|program)\\b", words) and re.search(r"\\b(?:won.t open|cannot open|can.t open|will not start|won.t start|does not start|fails to launch|will not launch|won.t launch|not launching)\\b", words): return ["launcher"]
+    if re.search(rf"\\b(?:{OTHER})\\b", words): return []
     has = lambda pattern: re.search(rf"\b(?:{pattern})\b", words)
     things = [name for name, pattern in THINGS if has(pattern)]
     if "app_crash" in things and "crash" in things: things.remove("crash")
@@ -452,8 +454,8 @@ def check_software(result=None):
 
 CHECKS = {"network": ("Internet", check_network), "security": ("Security", None), "speed": ("Speed", check_speed), "disk": ("Disk", check_disk), "startup": ("Start-up", check_startup),
           "software": ("Apps and updates", check_software), "sound": ("Sound", check_sound), "screen": ("Screen", check_screen), "battery": ("Battery", check_battery),
-          "printer": ("Printer", check_printer), "bluetooth": ("Bluetooth", check_bluetooth), "scanner": ("Scanner", check_scanner), "usb_storage": ("USB storage", check_usb_storage), "input": ("Keyboard and mouse", check_input), "camera": ("Camera", check_camera), "usb_device": ("USB devices", check_usb_device), "thermal": ("Cooling and temperature", check_thermal), "sleep": ("Sleep and wake", check_sleep), "crash": ("Crashes and unexpected restarts", check_crash), "app_crash": ("Application crashes", check_application_crashes)}
-OPTIONAL = {"printer", "bluetooth", "scanner", "usb_storage", "input", "camera", "usb_device", "thermal", "sleep", "crash", "app_crash"}  # not having one is nothing to report in a check of everything
+          "printer": ("Printer", check_printer), "bluetooth": ("Bluetooth", check_bluetooth), "scanner": ("Scanner", check_scanner), "usb_storage": ("USB storage", check_usb_storage), "input": ("Keyboard and mouse", check_input), "camera": ("Camera", check_camera), "usb_device": ("USB devices", check_usb_device), "thermal": ("Cooling and temperature", check_thermal), "sleep": ("Sleep and wake", check_sleep), "crash": ("Crashes and unexpected restarts", check_crash), "app_crash": ("Application crashes", check_application_crashes), "launcher": ("Application launchers", check_launchers)}
+OPTIONAL = {"printer", "bluetooth", "scanner", "usb_storage", "input", "camera", "usb_device", "thermal", "sleep", "crash", "app_crash", "launcher"}  # not having one is nothing to report in a check of everything
 
 
 def look(names, security):
