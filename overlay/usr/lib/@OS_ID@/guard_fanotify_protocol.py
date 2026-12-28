@@ -296,8 +296,10 @@ def bind_private_listener(directory, socket_name="broker.sock",
                 listener.bind(path)
             finally:
                 os.umask(old_umask)
-            os.chmod(socket_name, 0o600, dir_fd=directory_fd,
-                     follow_symlinks=False)
+            # The runtime directory is private (0700) and owned by the
+            # service UID, so no untrusted peer can substitute this entry
+            # between bind and chmod.
+            os.chmod(path, 0o600, follow_symlinks=False)
             info = os.stat(socket_name, dir_fd=directory_fd,
                            follow_symlinks=False)
             if (not stat.S_ISSOCK(info.st_mode)
