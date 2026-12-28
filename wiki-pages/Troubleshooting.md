@@ -357,3 +357,14 @@ Ask Paksa AI to **check application crashes**. The local check reads recent syst
 - **No records found:** some applications close without producing a core dump, so absence of records does not prove that no crash occurred.
 
 Paksa does not delete core dumps, change dump retention, restart applications or modify systemd-coredump settings.
+
+
+## An application will not open or its launcher does nothing
+
+Ask Paksa AI to **check my app won't open**. The local launcher check inspects visible desktop application entries and verifies whether their declared executable or TryExec target can be found. It does not run application commands.
+
+- **Missing executable:** reinstall or repair the application using Discover or the publisher's trusted Linux package source.
+- **Launcher inventory unavailable:** application directories could not be inspected; this is not proof that the application is missing.
+- **No missing target found:** the launcher metadata looks plausible, but this does not test application startup, dependencies, permissions or runtime crashes.
+
+Paksa skips hidden and non-application desktop entries. It does not modify launchers, install packages, change permissions or execute application code.
