@@ -96,6 +96,11 @@ class Answers(unittest.TestCase):
                          "my computer is too hot"):
             self.assertEqual(check_up.wanted_checks(question), ["thermal"], question)
 
+    def test_sleep_and_wake_questions_route_to_local_check(self):
+        for question in ("my laptop will not sleep", "my computer will not wake up",
+                         "my laptop is not resuming", "my computer cannot hibernate"):
+            self.assertEqual(check_up.wanted_checks(question), ["sleep"], question)
+
     def test_sleep_inhibitor_is_explained_without_terminating_apps(self):
         found = check_up.check_sleep({"supported_states": ["mem"], "memory_modes": ["deep"], "inhibitor_count": 2})
         self.assertIn("preventing the computer from sleeping", found[0][1])
