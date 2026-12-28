@@ -97,7 +97,7 @@ A stronger design is specified in [Guard remote log anchoring](https://github.co
 
 ## Security engineering programme
 
-Paksa OS security work is tracked in the [Security Engineering Programme](../docs/SECURITY-ENGINEERING-PROGRAMME.md). It defines the threat model, security invariants, engineering workstreams and release acceptance gates. The first regression tests preserve the existing Guard service isolation boundary; they do not certify the service or replace a capability-by-capability security review.
+Paksa OS security work is tracked in the [Security Engineering Programme](https://github.com/paksaitsolutions/Paksa-OS/blob/main/docs/SECURITY-ENGINEERING-PROGRAMME.md). It defines the threat model, security invariants, engineering workstreams and release acceptance gates. The first regression tests preserve the existing Guard service isolation boundary; they do not certify the service or replace a capability-by-capability security review.
 
 
 ## Installer account password policy

@@ -83,14 +83,28 @@ class Backup(unittest.TestCase):
         # The minimum for opening an existing repository stays at eight
         # characters so users never lose access to older backups.
         with self.assertRaisesRegex(self.m["Problem"], "not connected"):
-            self.m["set_up"]("missing", "existing-backup", "green river")
+            self.m["set_up"]("missing", "existing-backup", "old pass")
+
+    def test_exact_minimum_passwords_are_accepted_without_restic(self):
+        # Exercise the actual setup logic even when restic is unavailable.
+        calls = []
+        def ask(place, *args, key):
+            calls.append((place, args, Path(key).read_text()))
+        self.m["ask"] = ask
+        self.m["set_up"]("U-1", "", "green river!")
+        folder = self.m["settings"]()["folder"]
+        self.assertEqual(calls[-1][1:], (("init",), "green river!\n"))
+        self.assertEqual(Path(self.m["KEY"]).read_text(), "green river!\n")
+        self.m["set_up"]("U-1", folder, "old pass")
+        self.assertEqual(calls[-1][1:], (("cat", "config"), "old pass\n"))
+        self.assertEqual(Path(self.m["KEY"]).read_text(), "old pass\n")
 
     @unittest.skipUnless(shutil.which("restic"), "restic is not installed")
     def test_round_trip(self):
         m = self.m; docs = self.home / "Documents"; docs.mkdir()
         for i in range(250): (docs / f"{i}.txt").write_text(f"letter {i}")
         (self.home / ".cache").mkdir(exist_ok=True); (self.home / ".cache/x").write_text("x"); (docs / ".000-accounts.xlsx").write_text("decoy")
-        m["set_up"]("U-1", "", "green river"); self.assertEqual(os.stat(m["KEY"]).st_mode & 0o777, 0o600)
+        m["set_up"]("U-1", "", "green river!"); self.assertEqual(os.stat(m["KEY"]).st_mode & 0o777, 0o600)
         folder = m["settings"]()["folder"]; place = m["place_of"](m["settings"](), str(self.drive))
         steps = []; m["back_up"](steps.append); self.assertIn("clean", steps); self.assertEqual((m["state"]()["error"], m.get("told")), ("", None))
         held = subprocess.run(["restic", "ls", "latest"], env=m["restic"](place)[1], capture_output=True, text=True).stdout
@@ -104,7 +118,7 @@ class Backup(unittest.TestCase):
         # On another computer: found on the drive, and only opens with its password. A wrong one changes nothing.
         self.assertEqual(m["folders"](str(self.drive)), [folder]); key = Path(m["KEY"]).read_text()
         with self.assertRaisesRegex(m["Problem"], "not the password"): m["set_up"]("U-1", folder, "wrong river")
-        self.assertEqual(Path(m["KEY"]).read_text(), key); m["set_up"]("U-1", folder, "green river"); self.assertEqual(m["settings"]()["folder"], folder)
+        self.assertEqual(Path(m["KEY"]).read_text(), key); m["set_up"]("U-1", folder, "green river!"); self.assertEqual(m["settings"]()["folder"], folder)
         # A second backup never replaces the first
         m["set_up"]("U-1", "", "blue river 2"); self.assertEqual(m["settings"]()["folder"], folder + "-2")
         # The backup is gone from the drive
@@ -113,7 +127,7 @@ class Backup(unittest.TestCase):
     @unittest.skipUnless(shutil.which("restic") and os.getuid(), "needs restic and an ordinary user")
     def test_names_files_that_cannot_be_read(self):
         m = self.m; (self.home / "good").write_text("x"); (self.home / "secret").write_text("x"); (self.home / "secret").chmod(0)
-        m["set_up"]("U-1", "", "green river"); m["back_up"](); self.assertEqual((m["state"]()["unread"], m["state"]()["error"]), (["secret"], ""))
+        m["set_up"]("U-1", "", "green river!"); m["back_up"](); self.assertEqual((m["state"]()["unread"], m["state"]()["error"]), (["secret"], ""))
 
     def test_files_that_vanish_are_not_missed(self):
         (self.home / "here").touch(); say = lambda n: json.dumps({"message_type": "error", "error": {"message": "x"}, "item": f"{self.home}/{n}"})
@@ -121,7 +135,7 @@ class Backup(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("restic"), "restic is not installed")
     def test_full_or_damaged_drive(self):
-        m = self.m; (self.home / "a").write_bytes(os.urandom(200000)); m["set_up"]("U-1", "", "green river"); m["back_up"]()
+        m = self.m; (self.home / "a").write_bytes(os.urandom(200000)); m["set_up"]("U-1", "", "green river!"); m["back_up"]()
         for p in self.drive.rglob("data/*/*"): p.chmod(0o600); p.write_bytes(p.read_bytes()[:50])
         m["remember"](cleaned=0)
         with self.assertRaisesRegex(m["Problem"], "damaged|finished"): m["back_up"]()

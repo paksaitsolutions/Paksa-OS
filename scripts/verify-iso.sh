@@ -16,7 +16,7 @@ echo "SHA-256: ${actual%% *}"
 boot=$(xorriso -indev "$iso" -report_el_torito plain 2>&1)
 printf '%s\n' "$boot"
 for platform in BIOS UEFI; do
-  grep -Eq "El Torito boot img[[:space:]]*:[[:space:]]*[0-9]+[[:space:]]+$platform[[:space:]]+y" <<< "$boot" ||
+  grep -Eq "El Torito boot img[[:space:]]*:[[:space:]]*[0-9]+[[:space:]]+${platform}[[:space:]]+y" <<< "$boot" ||
     { echo "Missing bootable $platform image" >&2; exit 1; }
 done
 check_files() {
