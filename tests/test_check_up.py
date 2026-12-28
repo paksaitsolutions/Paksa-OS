@@ -67,6 +67,35 @@ class Answers(unittest.TestCase):
         found = check_up.check_input({"available": False, "devices": []})
         self.assertIn("detection is unavailable", found[0][1])
 
+    def test_thermal_reports_critical_temperature(self):
+        found = check_up.check_thermal({"temperatures": [{"device": "CPU", "sensor": "Package", "celsius": 97.0}],
+                                        "cooling": {"fans": []}})
+        self.assertEqual(found[0][0], "bad")
+        self.assertIn("very high temperature", found[0][1])
+        self.assertIn("shut the computer down", found[0][2])
+
+    def test_thermal_reports_high_temperature_and_fan_fault(self):
+        found = check_up.check_thermal({"temperatures": [{"device": "CPU", "sensor": "Package", "celsius": 88.0}],
+                                        "cooling": {"fans": [{"label": "CPU fan", "fault": True}]}})
+        self.assertEqual(len(found), 2)
+        self.assertIn("high temperature", found[0][1])
+        self.assertIn("hardware fan fault", found[1][1])
+
+    def test_thermal_does_not_treat_zero_rpm_as_a_fault(self):
+        found = check_up.check_thermal({"temperatures": [{"device": "CPU", "sensor": "Package", "celsius": 45.0}],
+                                        "cooling": {"fans": [{"label": "CPU fan", "rpm": 0, "fault": False}]}})
+        self.assertEqual(found[0][0], "good")
+        self.assertIn("zero RPM can be normal", found[0][2])
+
+    def test_thermal_distinguishes_missing_telemetry(self):
+        found = check_up.check_thermal({"temperatures": [], "cooling": {"fans": []}})
+        self.assertIn("telemetry are unavailable", found[0][1])
+
+    def test_thermal_questions_route_to_local_check(self):
+        for question in ("my laptop is overheating", "computer fan is not working",
+                         "my computer is too hot"):
+            self.assertEqual(check_up.wanted_checks(question), ["thermal"], question)
+
     def test_usb_device_reports_unconfigured_device(self):
         result = {"available": True, "devices": [{"manufacturer": "Example", "product": "Phone",
                   "issues": [{"code": "usb_not_configured"}]}]}
