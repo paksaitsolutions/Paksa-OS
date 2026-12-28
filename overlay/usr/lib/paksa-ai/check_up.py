@@ -144,9 +144,20 @@ def check_printer(result=None):
 def check_scanner(result=None):
     from device_doctor import _scanners
     result = result or _scanners()
-    if result.get("devices"): return [("good", "A scanner is ready.", "")]
-    if result.get("usb_scanner_interfaces"): return [("look", "A scanner is connected, but no driver answers.", "Turn it off and on. If it stays like this, see whether its maker has a Linux driver.")]
-    return [("look", "No scanner was found.", "Turn it on and check its cable. A network scanner must be on the same Wi-Fi as this computer.")]
+    if result.get("devices"):
+        return [("good", "A scanner is ready.", "")]
+    usb_seen = bool(result.get("usb_devices") or result.get("usb_scanner_interfaces"))
+    if usb_seen:
+        return [("look", "USB scanner hardware is visible, but SANE has not found a usable scanner.",
+                 "Check that the scanner is powered on and reconnect its cable. Then check for a supported SANE backend in Ubuntu's signed packages or the manufacturer's official Linux support. Do not install generic driver scripts.")]
+    if not result.get("scanimage_available") or not result.get("scanimage_checked"):
+        return [("look", "Scanner discovery could not be completed because the SANE scan utility is unavailable or did not respond.",
+                 "Install or repair the distribution's SANE scanner packages, then run Device Doctor again. This check cannot yet confirm whether a scanner is connected.")]
+    if not result.get("usb_probe_available") or not result.get("usb_probe_checked"):
+        return [("look", "No usable scanner was listed, and the USB scanner probe is unavailable.",
+                 "Check scanner power and its USB or network connection. A network scanner must be on the same trusted Wi-Fi or LAN. Run Device Doctor again after scanner discovery tools are available.")]
+    return [("look", "No usable scanner was found on this computer.",
+             "Turn the scanner on and check its cable or network connection. Keep a network scanner on the same trusted Wi-Fi or LAN, then run Device Doctor again.")]
 
 
 def check_bluetooth(result=None):
