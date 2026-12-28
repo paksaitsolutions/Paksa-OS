@@ -98,3 +98,8 @@ A stronger design is specified in [Guard remote log anchoring](https://github.co
 ## Security engineering programme
 
 Paksa OS security work is tracked in the [Security Engineering Programme](../docs/SECURITY-ENGINEERING-PROGRAMME.md). It defines the threat model, security invariants, engineering workstreams and release acceptance gates. The first regression tests preserve the existing Guard service isolation boundary; they do not certify the service or replace a capability-by-capability security review.
+
+
+## Installer account password policy
+
+New installations configure Calamares to require a minimum of 12 characters and apply libpwquality dictionary, repeated-character and sequence checks. The installer does not expose a weak-password bypass. This policy governs the account password entered during installation; it does not prove that an existing account has a strong password or replace multi-factor authentication. Use a unique passphrase and protect recovery credentials.
