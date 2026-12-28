@@ -210,6 +210,35 @@ class PermissionResponseLedger:
             self.last_id = event_id
             self.pending[event_id] = deadline_ns
 
+    def register_or_allow(self, event_id, deadline_ns, now_ns, responder):
+        """Queue an event, or immediately allow it when the bounded queue is full.
+
+        Event IDs are consumed in either case. If the immediate kernel response
+        fails, the caller must fail the fanotify group closed as documented.
+        """
+        _integer(event_id, "event_id", 1)
+        _integer(deadline_ns, "deadline_ns", 1)
+        _integer(now_ns, "now_ns")
+        if not callable(responder):
+            raise ProtocolError("permission responder must be callable")
+        with self._lock:
+            if event_id <= self.last_id:
+                raise ProtocolError("duplicate or stale permission event ID")
+            if deadline_ns <= now_ns:
+                raise ProtocolError("permission event deadline has passed")
+            self.last_id = event_id
+            saturated = len(self.pending) >= self.maximum
+            if not saturated:
+                self.pending[event_id] = deadline_ns
+        if saturated:
+            try:
+                responder(event_id, "ALLOW")
+            except Exception as exc:
+                raise ProtocolError(
+                    "queue-saturation ALLOW response failed; event is not retryable") from exc
+            return "ALLOW"
+        return "PENDING"
+
     def respond_once(self, event_id, verdict, now_ns, responder):
         """Write exactly one selected response; late verdicts become ALLOW."""
         _integer(event_id, "event_id", 1)
