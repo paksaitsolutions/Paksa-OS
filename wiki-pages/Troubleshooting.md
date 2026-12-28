@@ -39,6 +39,18 @@ Inspect the failed step before cleaning the build directory. Build scripts use m
 
 Check QEMU and OVMF installation. The helper expects `/usr/share/ovmf/OVMF.fd`; adjust the path if your distribution stores firmware elsewhere. Confirm the ISO exists under `output/`.
 
+## Webcam or camera not detected
+
+Open **Paksa OS Center → Repair** and ask Paksa AI to check the camera. The check distinguishes unavailable inventory, no reported camera node, a missing device node and restricted current-user access. If the camera is visible but an app cannot use it:
+
+- Open the physical privacy shutter and check the camera function key.
+- Check camera enablement in BIOS/UEFI and the USB cable/port for external cameras.
+- Review the application's camera permission and desktop privacy controls.
+- Close other video-call applications that may already be using the camera.
+- Use only signed distribution or manufacturer drivers.
+
+A visible device node does not prove that image capture works. Privacy: Paksa only reads camera metadata and access permissions. It never opens the camera, activates its indicator, captures images or records video.
+
 ## Wi-Fi, Bluetooth, audio or display problems
 
 - Check whether the device is detected.
