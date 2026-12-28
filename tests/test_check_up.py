@@ -343,6 +343,28 @@ class Answers(unittest.TestCase):
         result["paired_device_states"] = [{"address": "not-an-address", "name": "Invalid", "state": "paired_not_connected"}]
         self.assertEqual(check_up.check_bluetooth(result)[0][3], "open:Bluetooth")
 
+    def test_flatpak_permission_request_routes_to_local_check(self):
+        self.assertEqual(check_up.wanted_checks("check app permissions"), ["app_permissions"])
+        self.assertEqual(check_up.wanted_checks("check Flatpak permissions"), ["app_permissions"])
+
+    def test_flatpak_permission_check_explains_broad_access_without_revoking_it(self):
+        modules = {"flatpak_permissions": types.SimpleNamespace(
+            collect_flatpak_permissions=lambda: {},
+            diagnose_flatpak_permissions=lambda result: {"cause":"broad_permissions","apps":[
+                {"id":"org.example.Editor","findings":["broad_filesystem","all_devices"]}]})}
+        with mock.patch.dict(sys.modules, modules):
+            found = check_up.check_app_permissions({})
+        self.assertIn("broad filesystem access", found[0][1])
+        self.assertIn("all device classes", found[0][1])
+        self.assertIn("do not revoke", found[0][2])
+
+    def test_flatpak_permission_check_distinguishes_unavailable(self):
+        modules = {"flatpak_permissions": types.SimpleNamespace(
+            collect_flatpak_permissions=lambda: {},
+            diagnose_flatpak_permissions=lambda result: {"cause":"unavailable"})}
+        with mock.patch.dict(sys.modules, modules):
+            self.assertIn("could not be inspected", check_up.check_app_permissions({})[0][1])
+
     def test_disk_check_detects_inode_exhaustion_even_with_free_space(self):
         modules = {"hardware_diagnostics": types.SimpleNamespace(disk_health=lambda: {"devices": []}),
                    "performance": types.SimpleNamespace(snapshot=lambda: {"disk": {"free": 40e9, "total": 100e9}})}
