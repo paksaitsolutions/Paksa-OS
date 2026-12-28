@@ -15,7 +15,7 @@ Restart=always
 RestartSec=20
 MemoryMax=200M
 # Root, because it writes the company's settings and sets network rules. It can write nowhere else.
-CapabilityBoundingSet=CAP_NET_ADMIN CAP_DAC_READ_SEARCH CAP_DAC_OVERRIDE CAP_SYS_PTRACE
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_DAC_READ_SEARCH CAP_DAC_OVERRIDE
 NoNewPrivileges=yes
 StateDirectory=@OS_ID@-console-agent
 StateDirectoryMode=0700
