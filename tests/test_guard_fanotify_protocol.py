@@ -143,14 +143,63 @@ class LifecycleTests(unittest.TestCase):
 class PeerCredentialTests(unittest.TestCase):
     def test_accepts_only_expected_root_peer(self):
         peer = Mock()
+        peer.family = socket.AF_UNIX
+        peer.type = socket.SOCK_STREAM
         peer.getsockopt.return_value = struct.pack("3i", 42, 0, 0)
         self.assertEqual(protocol.verify_peer_credentials(peer),
                          {"pid": 42, "uid": 0, "gid": 0})
 
+    def test_rejects_non_unix_or_non_stream_socket(self):
+        for family, kind in ((socket.AF_INET, socket.SOCK_STREAM),
+                             (socket.AF_UNIX, socket.SOCK_DGRAM)):
+            peer = Mock()
+            peer.family = family
+            peer.type = kind
+            with self.assertRaisesRegex(protocol.ProtocolError, "AF_UNIX stream"):
+                protocol.verify_peer_credentials(peer)
+
+    def test_stream_transport_handles_fragmented_frames(self):
+        left, right = socket.socketpair()
+        try:
+            frame = protocol.encode_verdict(7, "ALLOW")
+            for byte in frame:
+                right.sendall(bytes([byte]))
+            self.assertEqual(protocol.recv_frame(left)["event_id"], 7)
+        finally:
+            left.close()
+            right.close()
+
+    def test_stream_transport_rejects_disconnect_and_oversize(self):
+        left, right = socket.socketpair()
+        right.close()
+        try:
+            with self.assertRaisesRegex(protocol.ProtocolError, "closed"):
+                protocol.recv_frame(left)
+        finally:
+            left.close()
+
+        left, right = socket.socketpair()
+        try:
+            right.sendall(struct.pack("!I", protocol.MAX_FRAME + 1))
+            with self.assertRaisesRegex(protocol.ProtocolError, "length"):
+                protocol.recv_frame(left)
+        finally:
+            left.close()
+            right.close()
+
+    def test_send_frame_rejects_unframed_data(self):
+        peer = Mock()
+        with self.assertRaises(protocol.ProtocolError):
+            protocol.send_frame(peer, b"not a frame")
+        peer.sendall.assert_not_called()
+
     def test_rejects_wrong_uid_and_invalid_pid(self):
         for raw in (struct.pack("3i", 42, 1000, 1000),
                     struct.pack("3i", 1, 0, 0)):
-            peer = Mock(); peer.getsockopt.return_value = raw
+            peer = Mock()
+            peer.family = socket.AF_UNIX
+            peer.type = socket.SOCK_STREAM
+            peer.getsockopt.return_value = raw
             with self.assertRaises(protocol.ProtocolError):
                 protocol.verify_peer_credentials(peer)
 
