@@ -21,6 +21,7 @@ THINGS = (
     ("screen", r"screen|monitor|display|projector"),
     ("battery", r"battery|charger|charging"),
     ("thermal", r"overheat(?:ing|s)?|fan|cooling|temperature|too hot"),
+    ("sleep", r"suspend|sleep mode|sleeping|hibernate|hibernat(?:e|ing)|wake up|waking up|resume"),
     ("startup", r"start-?up|starting|starts?|boot|boots|booting"),
     ("usb_storage", r"usb drive|flash drive|memory stick|usb stick|external drive|removable drive"),
     ("usb_device", r"usb device|usb port|usb cable|usb connection|phone|mobile|android"),
@@ -316,6 +317,25 @@ def check_thermal(result=None):
              "Check firmware or manufacturer temperature diagnostics if the computer feels unusually hot.")]
 
 
+
+def check_sleep(result=None):
+    from sleep_diagnostics import collect_sleep, diagnose_sleep
+    diagnosis = diagnose_sleep(result or collect_sleep())
+    cause = diagnosis["cause"]
+    if cause == "sleep_inhibited":
+        return [("look", "An application or service may be preventing the computer from sleeping.",
+                 diagnosis["detail"] + " Save work, close apps that may be keeping the computer awake, then check again. Paksa does not terminate them.")]
+    if cause == "sleep_states_unavailable":
+        return [("look", "The system did not report supported sleep states.",
+                 diagnosis["detail"] + " Check firmware power settings, vendor updates and whether the system is running in a virtual machine.")]
+    if cause == "memory_sleep_mode_unavailable":
+        return [("look", "Suspend-to-RAM mode information is incomplete.",
+                 diagnosis["detail"] + " Check firmware updates and the manufacturer's Linux support guidance.")]
+    return [("good", "The kernel reports sleep support and no active inhibitor was detected.",
+             "If the computer still fails to sleep or resume, check firmware updates and the system journal. This check does not test actual suspend or wake hardware.")]
+
+
+
 def check_battery(result=None):
     from power_diagnostics import collect_power
     result, found = result or collect_power(), []
@@ -398,8 +418,8 @@ def check_software(result=None):
 
 CHECKS = {"network": ("Internet", check_network), "security": ("Security", None), "speed": ("Speed", check_speed), "disk": ("Disk", check_disk), "startup": ("Start-up", check_startup),
           "software": ("Apps and updates", check_software), "sound": ("Sound", check_sound), "screen": ("Screen", check_screen), "battery": ("Battery", check_battery),
-          "printer": ("Printer", check_printer), "bluetooth": ("Bluetooth", check_bluetooth), "scanner": ("Scanner", check_scanner), "usb_storage": ("USB storage", check_usb_storage), "input": ("Keyboard and mouse", check_input), "camera": ("Camera", check_camera), "usb_device": ("USB devices", check_usb_device), "thermal": ("Cooling and temperature", check_thermal)}
-OPTIONAL = {"printer", "bluetooth", "scanner", "usb_storage", "input", "camera", "usb_device", "thermal"}  # not having one is nothing to report in a check of everything
+          "printer": ("Printer", check_printer), "bluetooth": ("Bluetooth", check_bluetooth), "scanner": ("Scanner", check_scanner), "usb_storage": ("USB storage", check_usb_storage), "input": ("Keyboard and mouse", check_input), "camera": ("Camera", check_camera), "usb_device": ("USB devices", check_usb_device), "thermal": ("Cooling and temperature", check_thermal), "sleep": ("Sleep and wake", check_sleep)}
+OPTIONAL = {"printer", "bluetooth", "scanner", "usb_storage", "input", "camera", "usb_device", "thermal", "sleep"}  # not having one is nothing to report in a check of everything
 
 
 def look(names, security):
