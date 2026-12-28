@@ -8,6 +8,7 @@ import os
 import socket
 import stat
 import struct
+import threading
 
 VERSION = 1
 MAX_FRAME = 4096
@@ -193,7 +194,7 @@ class PermissionResponseLedger:
         self.maximum = maximum
         self.last_id = 0
         self.pending = {}
-        self._lock = __import__("threading").Lock()
+        self._lock = threading.Lock()
 
     def register(self, event_id, deadline_ns, now_ns):
         _integer(event_id, "event_id", 1)
