@@ -30,11 +30,13 @@ def collect_launcher_health(directories=None):
     entries = []
     seen = set()
     checked = 0
+    scanned = False
     for directory in directories:
         try:
             names = sorted(os.listdir(directory))
         except OSError:
             continue
+        scanned = True
         for filename in names:
             if checked >= 500:
                 break
@@ -81,7 +83,7 @@ def collect_launcher_health(directories=None):
                 break
         if checked >= 500 or len(entries) >= 60:
             break
-    return {"available": bool(checked), "checked": checked, "issues": entries}
+    return {"available": scanned, "checked": checked, "issues": entries}
 
 
 def diagnose_launcher_health(result):
