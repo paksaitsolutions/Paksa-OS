@@ -2,6 +2,7 @@
 
 Everything here only reads, on this computer. It changes nothing and uses no AI service."""
 import re
+import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -20,6 +21,7 @@ THINGS = (
     ("sound", r"sound|audio|speakers?|headphones?|headset|microphone|mic"),
     ("screen", r"screen|monitor|display|projector"),
     ("battery", r"battery|charger|charging"),
+    ("time", r"clock|system time|date and time|time sync|time synchronisation|time synchronization|ntp"),
     ("thermal", r"overheat(?:ing|s)?|fan|cooling|temperature|too hot"),
     ("sleep", r"suspend|sleep(?:ing)?|hibernate|hibernat(?:e|ing)|wake up|waking up|resume"),
     ("app_crash", r"application.*crash|app.*crash|app.*clos(?:e|es|ed|ing)|program.*clos(?:e|es|ed|ing)"),
@@ -387,6 +389,40 @@ def check_launchers(result=None):
              "This checks launcher metadata only; it does not test whether every application can actually start.")]
 
 
+def check_time(result=None):
+    """Read system clock synchronisation state without changing time or timezone."""
+    if result is None:
+        try:
+            completed = subprocess.run(
+                ["timedatectl", "show", "--property=NTPSynchronized", "--property=NTP",
+                 "--property=CanNTP", "--property=Timezone"],
+                capture_output=True, text=True, timeout=3, check=False)
+            if completed.returncode != 0:
+                result = {"available": False}
+            else:
+                values = {}
+                for line in completed.stdout.splitlines():
+                    if "=" in line:
+                        key, value = line.split("=", 1)
+                        values[key] = value.strip()
+                result = {"available": True, **values}
+        except (OSError, subprocess.TimeoutExpired):
+            result = {"available": False}
+    if not result.get("available"):
+        return [("look", "System time synchronisation status is unavailable.",
+                 "Check that systemd time-status tools are installed and the system time service is accessible.")]
+    if result.get("CanNTP") == "no":
+        return [("look", "This system does not report network time synchronisation as available.",
+                 "Check network access and system time-service support. On managed computers, ask the administrator before changing time policy.")]
+    if result.get("NTP") == "no":
+        return [("look", "Automatic network time synchronisation is disabled.",
+                 "Review Date & Time settings. Do not change time-service policy on a managed computer without approval.")]
+    if result.get("NTPSynchronized") == "no":
+        return [("look", "The system clock is not currently confirmed as synchronised.",
+                 "Check internet connectivity and Date & Time settings, then run the check again. Certificate errors may persist until the clock is correct.")]
+    return [("good", "The system reports that its clock is synchronised.",
+             "This check verifies the time-service status; it does not independently validate the clock against an external trusted time source.") ]
+
 def check_battery(result=None):
     from power_diagnostics import collect_power
     result, found = result or collect_power(), []
@@ -468,7 +504,7 @@ def check_software(result=None):
 
 
 CHECKS = {"network": ("Internet", check_network), "security": ("Security", None), "speed": ("Speed", check_speed), "disk": ("Disk", check_disk), "startup": ("Start-up", check_startup),
-          "software": ("Apps and updates", check_software), "sound": ("Sound", check_sound), "screen": ("Screen", check_screen), "battery": ("Battery", check_battery),
+          "software": ("Apps and updates", check_software), "sound": ("Sound", check_sound), "screen": ("Screen", check_screen), "battery": ("Battery", check_battery), "time": ("Clock and time", check_time),
           "printer": ("Printer", check_printer), "bluetooth": ("Bluetooth", check_bluetooth), "scanner": ("Scanner", check_scanner), "usb_storage": ("USB storage", check_usb_storage), "input": ("Keyboard and mouse", check_input), "camera": ("Camera", check_camera), "usb_device": ("USB devices", check_usb_device), "thermal": ("Cooling and temperature", check_thermal), "sleep": ("Sleep and wake", check_sleep), "crash": ("Crashes and unexpected restarts", check_crash), "app_crash": ("Application crashes", check_application_crashes), "launcher": ("Application launchers", check_launchers)}
 OPTIONAL = {"printer", "bluetooth", "scanner", "usb_storage", "input", "camera", "usb_device", "thermal", "sleep", "crash", "app_crash", "launcher"}  # not having one is nothing to report in a check of everything
 
