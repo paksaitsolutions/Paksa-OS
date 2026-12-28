@@ -15,6 +15,7 @@ THINGS = (
     ("printer", r"printers?|printing|print"),
     ("scanner", r"scanners?|scanning"),
     ("bluetooth", r"bluetooth"),
+    ("input", r"keyboard|key ?board|mouse|touchpad|trackpad|trackball|touch ?screen"),
     ("sound", r"sound|audio|speakers?|headphones?|headset|microphone|mic"),
     ("screen", r"screen|monitor|display|projector"),
     ("battery", r"battery|charger|charging"),
@@ -186,6 +187,36 @@ def check_bluetooth(result=None):
     return [("good", "Bluetooth is on.", "")]
 
 
+def check_input(result=None):
+    from hardware_diagnostics import input_device_inventory
+    result = result or input_device_inventory()
+    if not result.get("available"):
+        return [("look", "Keyboard and mouse detection is unavailable; input hardware could not be checked.",
+                 "Reconnect the device and run Hardware Diagnostics again. Check the system input-device services if the inventory remains unavailable.")]
+    devices = result.get("devices") or []
+    if not devices:
+        return [("look", "Linux has not reported any keyboard or pointing-device input nodes.",
+                 "For USB devices, check the cable, receiver and another port. For wireless devices, check batteries and reconnect them. For a laptop touchpad, check its function key and desktop touchpad settings.")]
+    kinds = {"keyboard": [], "keyboard-like": [], "mouse": [], "pointer-like": [], "touchpad": [], "touchscreen": [], "trackball": []}
+    for item in devices:
+        kind = item.get("kind")
+        if kind in kinds:
+            kinds[kind].append(item)
+    found = []
+    for kind, label in (("keyboard", "keyboard"), ("keyboard-like", "keyboard-like device"),
+                        ("mouse", "mouse"), ("pointer-like", "pointing device"),
+                        ("touchpad", "touchpad"), ("touchscreen", "touchscreen"),
+                        ("trackball", "trackball")):
+        for item in kinds[kind][:4]:
+            if not item.get("node_present"):
+                found.append(("look", f"{item.get('name') or label} is listed, but its input device node is missing.",
+                              "Reconnect the device and check its driver and USB/Bluetooth connection in Hardware Diagnostics."))
+            elif not item.get("readable"):
+                found.append(("look", f"{item.get('name') or label} is present, but current-user access is restricted.",
+                              "Check desktop input permissions and session policy. Do not change device permissions globally."))
+    return found or [("good", "Keyboard and pointing-device input nodes are present.", "If a device still does not respond, check its batteries, physical switches and desktop input settings.")]
+
+
 def check_sound(result=None):
     from audio_diagnostics import collect_audio, diagnose_audio
     return _from(SOUND, diagnose_audio(result or collect_audio()), "Sound is on, and speakers were found.")
@@ -278,8 +309,8 @@ def check_software(result=None):
 
 CHECKS = {"network": ("Internet", check_network), "security": ("Security", None), "speed": ("Speed", check_speed), "disk": ("Disk", check_disk), "startup": ("Start-up", check_startup),
           "software": ("Apps and updates", check_software), "sound": ("Sound", check_sound), "screen": ("Screen", check_screen), "battery": ("Battery", check_battery),
-          "printer": ("Printer", check_printer), "bluetooth": ("Bluetooth", check_bluetooth), "scanner": ("Scanner", check_scanner), "usb_storage": ("USB storage", check_usb_storage)}
-OPTIONAL = {"printer", "bluetooth", "scanner", "usb_storage"}  # not having one is nothing to report in a check of everything
+          "printer": ("Printer", check_printer), "bluetooth": ("Bluetooth", check_bluetooth), "scanner": ("Scanner", check_scanner), "usb_storage": ("USB storage", check_usb_storage), "input": ("Keyboard and mouse", check_input)}
+OPTIONAL = {"printer", "bluetooth", "scanner", "usb_storage", "input"}  # not having one is nothing to report in a check of everything
 
 
 def look(names, security):
