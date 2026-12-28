@@ -1,0 +1,114 @@
+# Paksa OS Security Engineering Programme
+
+## Mission
+
+Build a secure-by-default desktop operating system through measurable prevention, detection, containment, evidence preservation and recovery. Security claims must be tied to tests and target-machine evidence. No release may claim that Paksa OS is unhackable or the world's most secure operating system.
+
+## Existing controls to preserve
+
+The current repository already includes UFW, AppArmor, unattended upgrades, Secure Boot components, PAM lockout, kernel/sysctl/modprobe hardening, Wayland support, browser policies, Bubblewrap-based safe opening, Paksa Guard, local action approval, restricted local AI execution, event-chain verification and an optional remote Guard anchoring design.
+
+These controls are not automatically active or effective on every installed machine. The actual boot mode, hardware, policy, package state and service status must be measured. Missing telemetry is **unknown**, never a pass.
+
+## Threat model
+
+| Threat actor or failure | Primary concern | Required security property |
+|---|---|---|
+| Remote attacker | Exploitation of network-facing services or browser content | Minimise exposed services; enforce host firewall and application confinement |
+| Malicious or compromised application | Credential, file, camera, microphone or device abuse | Least privilege, sandboxing, explicit permissions and revocation |
+| Ransomware or destructive malware | Rapid file modification and backup destruction | Behaviour detection, bounded containment, protected/versioned backups and tested recovery |
+| Local unprivileged attacker | Privilege escalation, persistence and cross-user access | Kernel hardening, AppArmor, privilege separation and secure service units |
+| Malicious administrator or root compromise | Disabling controls and rewriting local evidence | Independent signed update trust, remote evidence anchoring and recovery procedures |
+| Supply-chain compromise | Malicious packages, dependencies or build artifacts | Signed repositories, reproducible/traceable builds, provenance and key separation |
+| AI-assisted malicious activity | Generated scripts, attack tools or prompt-injected actions | Treat content and model output as untrusted; allowlisted actions, approvals, sandboxing and abuse detection |
+| Physical attacker | Offline data theft, boot tampering or firmware compromise | Full-disk encryption, Secure Boot, firmware protections and secure recovery |
+| Insider or managed-device misuse | Policy bypass and evidence deletion | Administrator-controlled policy, independent logging, access review and auditability |
+
+## Security invariants
+
+1. No arbitrary shell, code or model-generated command execution by Paksa AI.
+2. No consequential action without an explicit, scoped approval from an authorised user.
+3. Diagnostics are read-only unless a separately reviewed repair action is approved.
+4. Unknown, stale, unsupported or inaccessible security status is never reported as healthy.
+5. Detection must not silently destroy evidence or make irreversible changes.
+6. Containment must be bounded, attributable, reversible where safe, and resistant to attacker-controlled input.
+7. Guard must continue local detection and logging during network outages.
+8. Private keys and credentials are never exposed to desktop AI, logs, prompts or ordinary user-readable status files.
+9. Updates must preserve signature verification and fail closed on trust errors.
+10. Security controls must be tested for both malicious cases and legitimate desktop workflows.
+
+## Engineering workstreams and release gates
+
+### S0 — Preserve and verify the current security boundary
+
+- Add regression tests for critical systemd sandbox properties of Paksa Guard.
+- Audit every capability granted to Guard against the exact operations it performs; remove capabilities only after targeted tests prove they are unnecessary.
+- Verify privileged helpers, polkit rules, file ownership/modes and service identities.
+- Test that user-controlled names, paths, process metadata, journal text and model output cannot become shell syntax or privileged action arguments.
+
+### S1 — Measured security posture
+
+Build a read-only security posture report with separate pass, warning, failed and unknown states for:
+- Secure Boot and kernel lockdown where supported;
+- AppArmor service and profile enforcement;
+- firewall service and effective default policy;
+- security update configuration and pending reboot state;
+- disk encryption and swap exposure;
+- Guard and event-integrity freshness;
+- privileged listeners and unexpected enabled services;
+- critical systemd service hardening.
+
+Do not infer Secure Boot from installed shim packages, firewall health from a running service alone, or AppArmor enforcement from package installation. Report evidence and limitations.
+
+### S2 — Privilege and isolation hardening
+
+- Review all root services and helpers using a capability inventory and systemd sandbox assessment.
+- Reduce capabilities and writable paths to the minimum proven by tests.
+- Add or strengthen AppArmor profiles for Paksa services and high-risk desktop components.
+- Keep AI document parsing, script analysis and attachments in bounded sandboxes with no unrestricted fallback.
+- Add negative tests for symlink races, path traversal, unsafe temporary files, environment injection, oversized inputs and hostile IPC.
+
+### S3 — Paksa Guard detection and response
+
+- Maintain a documented detection matrix, expected telemetry, false-positive cases and known blind spots.
+- Add tests for process identity reuse, PID races, namespace boundaries and attacker-controlled process metadata.
+- Ensure containment targets the exact verified process identity and cannot be redirected by a reused PID or stale record.
+- Preserve evidence before containment and provide a clear explanation and user decision trail.
+- Never execute commands or payloads received from a detected process or remote collector.
+
+### S4 — Supply-chain and update trust
+
+- Verify repository pinning, package signatures, signing-key separation and key-rotation procedures.
+- Produce build provenance and signed release artifacts; verify them in a clean client.
+- Test downgrade, rollback, interrupted update and compromised-repository scenarios.
+- Keep release signing private keys outside source control and ordinary build workers.
+
+### S5 — Data protection and recovery
+
+- Make full-disk encryption a clearly explained installation choice and verify actual encryption state.
+- Protect backups from deletion or encryption by the same compromised user/session where feasible.
+- Test restoration from offline and versioned backups.
+- Document secure recovery, key escrow and lost-password consequences.
+
+### S6 — Independent validation
+
+- Run automated static analysis, dependency and package audits, unit/integration tests and VM security scenarios.
+- Commission independent penetration testing and code review before making strong security claims.
+- Track vulnerabilities with severity, affected versions, fix commits and regression tests.
+- Publish a security limitations and known-issues register.
+
+## Immediate work item: Guard service boundary regression
+
+The first code change adds tests that pin the existing Guard service's critical isolation properties. It does not broaden privileges or change runtime behavior. This is intentionally a regression gate, not proof that the service is fully hardened. The current Guard capability set includes powerful process and filesystem capabilities and requires a separate operation-by-operation review before any reduction.
+
+## Acceptance standard
+
+A security feature is not complete merely because code exists. Completion requires:
+- threat and trust-boundary analysis;
+- positive and negative tests;
+- compatibility tests for ordinary desktop use;
+- documented failure and unknown states;
+- a clean build and relevant CI passing;
+- VM validation for controls that depend on boot, kernel, firmware, systemd or hardware;
+- no unsupported claim of protection.
+
