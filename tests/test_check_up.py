@@ -49,6 +49,28 @@ class Answers(unittest.TestCase):
             causes = {v.value for n in ast.walk(body) if isinstance(n, ast.Dict) for k, v in zip(n.keys, n.values) if isinstance(k, ast.Constant) and k.value == "cause"}
             self.assertEqual(causes - good, set(table), file)
 
+    def test_keyboard_and_mouse_check_reports_missing_input_node(self):
+        result = {"available": True, "devices": [{"name": "USB Keyboard", "kind": "keyboard",
+                  "node_present": False, "readable": False}]}
+        found = check_up.check_input(result)
+        self.assertIn("input device node is missing", found[0][1])
+        self.assertIn("Reconnect the device", found[0][2])
+
+    def test_keyboard_and_mouse_check_reports_restricted_access_without_changing_permissions(self):
+        result = {"available": True, "devices": [{"name": "USB Mouse", "kind": "mouse",
+                  "node_present": True, "readable": False}]}
+        found = check_up.check_input(result)
+        self.assertIn("current-user access is restricted", found[0][1])
+        self.assertIn("Do not change device permissions globally", found[0][2])
+
+    def test_keyboard_and_mouse_check_distinguishes_unavailable_inventory(self):
+        found = check_up.check_input({"available": False, "devices": []})
+        self.assertIn("detection is unavailable", found[0][1])
+
+    def test_keyboard_and_mouse_questions_route_to_local_check(self):
+        for question in ("my keyboard is not working", "mouse not detected", "touchpad not responding"):
+            self.assertEqual(check_up.wanted_checks(question), ["input"], question)
+
     def test_usb_storage_detects_unmounted_drive_without_mounting_it(self):
         result = {"available": True, "devices": [{"label": "Backup", "path": "/dev/sdb1",
                   "filesystem": "exfat", "mountpoints": [], "read_only": False}]}
