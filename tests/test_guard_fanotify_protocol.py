@@ -1,0 +1,141 @@
+"""Tests for the isolated Guard fanotify broker IPC protocol."""
+import importlib.util
+import json
+import socket
+import struct
+import unittest
+from pathlib import Path
+from unittest.mock import Mock
+
+SOURCE = (Path(__file__).resolve().parents[1] /
+          "overlay/usr/lib/@OS_ID@/guard_fanotify_protocol.py")
+SPEC = importlib.util.spec_from_file_location("guard_fanotify_protocol", SOURCE)
+protocol = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(protocol)
+
+
+def raw_message(value):
+    body = json.dumps(value, separators=(",", ":")).encode("ascii")
+    return struct.pack("!I", len(body)) + body
+
+
+class FrameTests(unittest.TestCase):
+    def test_event_round_trip(self):
+        frame = protocol.encode_event(1, "open_permission", 123, 1000, 7, 9, 5000)
+        message = protocol.decode_frame(frame)
+        self.assertEqual(message["event_id"], 1)
+        self.assertEqual(message["event"], "open_permission")
+
+    def test_verdict_round_trip(self):
+        self.assertEqual(protocol.decode_frame(protocol.encode_verdict(4, "DENY"))["verdict"], "DENY")
+
+    def test_rejects_truncated_and_length_mismatch(self):
+        frame = protocol.encode_verdict(1, "ALLOW")
+        for broken in (b"", frame[:3], frame[:-1], frame + b"x"):
+            with self.subTest(frame=broken), self.assertRaises(protocol.ProtocolError):
+                protocol.decode_frame(broken)
+
+    def test_rejects_oversized_frame_before_json_parse(self):
+        with self.assertRaisesRegex(protocol.ProtocolError, "length"):
+            protocol.decode_frame(struct.pack("!I", protocol.MAX_FRAME + 1) + b"{}")
+
+    def test_rejects_non_ascii_and_invalid_json(self):
+        for body in (b"\xff", b"{bad"):
+            frame = struct.pack("!I", len(body)) + body
+            with self.assertRaises(protocol.ProtocolError):
+                protocol.decode_frame(frame)
+
+    def test_rejects_duplicate_json_keys(self):
+        body = b'{"version":1,"version":1,"type":"verdict","event_id":1,"verdict":"ALLOW"}'
+        with self.assertRaisesRegex(protocol.ProtocolError, "duplicate"):
+            protocol.decode_frame(struct.pack("!I", len(body)) + body)
+
+    def test_rejects_unknown_version_and_fields(self):
+        good = {"version": 2, "type": "verdict", "event_id": 1, "verdict": "ALLOW"}
+        with self.assertRaisesRegex(protocol.ProtocolError, "version"):
+            protocol.decode_frame(raw_message(good))
+        good["version"] = 1; good["extra"] = True
+        with self.assertRaisesRegex(protocol.ProtocolError, "fields"):
+            protocol.decode_frame(raw_message(good))
+
+    def test_rejects_boolean_or_negative_integer_fields(self):
+        base = {"version": 1, "type": "event", "event_id": 1,
+                "event": "modify", "pid": 10, "uid": 1000,
+                "device": 1, "inode": 2, "deadline_ns": 500}
+        for key, value in (("pid", True), ("uid", -1), ("event_id", 0),
+                           ("deadline_ns", 0)):
+            changed = dict(base); changed[key] = value
+            with self.subTest(key=key), self.assertRaises(protocol.ProtocolError):
+                protocol.decode_frame(raw_message(changed))
+
+    def test_rejects_unknown_event_and_verdict(self):
+        with self.assertRaises(protocol.ProtocolError):
+            protocol.encode_event(1, "execute", 2, 1000, 1, 1, 500)
+        with self.assertRaises(protocol.ProtocolError):
+            protocol.encode_verdict(1, "RUN_COMMAND")
+
+    def test_rejects_non_object_message(self):
+        with self.assertRaises(protocol.ProtocolError):
+            protocol.decode_frame(raw_message([]))
+
+
+class LifecycleTests(unittest.TestCase):
+    def test_event_can_be_completed_once(self):
+        events = protocol.OutstandingEvents()
+        events.register(10, 1000, 100)
+        self.assertEqual(events.complete(10, "ALLOW", 999), "ALLOW")
+        with self.assertRaises(protocol.ProtocolError):
+            events.complete(10, "ALLOW", 999)
+
+    def test_rejects_stale_or_duplicate_registration(self):
+        events = protocol.OutstandingEvents()
+        events.register(10, 1000, 100)
+        events.register(11, 1000, 100)
+        for event_id in (10, 9, 11):
+            if event_id == 11:
+                events.complete(11, "ALLOW", 200)
+            with self.subTest(event_id=event_id), self.assertRaises(protocol.ProtocolError):
+                events.register(event_id, 2000, 100)
+
+    def test_expired_reply_is_rejected_and_removed(self):
+        events = protocol.OutstandingEvents()
+        events.register(1, 100, 1)
+        with self.assertRaisesRegex(protocol.ProtocolError, "after"):
+            events.complete(1, "DENY", 100)
+        self.assertEqual(events.pending, {})
+
+    def test_expire_returns_and_removes_pending_ids(self):
+        events = protocol.OutstandingEvents()
+        events.register(1, 100, 1); events.register(2, 200, 1)
+        self.assertEqual(events.expire(100), [1])
+        self.assertEqual(events.pending, {2: 200})
+
+    def test_queue_is_bounded(self):
+        events = protocol.OutstandingEvents(maximum=1)
+        events.register(1, 100, 1)
+        with self.assertRaisesRegex(protocol.ProtocolError, "full"):
+            events.register(2, 100, 1)
+
+    def test_invalid_pending_limit_is_rejected(self):
+        for limit in (0, protocol.MAX_PENDING + 1, True):
+            with self.assertRaises(ValueError):
+                protocol.OutstandingEvents(limit)
+
+
+class PeerCredentialTests(unittest.TestCase):
+    def test_accepts_only_expected_root_peer(self):
+        peer = Mock()
+        peer.getsockopt.return_value = struct.pack("3i", 42, 0, 0)
+        self.assertEqual(protocol.verify_peer_credentials(peer),
+                         {"pid": 42, "uid": 0, "gid": 0})
+
+    def test_rejects_wrong_uid_and_invalid_pid(self):
+        for raw in (struct.pack("3i", 42, 1000, 1000),
+                    struct.pack("3i", 1, 0, 0)):
+            peer = Mock(); peer.getsockopt.return_value = raw
+            with self.assertRaises(protocol.ProtocolError):
+                protocol.verify_peer_credentials(peer)
+
+
+if __name__ == "__main__":
+    unittest.main()
