@@ -90,7 +90,7 @@ def valid(c, order):
     from cryptography.exceptions import InvalidSignature
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
     try:
-        if type(order) is not dict or type(order.get("text")) is not str or type(order.get("signature")) is not str: return None
+        if type(order) is not dict or type(order.get("text")) is not str or len(order["text"].encode("utf-8")) > 65_536 or type(order.get("signature")) is not str: return None
         key = base64.b64decode(c["key"], validate=True)
         signature = base64.b64decode(order["signature"], validate=True)
         if len(key) != 32 or len(signature) != 64: return None
