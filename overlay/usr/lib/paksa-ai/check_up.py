@@ -16,6 +16,7 @@ THINGS = (
     ("scanner", r"scanners?|scanning"),
     ("bluetooth", r"bluetooth"),
     ("input", r"keyboard|key ?board|mouse|touchpad|trackpad|trackball|touch ?screen"),
+    ("camera", r"cameras?|webcams?"),
     ("sound", r"sound|audio|speakers?|headphones?|headset|microphone|mic"),
     ("screen", r"screen|monitor|display|projector"),
     ("battery", r"battery|charger|charging"),
@@ -222,6 +223,29 @@ def check_sound(result=None):
     return _from(SOUND, diagnose_audio(result or collect_audio()), "Sound is on, and speakers were found.")
 
 
+def check_camera(result=None):
+    from hardware_diagnostics import camera_inventory
+    result = result or camera_inventory()
+    if not result.get("available"):
+        return [("look", "Camera detection is unavailable; hardware presence could not be determined.",
+                 "Check Hardware Diagnostics again after system updates. This check does not activate the camera.")]
+    devices = result.get("devices") or []
+    if not devices:
+        return [("look", "No webcam or camera device node was reported.",
+                 "Check the physical privacy shutter, camera function key, BIOS/UEFI camera setting and USB connection. Some virtual cameras may not appear here.")]
+    found = []
+    for item in devices[:8]:
+        name = item.get("name") or item.get("node") or "Camera"
+        if not item.get("node_present"):
+            found.append(("look", f"{name} is listed, but its camera device node is missing.",
+                          "Reconnect the camera and check its driver and USB connection in Hardware Diagnostics."))
+        elif not item.get("readable"):
+            found.append(("look", f"{name} is present, but current-user access is restricted.",
+                          "Check application camera permissions and desktop privacy controls. Do not change device permissions globally."))
+    return found or [("good", f"Camera hardware is visible ({len(devices)} device{'s' if len(devices) != 1 else ''}).",
+                      "If an app cannot use it, check that app's camera permission and close other video-call apps.")]
+
+
 def check_screen(result=None):
     from display_diagnostics import collect_display, diagnose_display
     return _from(SCREEN, diagnose_display(result or collect_display()), "A screen is connected and turned on.")
@@ -309,8 +333,8 @@ def check_software(result=None):
 
 CHECKS = {"network": ("Internet", check_network), "security": ("Security", None), "speed": ("Speed", check_speed), "disk": ("Disk", check_disk), "startup": ("Start-up", check_startup),
           "software": ("Apps and updates", check_software), "sound": ("Sound", check_sound), "screen": ("Screen", check_screen), "battery": ("Battery", check_battery),
-          "printer": ("Printer", check_printer), "bluetooth": ("Bluetooth", check_bluetooth), "scanner": ("Scanner", check_scanner), "usb_storage": ("USB storage", check_usb_storage), "input": ("Keyboard and mouse", check_input)}
-OPTIONAL = {"printer", "bluetooth", "scanner", "usb_storage", "input"}  # not having one is nothing to report in a check of everything
+          "printer": ("Printer", check_printer), "bluetooth": ("Bluetooth", check_bluetooth), "scanner": ("Scanner", check_scanner), "usb_storage": ("USB storage", check_usb_storage), "input": ("Keyboard and mouse", check_input), "camera": ("Camera", check_camera)}
+OPTIONAL = {"printer", "bluetooth", "scanner", "usb_storage", "input", "camera"}  # not having one is nothing to report in a check of everything
 
 
 def look(names, security):
