@@ -241,7 +241,7 @@ class SocketFilesystemTests(unittest.TestCase):
             try:
                 peer.bind(path)
                 os.chmod(path, 0o600)
-                with self.assertRaisesRegex(protocol.ProtocolError, "writable"):
+                with self.assertRaisesRegex(protocol.ProtocolError, "accessible"):
                     protocol.validate_socket_endpoint(
                         directory, path, os.geteuid(), os.getegid())
                 with self.assertRaises(protocol.ProtocolError):
