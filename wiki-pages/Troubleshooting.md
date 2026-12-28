@@ -39,6 +39,18 @@ Inspect the failed step before cleaning the build directory. Build scripts use m
 
 Check QEMU and OVMF installation. The helper expects `/usr/share/ovmf/OVMF.fd`; adjust the path if your distribution stores firmware elsewhere. Confirm the ISO exists under `output/`.
 
+## USB device or phone not detected
+
+Ask Paksa AI to check USB devices. It distinguishes unavailable inventory, no external device reported, a device with no active USB configuration, and a device blocked by USB authorization policy.
+
+- Use a known data-capable cable; charge-only cables cannot transfer data.
+- Connect directly to the computer rather than through an unpowered hub or dock.
+- Try another port and select the phone's file-transfer mode when prompted.
+- If a work or school policy blocks USB devices, contact the administrator. Do not bypass authorization controls.
+- A USB interface without a bound kernel driver is not automatically faulty; some devices use user-space drivers. Check the exact model against signed distribution packages or manufacturer Linux support.
+
+Paksa only reads USB metadata. It does not authorize devices, load drivers, change permissions or install firmware.
+
 ## Webcam or camera not detected
 
 Open **Paksa OS Center → Repair** and ask Paksa AI to check the camera. The check distinguishes unavailable inventory, no reported camera node, a missing device node and restricted current-user access. If the camera is visible but an app cannot use it:
