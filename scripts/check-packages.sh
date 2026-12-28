@@ -31,6 +31,24 @@ test -f "$t/installer/etc/calamares/settings.conf"
 test -x "$t/installer/usr/libexec/$OS_ID-cleanup"
 test ! -e "$t/desktop/etc/calamares/settings.conf"
 test ! -e "$t/installer/usr/lib/paksa-ai/paksa_ai.py"
+# If the optional Paksa update key is present, the generated APT source must
+# use that exact keyring and may upgrade only the Paksa desktop package.
+if [[ -s "$ROOT/config/update-key.asc" ]]; then
+  source_file="$t/desktop/etc/apt/sources.list.d/$OS_ID.sources"
+  pin_file="$t/desktop/etc/apt/preferences.d/$OS_ID"
+  unattended_file="$t/desktop/etc/apt/apt.conf.d/52$OS_ID-upgrades"
+  keyring="$t/desktop/usr/share/keyrings/$OS_ID-updates.asc"
+  test -s "$source_file" && test -s "$pin_file" && test -s "$unattended_file" && test -s "$keyring"
+  grep -Fx "Signed-By: /usr/share/keyrings/$OS_ID-updates.asc" "$source_file" >/dev/null
+  grep -Fx "Package: $OS_ID-desktop" "$pin_file" >/dev/null
+  grep -Fx "Pin-Priority: 500" "$pin_file" >/dev/null
+  grep -Fx "Package: *" "$pin_file" >/dev/null
+  grep -Fx "Pin-Priority: -1" "$pin_file" >/dev/null
+  grep -F "Unattended-Upgrade::Origins-Pattern" "$unattended_file" >/dev/null
+  if grep -Eiq 'trusted=yes|allow-insecure|allow-unauthenticated|AllowInsecureRepositories|AllowUnauthenticated' "$source_file" "$pin_file" "$unattended_file"; then
+    echo "Insecure APT trust override in generated Paksa update configuration" >&2; exit 1
+  fi
+fi
 for f in "$t/desktop/DEBIAN"/p*; do sh -n "$f"; done
 python3 - "$t" "$OS_ID" <<'PY'
 import pathlib, sys, json, re
