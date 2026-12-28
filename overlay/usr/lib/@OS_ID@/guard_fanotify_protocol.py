@@ -448,11 +448,10 @@ def request_event_verdict(connection, outstanding, event_id, event, pid, uid,
         message = recv_frame(connection)
         if message.get("type") != "verdict":
             raise ProtocolError("broker expected a verdict message")
-        verdict = outstanding.complete(message["event_id"], message["verdict"],
-                                       clock_ns())
         if message["event_id"] != event_id:
             raise ProtocolError("verdict does not match requested event")
-        return verdict
+        return outstanding.complete(message["event_id"], message["verdict"],
+                                    clock_ns())
     except Exception:
         if event_id in outstanding.pending:
             outstanding.discard(event_id)
