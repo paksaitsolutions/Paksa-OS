@@ -1,5 +1,6 @@
 """Read-only audit of broad Flatpak application permissions."""
 import configparser
+import os
 import re
 import shutil
 import subprocess
@@ -9,7 +10,7 @@ _APP = re.compile(r"[A-Za-z0-9_.-]{3,180}")
 def _run(args, timeout=5):
     try:
         r = subprocess.run(args, capture_output=True, text=True, timeout=timeout,
-                           check=False, env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"})
+                           check=False, env={**os.environ, "LC_ALL": "C"})
         return {"returncode": r.returncode, "stdout": r.stdout[:12000]}
     except (OSError, subprocess.TimeoutExpired):
         return {"returncode": None, "stdout": ""}
