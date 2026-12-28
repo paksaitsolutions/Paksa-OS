@@ -67,6 +67,28 @@ class Answers(unittest.TestCase):
         found = check_up.check_input({"available": False, "devices": []})
         self.assertIn("detection is unavailable", found[0][1])
 
+    def test_camera_reports_missing_device_node(self):
+        found = check_up.check_camera({"available": True, "devices": [
+            {"name": "Integrated Webcam", "node": "/dev/video0", "node_present": False, "readable": False}]})
+        self.assertIn("device node is missing", found[0][1])
+        self.assertIn("Reconnect the camera", found[0][2])
+
+    def test_camera_reports_restricted_access_without_changing_permissions(self):
+        found = check_up.check_camera({"available": True, "devices": [
+            {"name": "USB Camera", "node": "/dev/video0", "node_present": True, "readable": False}]})
+        self.assertIn("current-user access is restricted", found[0][1])
+        self.assertIn("Do not change device permissions globally", found[0][2])
+
+    def test_camera_distinguishes_unavailable_inventory_from_no_camera(self):
+        found = check_up.check_camera({"available": False, "devices": []})
+        self.assertIn("detection is unavailable", found[0][1])
+        found = check_up.check_camera({"available": True, "devices": []})
+        self.assertIn("No webcam or camera device node", found[0][1])
+
+    def test_camera_questions_route_to_local_check(self):
+        for question in ("my webcam is not working", "camera not detected", "my laptop camera is black"):
+            self.assertEqual(check_up.wanted_checks(question), ["camera"], question)
+
     def test_keyboard_and_mouse_questions_route_to_local_check(self):
         for question in ("my keyboard is not working", "mouse not detected", "touchpad not responding"):
             self.assertEqual(check_up.wanted_checks(question), ["input"], question)
