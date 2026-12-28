@@ -90,6 +90,32 @@ def application_package_status(package):
         return "Status unavailable"
 
 
+def application_package_statuses(packages):
+    """Query the package database once, not once per catalogue card."""
+    allowed = list(dict.fromkeys(p for p in packages
+                               if isinstance(p, str) and re.fullmatch(r"[a-z0-9][a-z0-9+.-]{0,127}", p)))
+    if not allowed:
+        return {}
+    try:
+        result = subprocess.run(["dpkg-query", "-W", "-f=${Package}\t${db:Status-Status}\n", "--", *allowed],
+                                capture_output=True, text=True, timeout=5, check=False,
+                                env={**os.environ, "LC_ALL": "C"})
+    except (OSError, subprocess.TimeoutExpired):
+        return dict.fromkeys(allowed, "Status unavailable")
+    # dpkg-query exits 1 when one or more requested packages are not installed.
+    # Other errors cannot be treated as evidence that a package is absent.
+    if result.returncode not in (0, 1) or (result.returncode == 1 and
+            (not result.stderr.strip() or any(not line.startswith("dpkg-query: no packages found matching ")
+                                              for line in result.stderr.splitlines() if line.strip()))):
+        return dict.fromkeys(allowed, "Status unavailable")
+    states = dict.fromkeys(allowed, "Available")
+    for line in result.stdout.splitlines():
+        package, sep, status = line.partition("\t")
+        if sep and package in states and status == "installed":
+            states[package] = "Installed"
+    return states
+
+
 PROTECT = {  # what “Protect me” can turn on, in plain words
     "firewall-on": ("Firewall", "Blocks connections from other devices that you did not ask for."),
     "guard-on": ("Attack detection", "Watches for ransomware and break-ins, and freezes programs that behave like it."),
@@ -405,6 +431,7 @@ class Center(QWidget):
         super().__init__()
         self.settings = QSettings(OS_ID, "center"); self.welcome_new = False
         self.checker = self.scan = self.steps_window = None; self.step_cards, self.looked = [], 0
+        self._status_probes = {}; self.offline = None; self.attacks_seen = (0, 0)
         self.setWindowTitle(f"{OS_NAME} Center"); self.resize(QSize(1060, 720).boundedTo(QApplication.primaryScreen().availableSize() - QSize(0, 40)))
         self.tabs = looks.Pages(QIcon(f"/usr/share/{OS_ID}/logo.svg"), OS_NAME)
         self.tabs.addTab(self.welcome_page(), QIcon.fromTheme("go-home"), "Home")
@@ -425,7 +452,7 @@ class Center(QWidget):
         foot = self.foot = QVBoxLayout(); foot.setContentsMargins(24, 0, 24, 0); foot.addWidget(self.log); foot.addWidget(self.trash, 0, Qt.AlignmentFlag.AlignRight); box.addLayout(foot)
         both = QHBoxLayout(self); both.setContentsMargins(0, 0, 0, 0); both.setSpacing(0); both.addWidget(self.tabs.side); both.addWidget(page, 1)
         for keys, by in (("Ctrl+Tab", 1), ("Ctrl+Shift+Tab", -1), ("Ctrl+PgDown", 1), ("Ctrl+PgUp", -1)): QShortcut(QKeySequence(keys), self, lambda by=by: self.tabs.step(by))
-        self.search.setFocus(); self.look_text = ""; self.apply_look(); self.refresh()
+        self.search.setFocus(); self.look_text = ""; self.apply_look(); QTimer.singleShot(0, self.refresh)
 
     # ---------- The look, shared with Paksa AI ----------
     def apply_look(self):
@@ -561,6 +588,8 @@ class Center(QWidget):
             return self.tabs.setCurrentIndex(REPAIR_TAB)
         if command == "attacks":
             return self.tabs.setCurrentIndex(ATTACKS_TAB)
+        if command == "speed":
+            return self.tabs.setCurrentIndex(SPEED_TAB)
         if not shutil.which(command[0]) and os.path.exists(APPS_WANTED):
             return QMessageBox.information(self, OS_NAME, "This app is still being downloaded. It appears in the start menu by itself.")
         if not shutil.which(command[0]):
@@ -599,7 +628,7 @@ class Center(QWidget):
         def known(states):
             self.looking_up.wait(); self.looking_up = None; states = states or {}
             if states != self.application_states or not states: self.application_states = states; self.filter_applications()
-        self.looking_up = Task(lambda: {entry["package_id"]: application_package_status(entry["package_id"]) for entry in self.application_entries}, self); self.looking_up.done.connect(known); self.looking_up.start()
+        self.looking_up = Task(lambda: application_package_statuses([entry["package_id"] for entry in self.application_entries]), self); self.looking_up.done.connect(known); self.looking_up.start()
 
     def filter_applications(self, *_):
         inner = self.sheet(); cards = QVBoxLayout(inner); cards.setContentsMargins(0, 0, 0, 0); cards.setSpacing(8); wanted = self.application_filter.currentData()
@@ -637,15 +666,22 @@ class Center(QWidget):
         for key, icon, text, place in (("speed", "speedometer", "Speed", SPEED_TAB), ("attacks", GOOD, "Attacks", ATTACKS_TAB), ("backup", "document-save-all", "Backup", SECURITY_TAB)):
             card = self.overview[key] = looks.Card(icon, text, "Checking…"); card.say(icon, "Checking…"); card.clicked.connect(lambda _, place=place: self.tabs.setCurrentIndex(place)); glance.layout().addWidget(card)
         self.overview["backup"].setVisible(not LIVE); box.addWidget(glance)
-        groups = [("EVERY DAY", [
-            ("firefox", "Browse the web", ["firefox"]), ("evolution", "Email and calendar", ["evolution"]), ("libreoffice-writer", "Write a document", ["libreoffice", "--writer"]), ("libreoffice-calc", "Make a spreadsheet", ["libreoffice", "--calc"]),
-            ("application-pdf", "Sign or edit a PDF", [f"{OS_ID}-pdf"]), ("office-calendar", "Daily jobs", [f"{OS_ID}-jobs"]), ("paksa-ai", "Ask Paksa AI", ["/usr/bin/python3", "/usr/lib/paksa-ai/paksa_ai.py"]), ("plasmadiscover", "Get apps", ["plasma-discover"])]),
+        groups = [("START HERE", [
+            ("system-file-manager", "Open my files", ["dolphin", os.path.expanduser("~")]),
+            ("preferences-system", "Computer settings", ["systemsettings"]),
+            ("speedometer", "Speed and startup", "speed"),
+            ("firefox", "Browse the web", ["firefox"]),
+            ("plasmadiscover", "Get apps", ["plasma-discover"])]),
+            ("EVERY DAY", [
+            ("evolution", "Email and calendar", ["evolution"]), ("libreoffice-writer", "Write a document", ["libreoffice", "--writer"]), ("libreoffice-calc", "Make a spreadsheet", ["libreoffice", "--calc"]),
+            ("application-pdf", "Sign or edit a PDF", [f"{OS_ID}-pdf"]), ("office-calendar", "Daily jobs", [f"{OS_ID}-jobs"]), ("paksa-ai", "Ask Paksa AI", ["/usr/bin/python3", "/usr/lib/paksa-ai/paksa_ai.py"])]),
             ("STAY SAFE", [("lock", "Safe banking", [f"{OS_ID}-safe-banking"]), ("keepassxc", "Store passwords", ["keepassxc"]), ("document-save-all", "Back up my files", [f"{OS_ID}-backup"]), ("configure", "Check and repair", "repair")]),
             ("SET UP", [("kdeconnect", "Connect your phone", "phone"), ("printer", "Add a printer", ["systemsettings", "kcm_printer_manager"]), ("jockey", "Hardware drivers", ["software-properties-qt", "--open-tab=4"]), ("wine", "Run Windows apps", ["xdg-open", "appstream://com.usebottles.bottles"])])]
         for title, tiles in groups:
             if LIVE: tiles = [t for t in tiles if isinstance(t[2], str) or shutil.which(t[2][0]) and t[0] != "jockey"]  # the others come with the installation
             label = QLabel(title); label.setObjectName("section"); label.setContentsMargins(2, 10, 0, 0); box.addWidget(label); group = QWidget(); group.setLayout(looks.Cards(23 * em, 10, 4)); box.addWidget(group)
             for icon, text, command in tiles: tile = looks.Tile(QIcon.fromTheme(icon, QIcon.fromTheme("applications-other")), text); tile.clicked.connect(lambda _, c=command: self.launch(c)); group.layout().addWidget(tile)
+        box.addWidget(self.about("Tip: press the Windows / Meta key to open the app menu, or Ctrl+F in Center to find a setting."))
         again = QCheckBox("Show this window when I log in"); again.setChecked(self.settings.value("autostart", False, bool))
         again.toggled.connect(lambda on: self.settings.setValue("autostart", on)); box.addSpacing(6); box.addWidget(again); box.addStretch(1)
         return looks.middle(page)
@@ -654,7 +690,7 @@ class Center(QWidget):
         """The three cards on the home page. Security has the large card above them."""
         serious, events = self.attacks_seen; self.overview["attacks"].say(WARN if serious else GOOD, f"{serious} event{'s' if serious > 1 else ''} to look at" if serious else "No signs of an attack")
         slow = [r[1] for i, r in sorted(self.results.items()) if i >= len(SECURITY) and r[0] == WARN]
-        if self.looked: self.overview["speed"].say(WARN if slow else GOOD, slow[0] if slow else "Nothing slows it down")
+        if self.looked: self.overview["speed"].say(WARN if slow else GOOD, slow[0] if slow else "No immediate issues found")
         backup = self.results.get(CHECKS.index(check_backup))
         if backup: self.overview["backup"].say(backup[0], backup[1])
 
@@ -676,7 +712,8 @@ class Center(QWidget):
     def attacks_page(self):
         page = QWidget(); box = QVBoxLayout(page); box.setContentsMargins(24, 20, 24, 16); box.setSpacing(10)
         head = QHBoxLayout(); self.attacks_title = self.heading("")
-        self.network = self.second(QPushButton()); self.network.clicked.connect(lambda: self.launch(["pkexec", HELPER, "network-on" if self.offline else "network-off"]))
+        self.network = self.second(QPushButton("Checking network…")); self.network.setEnabled(False)
+        self.network.clicked.connect(lambda: self.launch(["pkexec", HELPER, "network-on" if self.offline else "network-off"]) if self.offline is not None else None)
         head.addWidget(self.attacks_title, 1); head.addWidget(self.network); box.addLayout(head); box.addWidget(self.about("What looked like an attack, and what was done about it. If you think someone is in your computer, disconnect it from the network first."))
         area = QScrollArea(); area.setWidgetResizable(True); area.setFrameShape(QFrame.Shape.NoFrame); area.setObjectName("start"); self.attacks_area = area; box.addWidget(area, 1)
         self.watcher = QFileSystemWatcher([os.path.dirname(EVENTS)] if os.path.isdir(os.path.dirname(EVENTS)) else [], self)
@@ -688,8 +725,8 @@ class Center(QWidget):
         self.attacks_title.setText("Recent events" if events else "No signs of an attack")
         serious = sum(1 for e in events if e["level"] != "notice"); self.attacks_seen = serious, len(events)
         if self.tabs.count() > ATTACKS_TAB: self.tabs.count_at(ATTACKS_TAB, serious, "to look at"); self.show_overview()
-        self.offline = run("nmcli", "networking").strip() == "disabled"
-        self.network.setText("Reconnect to the network" if self.offline else "Disconnect from the network")
+        self.network.setEnabled(False)
+        self._probe_status("network", ["nmcli", "networking"], self._network_status)
         for e in events:
             card = Card(self.launch); icon = {"critical": BAD, "warning": WARN}.get(e["level"], INFO)
             when = f"{datetime.datetime.fromtimestamp(e['time']):%d %B %Y, %H:%M}"
@@ -710,12 +747,45 @@ class Center(QWidget):
                                     QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
         if sure == QMessageBox.StandardButton.Yes: self.launch(["pkexec", HELPER, "guard-continue", str(number)])
 
+    def _probe_status(self, key, command, callback):
+        """Use a timed, nonblocking Qt process; never wait on system services in the UI thread."""
+        if key in self._status_probes:
+            return
+        process, timer = QProcess(self), QTimer(self)
+        timer.setSingleShot(True)
+        self._status_probes[key] = process, timer
+        def finish(ok):
+            if self._status_probes.get(key) != (process, timer):
+                return
+            self._status_probes.pop(key)
+            timer.stop()
+            callback(bytes(process.readAllStandardOutput()).decode(errors="replace").strip() if ok else "")
+            timer.deleteLater(); process.deleteLater()
+        process.finished.connect(lambda code, status: finish(code in (0, 3) and status == QProcess.ExitStatus.NormalExit))
+        process.errorOccurred.connect(lambda error: finish(False) if error == QProcess.ProcessError.FailedToStart else None)
+        timer.timeout.connect(process.kill)
+        timer.start(3000)
+        process.start("/usr/bin/env", ["LC_ALL=C", *command])
+
+    def _network_status(self, state):
+        self.offline = state == "disabled" if state in ("enabled", "disabled") else None
+        self.network.setEnabled(self.offline is not None)
+        self.network.setText("Network status unavailable" if self.offline is None else
+                             "Reconnect to the network" if self.offline else "Disconnect from the network")
+
+    def _apps_status(self, state):
+        working = state in ("activating", "active")
+        self.apps.show_result(INFO, "Your other apps are being downloaded" if working else
+                              "Additional apps are ready to download",
+                              "Mail, video, music and other apps download in the background when you are online. You can keep working.",
+                              None if working else "Download now", ["pkexec", HELPER, "get-apps"])
+
     def refresh(self, *_):
         self.show_attacks()
-        self.apps.setVisible(os.path.exists(APPS_WANTED) and not LIVE)
-        working = run("systemctl", "is-active", f"{OS_ID}-get-apps.service").strip() == "activating"
-        self.apps.show_result(INFO, "Your other apps are being downloaded" if working else "Some apps are not here yet", "Mail, video, music and other apps come by themselves when you are online. You can keep working.",
-                              None if working else "Download now", ["pkexec", HELPER, "get-apps"])
+        wanted = os.path.exists(APPS_WANTED) and not LIVE
+        self.apps.setVisible(wanted)
+        if wanted:
+            self._probe_status("apps", ["systemctl", "is-active", f"{OS_ID}-get-apps.service"], self._apps_status)
         if self.checker and self.checker.isRunning(): return
         self.warnings = [0, 0]; self.checker = Checker(self)
         self.checker.result.connect(self.show_check); self.checker.finished.connect(self.show_summary); self.checker.start()
@@ -870,7 +940,7 @@ def main():
         return notify("A USB device was blocked while you were away", f"{', '.join(n for n in names if n)}. If it is yours, unplug it and connect it again. If not, remove it.")
     app = QApplication(sys.argv[:1])
     app.setApplicationName(f"{OS_ID}-center"); app.setDesktopFileName(f"{OS_ID}-center"); app.setWindowIcon(QIcon(f"/usr/share/{OS_ID}/logo.svg"))
-    wanted = {"page": next((page for word, page in (("--security", SECURITY_TAB), ("--attacks", ATTACKS_TAB), ("--repair", REPAIR_TAB)) if word in sys.argv), None),
+    wanted = {"page": next((page for word, page in (("--security", SECURITY_TAB), ("--attacks", ATTACKS_TAB), ("--repair", REPAIR_TAB), ("--speed", SPEED_TAB)) if word in sys.argv), None),
               "scan": [os.path.abspath(p) for p in sys.argv[sys.argv.index("--scan") + 1:]] if "--scan" in sys.argv else None}
     if hand_over(wanted): return 0
     window = Center(); window.welcome_new = "--autostart" in sys.argv

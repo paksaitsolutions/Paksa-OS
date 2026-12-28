@@ -1,16 +1,17 @@
 """Tests for validation of signed company-console orders."""
 import importlib.util
+import importlib.machinery
 import json
 import unittest
 from pathlib import Path
 
 SOURCE = Path(__file__).resolve().parents[1] / "overlay/usr/libexec/@OS_ID@-console-agent"
-SPEC = importlib.util.spec_from_file_location("paksa_console_agent_security", SOURCE)
+SPEC = importlib.util.spec_from_loader("paksa_console_agent_security", importlib.machinery.SourceFileLoader("paksa_console_agent_security", str(SOURCE)))
 AGENT = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(AGENT)
 
 def order(**changes):
-    value = {"computer":"0123456789abcdef","serial":4,"policy":"[Policy]\\nCompany = Example\\n",
+    value = {"computer":"0123456789abcdef","serial":4,"policy":"[Policy]\nCompany = Example\n",
              "cut_off":False,"actions":[{"id":"0123456789abcdef","do":"lock","until":1900000000}]}
     value.update(changes)
     return json.dumps(value)

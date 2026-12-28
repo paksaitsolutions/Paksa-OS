@@ -63,7 +63,7 @@ These are implementation goals and current source capabilities, not a claim that
 
 Paksa OS provides a KDE Plasma desktop with taskbar, application launcher, desktop icons, window snapping, coordinated light/dark themes, wallpapers, login screen and boot branding. It includes a live session and a Calamares graphical installer.
 
-Every installed computer gets Evolution, LibreOffice, Okular, PDF tools, PDF Arranger, Kleopatra, Kate, Gwenview, KolourPaint, VLC, Elisa, KDE Connect, Skanlite, KeePassXC, Plasma Vault, Backup, Timeshift and selected utilities. Firefox is installed separately from Mozilla's signed APT repository. Specialist applications such as HomeBank, GIMP, Kdenlive, OBS Studio, KRDC, qBittorrent and selected games are kept out of the default image and listed in [config/optional-applications.list](config/optional-applications.list) for installation when needed. Descriptive catalogue metadata is maintained in [config/optional-applications.json](config/optional-applications.json). [config/packages.list](config/packages.list) defines what is on the ISO, and [config/download.list](config/download.list) what the installer downloads to keep the ISO small.
+Every installed computer gets Evolution, LibreOffice, Okular, PDF tools, PDF Arranger, Kleopatra, Kate, Gwenview, KolourPaint, VLC, Elisa, KDE Connect, Skanlite, KeePassXC, Plasma Vault, Backup, Timeshift and selected utilities. Firefox is installed separately from Mozilla's signed APT repository. Specialist applications such as HomeBank, GIMP, Kdenlive, OBS Studio, KRDC, qBittorrent and selected games are kept out of the default image and listed in [config/optional-applications.list](config/optional-applications.list) for installation when needed. Descriptive catalogue metadata is maintained in [config/optional-applications.json](config/optional-applications.json). [config/packages.list](config/packages.list) defines what is on the ISO, and [config/download.list](config/download.list) what downloads in the background after installation to keep the ISO small.
 
 ![Paksa OS Center](docs/images/center.png)
 
@@ -309,12 +309,15 @@ For video editing, use at least 8 GB RAM. Real hardware compatibility depends on
 
 If a release only shows "Source code", it was made by hand without an ISO. Choose another one.
 
-### What the installer downloads
+### What downloads after installation
 
 The ISO has everything to start, protect and install the system, with Firefox and LibreOffice. It leaves out other apps so that it stays under 2 GB: mail, the password manager, the engines of the private AI and the private voice, reading the text in scans, media players, more video formats, more printers, and more languages for spell checking, scans and typing. The list is [config/download.list](https://github.com/paksaitsolutions/Paksa-OS/blob/main/config/download.list).
 
-- **With internet:** the installer downloads them from Ubuntu's signed archive, so installing takes longer.
-- **Without internet, or on a slow connection:** the system installs without them. They come by themselves when the installed computer is online, but not over a connection with a data limit. To start it yourself, choose **Download now** in Paksa OS Center. If you need the private AI or the private voice before that, its **Install** button brings its engine along.
+- **With or without internet:** the installer finishes using the apps on the ISO. Additional apps are downloaded from Ubuntu's signed archive by a low-priority background service after the first start, but not over a metered connection. To start it yourself, choose **Download now** in Paksa OS Center. If you need the private AI or the private voice before that, its **Install** button brings its engine along.
+
+### Performance and responsiveness
+
+Paksa OS prioritizes a usable desktop before extra downloads, keeps existing protections enabled, and provides quick access to files, settings and performance from Center. For reproducible comparisons, see [performance testing](docs/PERFORMANCE.md). No universal speed claim is made without measurements on equivalent hardware.
 
 ### Build with GitHub Actions
 

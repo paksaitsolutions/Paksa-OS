@@ -35,7 +35,7 @@ say "Building the boot menu"
 cp "$ROOT/branding/out/grub.png" "$ISO/boot/grub/background.png"
 cp /usr/share/grub/unicode.pf2 "$ISO/boot/grub/fonts/"
 cat > "$ISO/boot/grub/grub.cfg" <<G
-set timeout=8
+set timeout=5
 set default=0
 loadfont /boot/grub/fonts/unicode.pf2
 set gfxmode=auto

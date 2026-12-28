@@ -1,14 +1,19 @@
 [Desktop Entry]
 Type=Application
 Name=@OS_NAME@ Center
-Comment=Get started and check your security
+Comment=Find apps, settings, speed and security
 Exec=@OS_ID@-center
 Icon=@OS_ID@
 Categories=System;
-Keywords=welcome;help;security;virus;firewall;update;
-Actions=Security;
+Keywords=welcome;help;settings;files;speed;performance;startup;security;virus;firewall;update;
+Actions=Security;Speed;
 
 [Desktop Action Security]
 Name=Check security
 Exec=@OS_ID@-center --security
 Icon=security-high
+
+[Desktop Action Speed]
+Name=Speed and startup
+Exec=@OS_ID@-center --speed
+Icon=speedometer

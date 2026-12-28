@@ -24,7 +24,7 @@ work() {
   rm -f "$wanted"; apt-get clean
 }
 case "${1:-}" in
-  installer) mkdir -p "${wanted%/*}"; : > "$wanted"; limit=2400; work || echo "The other apps come after the first start." >&2; exit 0 ;;
+  installer) mkdir -p "${wanted%/*}"; : > "$wanted"; echo "The other apps will download after your first start."; exit 0 ;;
   part)
     case "${2:-}" in private-ai) set -- llama.cpp-tools ;; private-voice) set -- whisper.cpp libonnxruntime1.23 ;; scans) set -- ocrmypdf tesseract-ocr-eng tesseract-ocr-osd ;; *) echo "Unknown part" >&2; exit 2 ;; esac
     dpkg --configure -a; get update; get install --no-install-recommends "$@" ;;

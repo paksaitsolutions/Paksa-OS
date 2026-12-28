@@ -22,17 +22,17 @@ THINGS = (
     ("sound", r"sound|audio|speakers?|headphones?|headset|microphone|mic"),
     ("screen", r"screen|monitor|display|projector"),
     ("battery", r"battery|charger|charging"),
-    ("time", r"clock|system time|date and time|time sync|time synchronisation|time synchronization|ntp"),
+    ("time", r"clock|(?:system|computer|laptop|pc) time|date and time|time sync|time synchronisation|time synchronization|ntp"),
     ("thermal", r"overheat(?:ing|s)?|fan|cooling|temperature|too hot"),
-    ("sleep", r"suspend|sleep(?:ing)?|hibernate|hibernat(?:e|ing)|wake up|waking up|resume"),
-    ("app_crash", r"application.*crash|app.*crash|app.*clos(?:e|es|ed|ing)|program.*clos(?:e|es|ed|ing)"),
-    ("crash", r"crash(?:es|ed|ing)?|unexpected shutdown|blue screen|reboot|restart"),
+    ("sleep", r"suspend|sleep(?:ing)?|hibernate|hibernat(?:e|ing)|wake up|waking up|resum(?:e|es|ed|ing)"),
+    ("app_crash", r"(?:applications?|apps?|programs?) (?:[a-z]+ ){0,3}(?:crash(?:es|ed|ing)?|clos(?:e|es|ed|ing))"),
+    ("crash", r"crash(?:es|ed|ing)?|unexpected shutdown|blue screen|reboot(?:ed|s|ing)?|restart(?:ed|s|ing)?"),
     ("startup", r"start-?up|starting|starts?|boot|boots|booting"),
     ("usb_storage", r"usb drive|flash drive|memory stick|usb stick|external drive|removable drive"),
     ("usb_device", r"usb device|usb port|usb cable|usb connection|phone|mobile|android"),
     ("disk", r"disk|hard drive|drive|ssd|storage"),
     ("software", r"updates?|updating|packages?|installing"),
-    ("app_permissions", r"flatpak|app permissions?|application permissions?|permissions"),
+    ("app_permissions", r"flatpak(?: permissions?)?|app permissions?|application permissions?|permissions"),
     ("security", r"safe|secure|security|hacked|virus|viruses|malware"),
 )
 COMPUTER = r"computer|pc|laptop|system|everything|machine"
@@ -53,6 +53,8 @@ def wanted_checks(text):
     has = lambda pattern: re.search(rf"\b(?:{pattern})\b", words)
     things = [name for name, pattern in THINGS if has(pattern)]
     if "app_crash" in things and "crash" in things: things.remove("crash")
+    if "crash" in things and has("blue screen") and "screen" in things: things.remove("screen")
+    if "app_crash" in things and re.match(r"(?:apps?|applications?|programs?) ", words): return ["app_crash"]
     if "usb_storage" in things and "disk" in things: things.remove("disk")
     if "usb_storage" in things and "usb_device" in things: things.remove("usb_device")
     if re.fullmatch(rf"{CHECK} (?:my |this |the |whole |entire )*(?:{COMPUTER})(?: for (?:problems|errors|faults))?|health check|check[ -]?up", words): return ["everything"]
@@ -62,7 +64,7 @@ def wanted_checks(text):
     if re.fullmatch(rf"(?:am i|is (?:my |this |the )*(?:{COMPUTER})|are we|was i|has (?:my |this |the )*(?:{COMPUTER}) been) (?:safe|secure|hacked|protected)", words): return ["security"]
     mine = has(r"my|this|the|i|i['’]m|we") or re.match(r"(?:no|cannot|can['’]?t) ", words) or re.match(r"(?:why )?(?:is|does|are)\b", words)
     mine = mine or (len(words.split()) <= 5 and any(re.match(rf"(?:{pattern}|{COMPUTER})\b", words) for _, pattern in THINGS))  # "printer not working"
-    if not mine or not has(TROUBLE): return []
+    if not mine or not (has(TROUBLE) or "app_crash" in things): return []
     if "startup" in things and not has(COMPUTER + "|start-?up|boot|boots|booting"): things.remove("startup")
     if "startup" in things and set(things) - {"startup"} and not has("start-?up|boot|boots|booting"): things.remove("startup")
     if things: return [t for t in things if t != "security"][:2] or ["security"]

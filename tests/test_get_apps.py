@@ -26,19 +26,22 @@ class GetApps(unittest.TestCase):
 
     def test_installs_what_is_offered_and_is_then_finished(self):
         code, log = self.run_it("installer")
+        self.assertEqual((code, log), (0, "")); self.assertTrue(self.wanted.exists())
+        code, log = self.run_it("later")
         self.assertEqual(code, 0); self.assertIn("--no-install-recommends mail video\n", log); self.assertNotIn("gone", log); self.assertFalse(self.wanted.exists())
         self.assertEqual(self.run_it("later"), (0, ""))  # an app that somebody removed must not come back
 
     def test_no_internet_never_stops_the_installation(self):
         for problem in "offline", "slow":
             (self.t / problem).touch(); code, log = self.run_it("installer")
-            self.assertEqual(code, 0); self.assertTrue(self.wanted.exists()); self.assertFalse([l for l in log.splitlines() if " install " in l and " -d " not in l])
+            self.assertEqual((code, log), (0, "")); self.assertTrue(self.wanted.exists())
+            self.assertNotEqual(self.run_it("later")[0], 0)
             (self.t / problem).unlink()
         self.assertEqual(self.run_it("later")[0], 0); self.assertFalse(self.wanted.exists())
 
     def test_one_bad_app_does_not_hold_back_the_others(self):
-        (self.t / "broken").touch(); code, log = self.run_it("installer")
-        self.assertEqual(code, 0); self.assertTrue(log.count("--no-install-recommends mail\n")); self.assertTrue(self.wanted.exists())
+        (self.t / "broken").touch(); self.assertEqual(self.run_it("installer"), (0, "")); code, log = self.run_it("later")
+        self.assertNotEqual(code, 0); self.assertTrue(log.count("--no-install-recommends mail\n")); self.assertTrue(self.wanted.exists())
         self.assertNotEqual(self.run_it("later")[0], 0)
 
     def test_waits_on_a_paid_connection_unless_asked(self):
