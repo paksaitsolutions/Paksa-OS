@@ -96,6 +96,21 @@ class Answers(unittest.TestCase):
                          "my computer is too hot"):
             self.assertEqual(check_up.wanted_checks(question), ["thermal"], question)
 
+    def test_crash_and_restart_questions_route_to_local_check(self):
+        for question in ("my computer crashed", "my laptop restarted itself",
+                         "my computer has a blue screen", "unexpected shutdown on my PC"):
+            self.assertEqual(check_up.wanted_checks(question), ["crash"], question)
+
+    def test_crash_check_reports_categories_without_raw_logs(self):
+        found = check_up.check_crash({"available": True, "categories": [
+            {"code": "out_of_memory", "detail": "The previous boot recorded a memory-exhaustion event."}]})
+        self.assertIn("memory-exhaustion", found[0][1])
+        self.assertNotIn("journalctl", found[0][1])
+
+    def test_crash_check_distinguishes_missing_journal(self):
+        found = check_up.check_crash({"available": False, "categories": [], "records_examined": 0})
+        self.assertIn("history is unavailable", found[0][1])
+
     def test_sleep_and_wake_questions_route_to_local_check(self):
         for question in ("my laptop will not sleep", "my computer will not wake up",
                          "my laptop is not resuming", "my computer cannot hibernate"):
