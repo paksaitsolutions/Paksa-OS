@@ -22,6 +22,7 @@ THINGS = (
     ("battery", r"battery|charger|charging"),
     ("thermal", r"overheat(?:ing|s)?|fan|cooling|temperature|too hot"),
     ("sleep", r"suspend|sleep(?:ing)?|hibernate|hibernat(?:e|ing)|wake up|waking up|resume"),
+    ("app_crash", r"application crash|app(?:lication)?s? crash(?:es|ed|ing)?|app keeps closing|program keeps closing"),
     ("crash", r"crash(?:es|ed|ing)?|unexpected shutdown|blue screen|reboot|restart"),
     ("startup", r"start-?up|starting|starts?|boot|boots|booting"),
     ("usb_storage", r"usb drive|flash drive|memory stick|usb stick|external drive|removable drive"),
@@ -352,6 +353,22 @@ def check_crash(result=None):
 
 
 
+
+def check_application_crashes(result=None):
+    from application_crash_diagnostics import collect_application_crashes, diagnose_application_crashes
+    diagnosis = diagnose_application_crashes(result or collect_application_crashes())
+    if diagnosis["cause"] == "history_unavailable":
+        return [("look", "Application crash history is unavailable.",
+                 diagnosis["detail"] + " Re-run after confirming the system coredump service is available.")]
+    if diagnosis["cause"] == "application_crashes":
+        return [("look", "“{}” has {} recorded crash{} in the last seven days.".format(
+                    item["application"], item["crashes"], "es" if item["crashes"] != 1 else ""),
+                 "Update the application from a trusted source, check its settings and extensions, and review its application-specific logs. Back up unsaved work.")
+                for item in diagnosis["applications"][:8]]
+    return [("good", "No recent application core-dump records were found.",
+             "Apps that close without producing a core dump are not covered by this check.")]
+
+
 def check_battery(result=None):
     from power_diagnostics import collect_power
     result, found = result or collect_power(), []
@@ -434,8 +451,8 @@ def check_software(result=None):
 
 CHECKS = {"network": ("Internet", check_network), "security": ("Security", None), "speed": ("Speed", check_speed), "disk": ("Disk", check_disk), "startup": ("Start-up", check_startup),
           "software": ("Apps and updates", check_software), "sound": ("Sound", check_sound), "screen": ("Screen", check_screen), "battery": ("Battery", check_battery),
-          "printer": ("Printer", check_printer), "bluetooth": ("Bluetooth", check_bluetooth), "scanner": ("Scanner", check_scanner), "usb_storage": ("USB storage", check_usb_storage), "input": ("Keyboard and mouse", check_input), "camera": ("Camera", check_camera), "usb_device": ("USB devices", check_usb_device), "thermal": ("Cooling and temperature", check_thermal), "sleep": ("Sleep and wake", check_sleep), "crash": ("Crashes and unexpected restarts", check_crash)}
-OPTIONAL = {"printer", "bluetooth", "scanner", "usb_storage", "input", "camera", "usb_device", "thermal", "sleep", "crash"}  # not having one is nothing to report in a check of everything
+          "printer": ("Printer", check_printer), "bluetooth": ("Bluetooth", check_bluetooth), "scanner": ("Scanner", check_scanner), "usb_storage": ("USB storage", check_usb_storage), "input": ("Keyboard and mouse", check_input), "camera": ("Camera", check_camera), "usb_device": ("USB devices", check_usb_device), "thermal": ("Cooling and temperature", check_thermal), "sleep": ("Sleep and wake", check_sleep), "crash": ("Crashes and unexpected restarts", check_crash), "app_crash": ("Application crashes", check_application_crashes)}
+OPTIONAL = {"printer", "bluetooth", "scanner", "usb_storage", "input", "camera", "usb_device", "thermal", "sleep", "crash", "app_crash"}  # not having one is nothing to report in a check of everything
 
 
 def look(names, security):
