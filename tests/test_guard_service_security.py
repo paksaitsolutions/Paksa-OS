@@ -38,6 +38,16 @@ class GuardServiceSecurityTests(unittest.TestCase):
         self.assertTrue(actual)
         self.assertEqual(actual, allowed)
 
+
+    def test_guard_capabilities_are_backed_by_current_source_operations(self):
+        source = (UNIT.parents[4] / "libexec/@OS_ID@-guard").read_text(encoding="utf-8")
+        # Keep the privileged operations visible to reviewers. This is a
+        # regression tripwire, not a substitute for runtime capability tests.
+        for operation in ("fanotify_init", "fanotify_mark", "/proc/{pid}/stat",
+                          "pidfd_send_signal", "os.fchown"):
+            with self.subTest(operation=operation):
+                self.assertIn(operation, source)
+
     def test_guard_has_resource_and_restart_limits(self):
         self.assertEqual(self.service.get("MemoryMax"), "200M")
         self.assertEqual(self.service.get("Restart"), "always")
