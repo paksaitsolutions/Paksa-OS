@@ -170,6 +170,13 @@ class OutstandingEvents:
             del self.pending[event_id]
         return expired
 
+    def discard(self, event_id):
+        """Remove one locally abandoned event without reusing its identifier."""
+        _integer(event_id, "event_id", 1)
+        if event_id not in self.pending:
+            raise ProtocolError("unknown or already completed event ID")
+        del self.pending[event_id]
+
 
 def recv_exact(sock, size):
     """Read exactly size bytes; reject disconnects without accepting truncation."""
@@ -410,3 +417,45 @@ def send_event_notification(connection, outstanding, event_id, event, pid, uid,
     outstanding.register(event_id, deadline_ns, now_ns)
     send_frame(connection, frame)
     return event_id
+
+
+def request_event_verdict(connection, outstanding, event_id, event, pid, uid,
+                          device, inode, deadline_ns, clock_ns):
+    """Send one event and wait only until its monotonic permission deadline.
+
+    The connection must already be authenticated. Its prior timeout is
+    restored after the exchange. Any transport/protocol failure abandons the
+    pending ID; callers must apply their documented fail-open kernel response.
+    """
+    if not callable(clock_ns):
+        raise ProtocolError("monotonic clock callback is required")
+    now_ns = clock_ns()
+    _integer(now_ns, "now_ns")
+    _integer(deadline_ns, "deadline_ns", 1)
+    remaining_ns = deadline_ns - now_ns
+    if remaining_ns <= 0:
+        raise ProtocolError("event deadline has passed")
+    previous_timeout = connection.gettimeout()
+    timeout = remaining_ns / 1_000_000_000
+    if previous_timeout is not None:
+        timeout = min(timeout, previous_timeout)
+    if timeout <= 0:
+        raise ProtocolError("connection timeout leaves no response time")
+    try:
+        connection.settimeout(timeout)
+        send_event_notification(connection, outstanding, event_id, event,
+                                pid, uid, device, inode, deadline_ns, now_ns)
+        message = recv_frame(connection)
+        if message.get("type") != "verdict":
+            raise ProtocolError("broker expected a verdict message")
+        verdict = outstanding.complete(message["event_id"], message["verdict"],
+                                       clock_ns())
+        if message["event_id"] != event_id:
+            raise ProtocolError("verdict does not match requested event")
+        return verdict
+    except Exception:
+        if event_id in outstanding.pending:
+            outstanding.discard(event_id)
+        raise
+    finally:
+        connection.settimeout(previous_timeout)
