@@ -9,7 +9,13 @@ curl -fsSL --retry 3 --connect-timeout 20 https://packages.mozilla.org/apt/repo-
 # Published by Mozilla: https://support.mozilla.org/kb/install-firefox-linux
 want=35BAA0B33E9EB396F59CA838C0BA5CE6DC6315A3
 gpg --show-keys --with-colons "$key" | grep -q "^fpr:*$want:" || { rm "$key"; echo "Mozilla signing key does not match, stopping." >&2; exit 1; }
-echo "deb [signed-by=/etc/apt/keyrings/packages.mozilla.org.asc] https://packages.mozilla.org/apt mozilla main" > "$FS/etc/apt/sources.list.d/mozilla.list"
+cat > "$FS/etc/apt/sources.list.d/mozilla.sources" <<'P'
+Types: deb
+URIs: https://packages.mozilla.org/apt
+Suites: mozilla
+Components: main
+Signed-By: /etc/apt/keyrings/packages.mozilla.org.asc
+P
 # Firefox and its languages only: this source must never replace a system package.
 cat > "$FS/etc/apt/preferences.d/mozilla" <<'P'
 Package: firefox*
@@ -27,20 +33,18 @@ opts=()
 if [ -n "${SSL_CERT_FILE:-}" ]; then   # building behind a proxy with its own certificate
   cp "$SSL_CERT_FILE" "$FS/run/build-ca.crt"; opts=(-o Acquire::https::CAInfo=/run/build-ca.crt)
 fi
-if in_fs apt-get "${opts[@]}" update -q; then
-  :
-else
-  status=$?
-  echo "APT index refresh failed while adding Mozilla Firefox repository (exit $status)." >&2
-  echo "Repeating the index refresh in diagnostic mode to expose the underlying APT error:" >&2
-  if ! in_fs apt-get "${opts[@]}" -o Debug::pkgAcquire::Worker=1 update; then
-    echo "Diagnostic APT refresh also failed." >&2
-  fi
-  echo "Firefox will not be installed from an unverified or stale package index." >&2
-  exit "$status"
+# Ubuntu Resolute already has its own fresh indexes from the base package stage.
+# Refresh only Mozilla's signed source so third-party metadata cannot destabilize
+# the Ubuntu package indexes or turn their transient state into a build failure.
+if ! in_fs apt-get "${opts[@]}" \
+  -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/mozilla.sources \
+  -o Dir::Etc::sourceparts=- \
+  update; then
+  echo "Mozilla Firefox repository index refresh failed; refusing an unverified install." >&2
+  exit 1
 fi
 # Never silently fall back to Ubuntu's transitional Snap package when Mozilla is unreachable.
 candidate=$(in_fs apt-cache policy firefox | awk '$1 == "Candidate:" {print $2; exit}')
 case "$candidate" in ""|"(none)"|*snap*) echo "Mozilla Firefox package unavailable; check repository DNS/connectivity and key." >&2; exit 1 ;; esac
 in_fs apt-get "${opts[@]}" install -y -q --no-install-recommends firefox
-in_fs apt-cache policy firefox | sed -n '1,3p'
+in_fs apt-cache policy firefox | sed -n '1,8p'
