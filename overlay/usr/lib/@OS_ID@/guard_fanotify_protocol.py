@@ -169,9 +169,57 @@ class OutstandingEvents:
         return expired
 
 
+def recv_exact(sock, size):
+    """Read exactly size bytes; reject disconnects without accepting truncation."""
+    _integer(size, "size", 1)
+    if size > MAX_FRAME + 4:
+        raise ProtocolError("read size exceeds the protocol limit")
+    chunks = bytearray()
+    while len(chunks) < size:
+        try:
+            chunk = sock.recv(size - len(chunks))
+        except OSError as exc:
+            raise ProtocolError("socket read failed") from exc
+        if not chunk:
+            raise ProtocolError("socket closed during frame")
+        if not isinstance(chunk, bytes):
+            raise ProtocolError("socket returned non-byte data")
+        chunks.extend(chunk)
+    return bytes(chunks)
+
+
+def recv_frame(sock):
+    """Read one bounded frame from a stream socket.
+
+    The caller must configure a finite socket timeout before calling this
+    function. The length is checked before the body is read or allocated.
+    """
+    header = recv_exact(sock, 4)
+    size = struct.unpack("!I", header)[0]
+    if size < 2 or size > MAX_FRAME:
+        raise ProtocolError("invalid frame length")
+    return decode_frame(header + recv_exact(sock, size))
+
+
+def send_frame(sock, frame):
+    """Send one already-encoded frame; caller must configure a finite timeout."""
+    if not isinstance(frame, bytes) or len(frame) < 5 or len(frame) > MAX_FRAME + 4:
+        raise ProtocolError("invalid outbound frame")
+    size = struct.unpack("!I", frame[:4])[0]
+    if size != len(frame) - 4 or size > MAX_FRAME:
+        raise ProtocolError("outbound frame length mismatch")
+    try:
+        sock.sendall(frame)
+    except OSError as exc:
+        raise ProtocolError("socket write failed") from exc
+
+
 def verify_peer_credentials(sock, expected_uid=0):
-    """Require a connected AF_UNIX peer with the expected effective UID."""
+    """Require a connected AF_UNIX stream peer with the expected effective UID."""
     _integer(expected_uid, "expected_uid")
+    if (getattr(sock, "family", None) != socket.AF_UNIX
+            or (getattr(sock, "type", 0) & 0xF) != socket.SOCK_STREAM):
+        raise ProtocolError("peer socket must be an AF_UNIX stream")
     if not hasattr(socket, "SO_PEERCRED"):
         raise ProtocolError("peer credential verification is unavailable")
     try:
