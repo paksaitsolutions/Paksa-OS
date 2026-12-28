@@ -316,6 +316,42 @@ def recv_frame(sock):
     return decode_frame(header + recv_exact(sock, size))
 
 
+
+def recv_exact_until(sock, size, deadline_ns, clock_ns):
+    """Read exactly size bytes while recomputing the remaining deadline."""
+    _integer(size, "size", 1)
+    _integer(deadline_ns, "deadline_ns", 1)
+    if size > MAX_FRAME + 4 or not callable(clock_ns):
+        raise ProtocolError("invalid deadline-bound read parameters")
+    chunks = bytearray()
+    while len(chunks) < size:
+        remaining_ns = deadline_ns - clock_ns()
+        if remaining_ns <= 0:
+            raise ProtocolError("event deadline expired while receiving")
+        try:
+            sock.settimeout(remaining_ns / 1_000_000_000)
+            chunk = sock.recv(size - len(chunks))
+        except OSError as exc:
+            raise ProtocolError("deadline-bound socket read failed") from exc
+        if not chunk:
+            raise ProtocolError("socket closed during deadline-bound frame")
+        if not isinstance(chunk, bytes):
+            raise ProtocolError("socket returned non-byte data")
+        chunks.extend(chunk)
+    return bytes(chunks)
+
+
+def recv_frame_until(sock, deadline_ns, clock_ns):
+    """Receive one frame without allowing fragmented reads to extend deadline."""
+    header = recv_exact_until(sock, 4, deadline_ns, clock_ns)
+    size = struct.unpack("!I", header)[0]
+    if size < 2 or size > MAX_FRAME:
+        raise ProtocolError("invalid frame length")
+    return decode_frame(
+        header + recv_exact_until(sock, size, deadline_ns, clock_ns))
+
+
+
 def send_frame(sock, frame):
     """Send one already-encoded frame; caller must configure a finite timeout."""
     if not isinstance(frame, bytes) or len(frame) < 5 or len(frame) > MAX_FRAME + 4:
@@ -551,7 +587,7 @@ def request_event_verdict(connection, outstanding, event_id, event, pid, uid,
         connection.settimeout(timeout)
         send_event_notification(connection, outstanding, event_id, event,
                                 pid, uid, device, inode, deadline_ns, now_ns)
-        message = recv_frame(connection)
+        message = recv_frame_until(connection, deadline_ns, clock_ns)
         if message.get("type") != "verdict":
             raise ProtocolError("broker expected a verdict message")
         if message["event_id"] != event_id:
