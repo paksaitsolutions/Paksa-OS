@@ -111,6 +111,19 @@ class Answers(unittest.TestCase):
         found = check_up.check_crash({"available": False, "categories": [], "records_examined": 0})
         self.assertIn("history is unavailable", found[0][1])
 
+    def test_application_launch_questions_route_to_local_check(self):
+        for question in ("my app won't open", "this application cannot open", "my program fails to launch"):
+            self.assertEqual(check_up.wanted_checks(question), ["launcher"], question)
+
+    def test_launcher_check_reports_missing_application_executable(self):
+        found = check_up.check_launchers({"available": True, "issues": [{"name": "Broken App", "reason": "exec_missing"}]})
+        self.assertIn("Broken App", found[0][1])
+        self.assertIn("Reinstall or repair", found[0][2])
+
+    def test_launcher_check_distinguishes_unavailable_inventory(self):
+        found = check_up.check_launchers({"available": False, "issues": []})
+        self.assertIn("could not be checked", found[0][1])
+
     def test_application_crash_questions_route_to_local_check(self):
         for question in ("my application keeps crashing", "apps crash on opening", "my app keeps closing"):
             self.assertEqual(check_up.wanted_checks(question), ["app_crash"], question)
