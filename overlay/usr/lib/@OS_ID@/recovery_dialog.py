@@ -46,7 +46,8 @@ class RecoveryCenter(QDialog):
                       ("Software Diagnostics", [f"{OS_ID}-jobs", "--page", "Software Diagnostics"]),
                       ("Startup Diagnostics", [f"{OS_ID}-jobs", "--page", "Startup Diagnostics"]),
                       ("Check and repair", "repair"),
-                      ("Review updates", ["plasma-discover", "--mode", "update"]))
+                      ("Review updates", ["plasma-discover", "--mode", "update"]),
+                      ("Create recovery USB", "recovery-media"))
             for index, (title, route) in enumerate(routes):
                 button = QPushButton(title)
                 button.clicked.connect(lambda _checked=False, command=route: self.choose(command))

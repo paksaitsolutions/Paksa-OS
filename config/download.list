@@ -65,3 +65,6 @@ fcitx5-frontend-gtk4
 fcitx5-frontend-qt6
 kde-config-fcitx5
 im-config
+
+# --- Recovery media (native KDE USB writer; installed after first start) ---
+isoimagewriter
