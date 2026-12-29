@@ -16,6 +16,8 @@ SECTIONS = (
         ("drive-harddisk", "Storage usage", "Find large files and duplicates before removing anything.", (f"{OS_ID}-jobs", "--page", "Storage Analyzer")),
     )),
     ("network", "Network and devices", (
+        ("preferences-system", "Quick controls", "Turn Wi-Fi on or off, change speaker volume or mute audio directly in Paksa Center.", "quick-controls"),
+        ("computer", "About this computer", "View your device model, processor, memory and storage without changing anything.", "device-overview"),
         ("network-wireless", "Wi-Fi and networking", "Connect to a network or configure VPN connections.", ("systemsettings", "kcm_networkmanagement")),
         ("preferences-system-bluetooth", "Bluetooth", "Pair and manage wireless accessories.", ("systemsettings", "kcm_bluetooth")),
         ("printer", "Printers and scanners", "Find devices and review guided fixes in Device Doctor.", (f"{OS_ID}-jobs", "--page", "Device Doctor")),
@@ -37,6 +39,7 @@ SECTIONS = (
     )),
     ("updates", "Updates and restart", (
         ("system-software-update", "Software updates", "Check for updates and install them through Discover.", ("plasma-discover", "--mode", "update")),
+        ("system-reboot", "Schedule a restart", "Select a restart time, confirm and cancel or postpone a system-wide restart.", "restart-schedule"),
         ("appointment-new", "Restart reminder", "Set a reminder for a convenient restart; this never restarts automatically.", (f"{OS_ID}-jobs", "--page", "Reminders")),
         ("battery", "Power and sleep", "Choose what happens when you leave the computer.", ("systemsettings", "kcm_powerdevilprofilesconfig")),
     )),
@@ -63,11 +66,11 @@ def requested_section(arguments):
 
 
 def section_rows(section="", live=False):
-    """Only expose known categories; omit installed-system backup/restore in a live session."""
+    """Only expose known categories; omit installed-system backup/restore and restart scheduling in a live session."""
     if not isinstance(section, str) or section not in SECTION_IDS | {""}:
         return ()
     return tuple((key, name, tuple(row for row in rows if not (
-        live and (row[3] in ((f"{OS_ID}-backup",), ("timeshift-launcher",))))))
+        live and (row[3] in ((f"{OS_ID}-backup",), ("timeshift-launcher",), "restart-schedule")))))
         for key, name, rows in SECTIONS if not section or key == section)
 
 
@@ -75,5 +78,5 @@ def reboot_message(required, live=False):
     if live:
         return "You are trying Paksa OS in a live session. Install before configuring system updates."
     if required:
-        return "A restart is required to finish an update. Save your work, then restart from the application menu. You can set a reminder below."
+        return "A restart is required to finish an update. Save your work, then restart from the application menu. You can schedule a restart or set a reminder below."
     return "No restart is currently requested by the system. Discover can check for available updates."
