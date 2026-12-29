@@ -869,7 +869,15 @@ class Center(QWidget):
         w = self.steps_window = QDialog(self); w.setWindowTitle("First steps"); w.setMinimumWidth(620); w.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         box = QVBoxLayout(w); box.setContentsMargins(24, 20, 24, 16); box.setSpacing(10)
         title = self.heading("Make this computer yours"); box.addWidget(title)
-        box.addWidget(QLabel("A few minutes now keep you and your files safe. You can do these in any order, or later."))
+        box.addWidget(self.about("Start with your network, display and apps, then review your protections and backups. You can do these in any order, or later."))
+        shortcuts = QHBoxLayout()
+        for label, section in (("Connect devices", "network"), ("Personalize", "desktop"), ("Get apps", None)):
+            button = self.second(QPushButton(label)); button.setAccessibleName(label)
+            def go(_checked=False, section=section):
+                w.close()
+                self.open_at({"section": section, "page": APPLICATIONS_TAB if section is None else None})
+            button.clicked.connect(go); shortcuts.addWidget(button)
+        box.addLayout(shortcuts)
         self.step_cards = [Card(self.launch) for _ in self.steps()]
         for card in self.step_cards: box.addWidget(card)
         done = QPushButton("Done"); done.setObjectName("main"); done.clicked.connect(w.close); row = QHBoxLayout(); row.addStretch(1); row.addWidget(done); box.addSpacing(6); box.addLayout(row)
