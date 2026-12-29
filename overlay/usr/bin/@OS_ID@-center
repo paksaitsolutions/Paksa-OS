@@ -581,7 +581,7 @@ class Center(QWidget):
         if command == "home":
             return self.tabs.setCurrentIndex(HOME_TAB)
         if command == "settings":
-            self.settings_filter.setCurrentIndex(0)
+            self.settings_filter.setCurrentIndex(self.settings_filter.findData(""))
             return self.tabs.setCurrentIndex(SETTINGS_TAB)
         if command == "apps":
             return self.tabs.setCurrentIndex(APPLICATIONS_TAB)
