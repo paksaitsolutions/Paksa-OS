@@ -73,7 +73,7 @@ The helper expects `/usr/share/ovmf/OVMF.fd` and creates a 40 GB virtual disk if
 
 ## Build pipeline
 
-| Script | Responsibility |
+| Script / file | Responsibility |
 |---|---|
 | `scripts/10-bootstrap.sh` | Creates the minimal Ubuntu root filesystem with debootstrap |
 | `scripts/20-packages.sh` | Installs the package manifest |

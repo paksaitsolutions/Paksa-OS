@@ -49,7 +49,7 @@ class ApplicationPackagePolicyTests(unittest.TestCase):
         self.assertNotIn("Dir::Etc::sourceparts",browser)
         self.assertIn("packages.mozilla.org/apt mozilla/main",browser)
         self.assertIn("1000 https://packages.mozilla.org/apt mozilla/main",browser)
-        self.assertIn("printf '%s\\n'",browser)
+        self.assertIn("printf '%s" + chr(92) + "n'",browser)
         self.assertIn("--allow-downgrades",browser)
         self.assertNotIn("Debug::pkgAcquire",browser)
         self.assertNotIn("mozilla.list",browser)
