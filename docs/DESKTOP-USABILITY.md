@@ -6,10 +6,10 @@ This change keeps Ubuntu 26.04 LTS, KDE Plasma, Qt, Paksa branding, existing sec
 | --- | --- | --- |
 | Desktop | Paksa light/dark Plasma layouts, bottom panel, launcher, pinned apps, system tray, keyboard navigation | Retained; settings and first-use routes make personalization easier. No new compositor or standalone shell. |
 | Files | Dolphin with tabs, previews, search, contextual actions | File Explorer, Trash and Storage Analyzer grouped in Settings. Native operations remain Dolphin. |
-| Settings | KDE System Settings, Center search, security/speed/repair | New categorized Center Settings tab, launch entry and direct routes; controls open native modules rather than duplicating them. |
+| Settings | KDE System Settings, Center search, security/speed/repair | Categorized Center Settings tab, launch entry and direct routes. Quick controls now operate Wi-Fi and audio directly; advanced settings remain native. |
 | App Store | Discover and curated catalog | Search/filter recommended apps, full store and update shortcuts. Discovery and install/removal are native. |
-| Devices | Existing Device Doctor, Repair and KDE/Ubuntu tools | Network, Bluetooth, printer/scanner, sound and additional-driver entry points. Not a universal automatic driver installer. |
-| Updates | Ubuntu security updates and Discover | Reboot-required status and reminder entry point. No unattended forced reboot or automatic restart scheduler. |
+| Devices | Existing Device Doctor, Repair and KDE/Ubuntu tools | Network, Bluetooth, printer/scanner, sound and additional-driver entry points, plus a read-only device overview. Not a universal automatic driver installer. |
+| Updates | Ubuntu security updates and Discover | Reboot-required status, manual reminder and confirmed system-wide restart scheduling/cancellation via native systemd policy. No forced or silent restart. |
 | Recovery | Backups, Timeshift, Repair | Grouped entry points, installed-only backup/restore controls; no claim of full bare-metal recovery. |
 | Notifications | Plasma notifications, quick settings, Paksa Guard alerts | Notification settings route; native tray remains the notification centre. |
 | AI | Paksa AI local/cloud and existing approval boundaries | Discoverable from Settings; no expansion of privileges or universal cross-app automation. |
@@ -30,4 +30,14 @@ This change keeps Ubuntu 26.04 LTS, KDE Plasma, Qt, Paksa branding, existing sec
 
 ## Remaining product work
 
-A fully integrated settings backend, actual scheduled restart (with consent and deferral), richer driver/hardware coverage, bare-metal recovery, expanded cross-application AI, and comprehensive accessibility and on-device usability validation remain separate milestones. Avoid advertising them as complete.
+A fully integrated settings backend for all native modules, richer driver/hardware coverage, bare-metal recovery, expanded cross-application AI, and comprehensive accessibility and on-device usability validation remain separate milestones. Phase 2 adds confirmed delayed restart scheduling with cancellation and manual rescheduling. Avoid advertising them as complete.
+
+## Phase 2: integrated controls
+
+Open Center → Settings → Network and devices → Quick controls to read and change Wi-Fi radio state, speaker volume (0–100%) and mute directly. NetworkManager and WirePlumber perform the actual operations. Reads have bounded timeouts; controls become unavailable when a service or audio sink is missing. Disabling Wi-Fi requires confirmation and all changes are read back. About this computer reports model, architecture, logical processors, memory, root filesystem capacity and kernel without accessing serial numbers, account identifiers or network addresses.
+
+In an installed system, Center → Settings → Updates and restart → Schedule a restart offers 15, 30, 60 and 120 minute delays. It reads the actual system-wide systemd plan before offering actions, requires explicit confirmation, rechecks before changing, and reads back the result. It never offers immediate reboot or forces a reboot through an inhibitor. A current power-off or unknown schedule is not overwritten. Cancel a shown restart and select a new delay to postpone it. The native schedule affects all sessions; save your work first. The UI does not bypass systemd or Polkit. The native OS is the final authority, and an external administrator changing a schedule concurrently can still race the status checks. Scheduling is intentionally disabled in a live session.
+
+The backend unit tests and headless Qt tests cover unavailable services, invalid input, explicit consent and cancellation, status races, readback failure, bounded subprocess execution, live-session restrictions and device data. They use simulated status/mutation results and do not actually restart the machine, disable its Wi-Fi, or change its volume. In a disposable installed VM, test the full native flow including authentication denial, scheduled restart, cancellation, rescheduling and coexistence with other logged-in users; try audio with a real sink and Wi-Fi on supported hardware. Manual hardware and accessibility testing remains mandatory before declaring these controls production-ready.
+
+Remaining milestones: integrated display/personalization controls, broader hardware detection and driver recommendations, graphical bare-metal recovery, cross-application AI and complete interactive verification.
