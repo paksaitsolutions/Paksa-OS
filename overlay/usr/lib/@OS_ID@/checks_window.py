@@ -145,6 +145,7 @@ def add_pages(window, tabs):
     from device_recovery import diagnose_device_status
     from display_diagnostics import collect_display, format_display
     from hardware_diagnostics import collect_hardware, format_hardware
+    from driver_review import collect_driver_review, format_driver_review, judge_driver_review
     from network_diagnostics import format_diagnostics, run_diagnostics
     from package_diagnostics import collect_package_health, format_package_health
     from performance import startup_entries
@@ -182,6 +183,8 @@ def add_pages(window, tabs):
     tabs.addTab(made, icon("video-display"), "Display Diagnostics")
     made = page("Disk, heat, memory and USB", "Looks at the health of disks, temperatures, fans, processor, memory, cameras and USB devices.", collect_hardware, format_hardware, {"hardware": judge_hardware})
     tabs.addTab(made, icon("computer"), "Hardware Diagnostics")
+    made = page("Intelligent Device Manager", "Reviews existing PCI and USB driver binding, distribution driver recommendations and local firmware inventory without installing or changing anything.", collect_driver_review, format_driver_review, {"drivers": judge_driver_review}, more=[("Hardware details", place("Hardware diagnostics")), ("Device Doctor", place("Device Doctor")), ("Additional Drivers", place("Hardware drivers"))])
+    tabs.addTab(made, icon("computer"), "Intelligent Device Manager")
     made = page("Battery and power", "Looks at how much the battery still holds compared with a new one, the charger and the power plan.", collect_power, format_power, {"battery": check_up.check_battery})
     tabs.addTab(made, icon("battery"), "Battery & Power")
     made = page("Start of the computer", "Looks at how long the last start took, what was slow and what did not start.", lambda: collect_startup(startup_entries()), format_startup, {"startup": check_up.check_startup}, more=[("Apps that start by themselves", place("Apps that start by themselves"))])

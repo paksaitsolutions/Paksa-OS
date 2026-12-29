@@ -23,7 +23,7 @@ class Window(unittest.TestCase):
     def test_everything_it_opens_exists(self):
         names = [t[1] for t in catalogue.THINGS]; asked = re.findall(r'open_from_catalogue\((?:self|window), "([^"]+)"\)', WINDOW + CHECKS) + re.findall(r'place\("([^"]+)"\)', CHECKS) + re.findall(r'guided\([^)]*, "([^"]+)"\)', CHECKS)
         self.assertGreater(len(asked), 8); self.assertEqual([n for n in asked if n not in names], [])
-        pages = re.findall(r'addTab\([^\n]*?"([A-Z][\w &]+)"\)', WINDOW + CHECKS); self.assertEqual(len(pages), 16); self.assertEqual([n for n in re.findall(r'tabs\.open\("([^"]+)"\)', WINDOW) if n not in pages], [])
+        pages = re.findall(r'addTab\([^\n]*?"([A-Z][\w &]+)"\)', WINDOW + CHECKS); self.assertEqual(len(pages), 17); self.assertEqual(pages.count("Intelligent Device Manager"), 1); self.assertEqual(len(set(pages)), len(pages)); self.assertEqual([n for n in re.findall(r'tabs\.open\("([^"]+)"\)', WINDOW) if n not in pages], [])
         for told in re.findall(r"Daily jobs → ([A-Z][a-z]+(?: [A-Z][a-z]+)*)", (LIB / "paksa-ai/check_up.py").read_text()): self.assertIn(told, pages)
 
     def test_diagnostic_report_export_is_private_and_never_overwrites(self):
@@ -68,8 +68,8 @@ class Window(unittest.TestCase):
 class Checks(unittest.TestCase):
     def test_a_report_is_shown_whole(self):
         sections, = functions(CHECKS, "sections"); self.assertEqual(sections("PAKSA\n\nONE\n  a\n    b\n\nEMPTY\n\nTWO\n  c"), [("ONE", ["a", "  b"]), ("TWO", ["c"])])
-        import audio_diagnostics, device_doctor, display_diagnostics, hardware_diagnostics, network_diagnostics, package_diagnostics, power_diagnostics, startup_diagnostics
-        for report in (audio_diagnostics.format_audio, display_diagnostics.format_display, hardware_diagnostics.format_hardware, network_diagnostics.format_diagnostics, package_diagnostics.format_package_health, power_diagnostics.format_power, startup_diagnostics.format_startup, device_doctor.format_device_diagnostics):
+        import audio_diagnostics, device_doctor, display_diagnostics, driver_review, hardware_diagnostics, network_diagnostics, package_diagnostics, power_diagnostics, startup_diagnostics
+        for report in (audio_diagnostics.format_audio, display_diagnostics.format_display, hardware_diagnostics.format_hardware, network_diagnostics.format_diagnostics, package_diagnostics.format_package_health, power_diagnostics.format_power, startup_diagnostics.format_startup, device_doctor.format_device_diagnostics, driver_review.format_driver_review):
             text = report({}); parts = sections(text); self.assertGreater(len(parts), 1, report.__name__); squeeze = lambda s: re.sub(r"\s+", " ", s)
             shown = squeeze(" ".join(t + " " + " ".join(lines) for t, lines in parts))
             for line in text.split("\n")[1:]:
