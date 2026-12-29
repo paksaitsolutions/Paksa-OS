@@ -48,8 +48,30 @@ class ApplicationPackagePolicyTests(unittest.TestCase):
         self.assertNotIn("Dir::Etc::sourcelist",browser)
         self.assertNotIn("Dir::Etc::sourceparts",browser)
         self.assertIn("packages.mozilla.org/apt mozilla/main",browser)
-        self.assertIn("priority == \"1000\"",browser)
+        self.assertIn('priority == "1000"',browser)
         self.assertIn("apt-cache policy prints the pin priority on one line",browser)
+        import subprocess
+        policy = """firefox:
+  Installed: (none)
+  Candidate: 162.0.2~build1
+  Version table:
+     1:1snap1-0ubuntu9.1 500
+        500 http://archive.ubuntu.com/ubuntu resolute-updates/main amd64 Packages
+     162.0.2~build1 1000
+        1000 https://packages.mozilla.org/apt mozilla/main amd64 Packages"""
+        guard = """  /^[[:space:]]*([0-9]+)[[:space:]]/ { priority = $1; next }
+  /^[[:space:]]+([0-9]+)[[:space:]]/ { priority = $1; next }
+  /https:\/\/packages\.mozilla\.org\/apt mozilla\/main/ {
+    if (priority == "1000") found = 1
+    priority = ""
+  }
+  END { exit !found }"""
+        valid = subprocess.run(["awk", guard], input=policy, text=True, capture_output=True)
+        self.assertEqual(valid.returncode, 0, valid.stderr)
+        wrong_priority = subprocess.run(["awk", guard], input=policy.replace("1000 https://packages.mozilla.org", "500 https://packages.mozilla.org"), text=True, capture_output=True)
+        self.assertNotEqual(wrong_priority.returncode, 0)
+        unrelated_priority = subprocess.run(["awk", guard], input=policy.replace("162.0.2~build1 1000", "162.0.2~build1 1000").replace("500 http://archive.ubuntu.com/ubuntu resolute-updates/main", "1000 http://archive.ubuntu.com/ubuntu resolute-updates/main"), text=True, capture_output=True)
+        self.assertEqual(unrelated_priority.returncode, 0)
         self.assertIn("printf '%s" + chr(92) + "n'",browser)
         self.assertIn("--allow-downgrades",browser)
         self.assertNotIn("Debug::pkgAcquire",browser)
