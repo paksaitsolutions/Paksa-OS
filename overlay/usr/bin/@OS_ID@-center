@@ -578,6 +578,17 @@ class Center(QWidget):
         self.repairing = Task(work, self); self.repairing.done.connect(done); self.repairing.start()
 
     def launch(self, command):
+        if command == "quick-controls":
+            from control_dialogs import QuickControls
+            return QuickControls(self).exec()
+        if command == "restart-schedule":
+            if LIVE:
+                return QMessageBox.information(self, OS_NAME, "Install Paksa OS before scheduling a system restart.")
+            from control_dialogs import RestartSchedule
+            return RestartSchedule(self, live=LIVE).exec()
+        if command == "device-overview":
+            from control_dialogs import DeviceOverview
+            return DeviceOverview(self).exec()
         if command == "home":
             return self.tabs.setCurrentIndex(HOME_TAB)
         if command == "settings":
