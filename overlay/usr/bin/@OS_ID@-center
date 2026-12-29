@@ -578,6 +578,13 @@ class Center(QWidget):
         self.repairing = Task(work, self); self.repairing.done.connect(done); self.repairing.start()
 
     def launch(self, command):
+        if command == "recovery-center":
+            from recovery_dialog import RecoveryCenter
+            dialog = RecoveryCenter(self, live=LIVE)
+            dialog.exec()
+            if dialog.target is not None:
+                return self.launch(dialog.target)
+            return
         if command == "display-controls":
             from display_dialogs import DisplayControls
             return DisplayControls(self).exec()

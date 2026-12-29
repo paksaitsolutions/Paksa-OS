@@ -46,6 +46,7 @@ SECTIONS = (
         ("battery", "Power and sleep", "Choose what happens when you leave the computer.", ("systemsettings", "kcm_powerdevilprofilesconfig")),
     )),
     ("recovery", "Backup and recovery", (
+        ("system-reboot", "Recovery Center", "Review backup, snapshot, software and startup readiness before choosing existing recovery tools.", "recovery-center"),
         ("document-save-all", "Back up personal files", "Set up an encrypted USB backup and recover earlier file versions.", (f"{OS_ID}-backup",)),
         ("timeshift", "System restore points", "Set up or review snapshots; these do not replace personal file backups.", ("timeshift-launcher",)),
         ("configure", "Check and repair", "Diagnose problems and review supported repairs.", "repair"),
