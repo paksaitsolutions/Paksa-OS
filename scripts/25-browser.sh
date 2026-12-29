@@ -48,8 +48,23 @@ candidate=$(awk '$1 == "Candidate:" {print $2; exit}' <<<"$policy")
 case "$candidate" in
   ""|"(none)") echo "Mozilla Firefox package unavailable; refusing an Ubuntu Snap transition package." >&2; exit 1 ;;
 esac
-if ! grep -Fq 'https://packages.mozilla.org/apt mozilla/main' <<<"$policy" ||
-   ! grep -Fq '1000 https://packages.mozilla.org/apt mozilla/main' <<<"$policy"; then
+# apt-cache policy prints the pin priority on one line and its repository
+# URI on the following indented line. Validate the pair as one stanza instead
+# of assuming both fields share a line.
+if ! awk '
+  /^[[:space:]]*[0-9]+[[:space:]]/ {
+    priority = $1
+    next
+  }
+  /^[[:space:]]+[0-9]+[[:space:]]/ {
+    priority = $1
+    next
+  }
+  /https:\/\/packages\.mozilla\.org\/apt mozilla\/main/ {
+    if (priority == "1000") found = 1
+  }
+  END { exit !found }
+' <<<"$policy"; then
   echo "Firefox is not pinned to the authenticated Mozilla repository; refusing installation." >&2
   exit 1
 fi
