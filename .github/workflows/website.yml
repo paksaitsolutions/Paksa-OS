@@ -3,7 +3,7 @@ name: Website
 on:
   push:
     branches: [main]
-    paths: ["wiki-pages/**", "docs/images/**", "config/os.conf", "scripts/build-site.py", "scripts/keep-updates.sh", ".github/workflows/website.yml"]
+    paths: ["wiki-pages/**", "docs/images/**", "config/os.conf", "scripts/build-site.py", "scripts/site-premium.css", "scripts/site-home.html", "scripts/keep-updates.sh", ".github/workflows/website.yml"]
   workflow_run:         # pages may have changed while an update waited for approval
     workflows: [Publish updates]
     types: [completed]
