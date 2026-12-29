@@ -5,7 +5,7 @@ html{scroll-behavior:smooth}body{font:16px/1.72 Inter,system-ui,"Segoe UI",Arial
 header{position:relative;z-index:5;background:var(--surface);border-bottom:1px solid var(--line)}
 header .topbar{max-width:1280px;min-height:74px;padding:12px 28px;margin:auto;display:flex;align-items:center;justify-content:space-between;gap:24px}
 .brand{font-size:20px;font-weight:800;letter-spacing:-.045em;white-space:nowrap}.brand img{width:38px;height:38px}
-.header-links{display:flex;gap:24px;align-items:center}.header-links>a{font-size:14px;font-weight:700;color:var(--text);text-decoration:none}.header-links>a:hover{color:var(--link)}
+.header-links{display:flex;gap:24px;align-items:center;padding:0;margin:0;max-width:none;justify-content:flex-end}.header-links>a{font-size:14px;font-weight:700;color:var(--text);text-decoration:none}.header-links>a:hover{color:var(--link)}
 .header-links .header-cta{background:#137e73;color:#fff;padding:9px 18px;border-radius:9px}.header-links .header-cta:hover{background:#0e665d;color:#fff}
 .page{max-width:1280px;padding:0 28px 78px;grid-template-columns:252px minmax(0,1fr);gap:52px}
 nav{padding-top:32px}nav ul{top:24px;max-height:calc(100vh - 46px);overflow-y:auto;scrollbar-width:thin;padding:12px 0}
