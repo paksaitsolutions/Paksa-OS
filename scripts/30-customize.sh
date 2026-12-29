@@ -12,7 +12,7 @@ rm -r "${FS:?}${debs:?}"
 # Install packages that register APT index-update hooks only after the complete
 # Ubuntu and Mozilla indexes were refreshed in scripts/25-browser.sh.
 mapfile -t post_index_pkgs < <(sed 's/#.*//' "$ROOT/config/post-index-packages.list" | awk 'NF{print $1}')
-if (("${#post_index_pkgs[@]}" > 0)); then
+if ((${#post_index_pkgs[@]})); then
   say "Installing post-index package hooks"
   in_fs apt-get install -y -q --no-install-recommends "${post_index_pkgs[@]}"
 fi

@@ -48,6 +48,8 @@ class ApplicationPackagePolicyTests(unittest.TestCase):
         self.assertNotIn("Dir::Etc::sourcelist",browser)
         self.assertNotIn("Dir::Etc::sourceparts",browser)
         self.assertIn("packages.mozilla.org/apt mozilla/main",browser)
+        self.assertIn(r"packages\\.mozilla\\.org/apt",browser)
+        self.assertIn("printf '%s\\n'",browser)
         self.assertIn("--allow-downgrades",browser)
         self.assertNotIn("Debug::pkgAcquire",browser)
         self.assertNotIn("mozilla.list",browser)
@@ -78,7 +80,7 @@ class ApplicationPackagePolicyTests(unittest.TestCase):
             self.assertEqual(entry["source"],"ubuntu-archive")
             self.assertIn("not a Paksa-certified",entry["support_status"])
 
-    def test_package_checker_validates_both_manifests(self):
+    def test_package_checker_validates_all_manifests(self):
         checker=(ROOT/"scripts/check.sh").read_text(encoding="utf-8")
         self.assertIn("cat config/packages.list config/download.list config/optional-applications.list config/post-index-packages.list",checker)
 if __name__=="__main__": unittest.main()

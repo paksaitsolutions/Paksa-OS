@@ -377,7 +377,7 @@ Do not test system-wide package installation on a production workstation. Use a 
 |---|---|---|
 | Bootstrap | `scripts/10-bootstrap.sh` | Creates the Ubuntu base filesystem. |
 | Packages | `scripts/20-packages.sh` | Installs the curated package manifest. |
-| Browser | `scripts/25-browser.sh` | Adds Mozilla's signed repository and Firefox package with source pinning. |
+| Browser | `scripts/25-browser.sh` | Adds Mozilla's signed repository, refreshes all configured indexes and installs Firefox with source pinning. |
 | Customization | `scripts/30-customize.sh` | Builds/installs Paksa packages and post-index packages, applies identity and system configuration, enables core services and prepares initramfs. |
 | ISO | `scripts/40-iso.sh` | Creates the compressed live filesystem and hybrid BIOS/UEFI ISO. |
 

@@ -8,7 +8,8 @@ install -d -m 755 "$(dirname "$key")"
 curl -fsSL --retry 3 --connect-timeout 20 https://packages.mozilla.org/apt/repo-signing-key.gpg -o "$key"
 # Published by Mozilla: https://support.mozilla.org/kb/install-firefox-linux
 want=35BAA0B33E9EB396F59CA838C0BA5CE6DC6315A3
-gpg --show-keys --with-colons "$key" | grep -q "^fpr:*$want:" || { rm "$key"; echo "Mozilla signing key does not match, stopping." >&2; exit 1; }
+fingerprint=$(gpg --show-keys --with-colons "$key" | awk -F: '$1 == "fpr" {print toupper($10); exit}')
+[ "$fingerprint" = "$want" ] || { rm "$key"; echo "Mozilla signing key does not match, stopping." >&2; exit 1; }
 cat > "$FS/etc/apt/sources.list.d/mozilla.sources" <<'P'
 Types: deb
 URIs: https://packages.mozilla.org/apt
