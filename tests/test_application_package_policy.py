@@ -32,7 +32,15 @@ class ApplicationPackagePolicyTests(unittest.TestCase):
         base=set(package_names(ROOT/"config/packages.list")); optional=set(package_names(ROOT/"config/optional-applications.list"))
         browser=(ROOT/"scripts/25-browser.sh").read_text(encoding="utf-8")
         self.assertNotIn("firefox",base); self.assertNotIn("firefox",optional)
-        self.assertIn("packages.mozilla.org",browser); self.assertIn("Pin-Priority: -1",browser)
+        self.assertIn("packages.mozilla.org",browser)
+        self.assertIn("35BAA0B33E9EB396F59CA838C0BA5CE6DC6315A3",browser)
+        self.assertIn("Signed-By: /etc/apt/keyrings/packages.mozilla.org.asc",browser)
+        self.assertIn("Pin-Priority: 1000",browser)
+        self.assertIn("Pin-Priority: -1",browser)
+        self.assertIn("Dir::Etc::sourcelist=/etc/apt/sources.list.d/mozilla.sources",browser)
+        self.assertIn("Dir::Etc::sourceparts=-",browser)
+        self.assertNotIn("Debug::pkgAcquire",browser)
+        self.assertNotIn("mozilla.list",browser)
 
     def test_catalogue_metadata_matches_optional_package_manifest(self):
         import json
