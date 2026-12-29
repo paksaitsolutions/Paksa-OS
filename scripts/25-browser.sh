@@ -45,19 +45,15 @@ fi
 
 policy=$(in_fs apt-cache policy firefox)
 printf '%s\n' "$policy" | sed -n '1,18p'
-candidate=$(awk '$1 == "Candidate:" {print $2; exit}' <<<"$policy")
-case "$candidate" in
-  ""|"(none)") echo "Mozilla Firefox package unavailable; refusing an Ubuntu Snap transition package." >&2; exit 1 ;;
-esac
-# Check the priority on the Mozilla repository row itself. The version summary
-# row can show an aggregate priority that differs from this source's priority.
-if ! awk '
-  $1 ~ /^-?[0-9]+$/ && $2 == "https://packages.mozilla.org/apt" && $3 == "mozilla/main" {
-    if ($1 == "1000") found = 1
-  }
-  END { exit !found }
-' <<<"$policy"; then
-  echo "Firefox is not pinned to the authenticated Mozilla repository; refusing installation." >&2
+# Inspect the candidate's version priority and its exact archive, not the
+# generic origin priority printed on the repository row.
+if ! candidate=$(awk -f "$ROOT/scripts/firefox-candidate.awk" <<<"$policy"); then
+  echo "Firefox is not pinned to a unique authenticated Mozilla candidate; refusing installation." >&2
   exit 1
 fi
-in_fs apt-get "${opts[@]}" install -y -q --no-install-recommends --allow-downgrades firefox
+in_fs apt-get "${opts[@]}" install -y -q --no-install-recommends --allow-downgrades "firefox=$candidate"
+installed=$(in_fs dpkg-query -W --showformat='${Status} ${Version}' firefox)
+[ "$installed" = "install ok installed $candidate" ] || {
+  echo "The validated Mozilla Firefox version was not installed." >&2
+  exit 1
+}

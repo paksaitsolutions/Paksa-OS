@@ -5,10 +5,17 @@ mount_fs
 
 say "Installing our own packages"
 # Everything of ours is in packages, so installed computers can get updates to it.
-debs="/tmp/debs-$(date +%s)"; mkdir "$FS$debs"
-"$ROOT/scripts/package.sh" "$FS$debs"
-in_fs sh -c "apt-get install -y -q --no-install-recommends --reinstall --allow-downgrades -o Dpkg::Options::=--force-confnew -o Dpkg::Options::=--force-confmiss $debs/*.deb"
-rm -r "${FS:?}${debs:?}"
+debs=$(mktemp -d "$FS/tmp/paksa-debs.XXXXXX")
+"$ROOT/scripts/package.sh" "$debs"
+local_packages=()
+for deb in "$debs"/*.deb; do
+  [ -f "$deb" ] || { echo "No Paksa packages were built." >&2; exit 1; }
+  local_packages+=("${deb#"$FS"}")
+done
+# Use the shared APT wrapper for DNS refresh, proxy forwarding and retries,
+# including any dependencies needed by our locally built Debian packages.
+in_fs apt-get install -y -q --no-install-recommends --reinstall --allow-downgrades -o Dpkg::Options::=--force-confnew -o Dpkg::Options::=--force-confmiss "${local_packages[@]}"
+rm -r -- "${debs:?}"
 # Install packages that register APT index-update hooks only after the complete
 # Ubuntu and Mozilla indexes were refreshed in scripts/25-browser.sh.
 mapfile -t post_index_pkgs < <(sed 's/#.*//' "$ROOT/config/post-index-packages.list" | awk 'NF{print $1}')

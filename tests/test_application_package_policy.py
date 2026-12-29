@@ -69,34 +69,66 @@ class ApplicationPackagePolicyTests(unittest.TestCase):
         # presentation string.
         self.assertIn("URIs: https://packages.mozilla.org/apt", browser)
         self.assertIn("Suites: mozilla", browser)
-        self.assertIn('$1 == "1000"', browser)
-        self.assertIn("Check the priority on the Mozilla repository row itself", browser)
+        self.assertIn("firefox-candidate.awk", browser)
+        self.assertIn('"firefox=$candidate"', browser)
+        self.assertIn('"install ok installed $candidate"', browser)
+        # This assertion checks shell source, not the output of printf.
+        self.assertIn(r"printf '%s\n'", browser)
+        self.assertIn("--allow-downgrades", browser)
+        self.assertNotIn("Debug::pkgAcquire", browser)
+        self.assertNotIn("mozilla.list", browser)
+
+    def test_firefox_candidate_guard_uses_effective_version_priority(self):
         import subprocess
+        guard = ROOT / "scripts/firefox-candidate.awk"
+        # Actual failed ISO build policy output: package pin 1000 even though
+        # the general Mozilla archive pin is shown as -1 on each source row.
         policy = """firefox:
   Installed: (none)
   Candidate: 162.0.2~build1
   Version table:
      1:1snap1-0ubuntu9.1 500
         500 http://archive.ubuntu.com/ubuntu resolute-updates/main amd64 Packages
+     1:1snap1-0ubuntu8 500
+        500 http://archive.ubuntu.com/ubuntu resolute/main amd64 Packages
      162.0.2~build1 1000
-        1000 https://packages.mozilla.org/apt mozilla/main amd64 Packages"""
-        guard = """  $1 ~ /^-?[0-9]+$/ && $2 == "https://packages.mozilla.org/apt" && $3 == "mozilla/main" {
-    if ($1 == "1000") found = 1
-  }
-  END { exit !found }"""
-        valid = subprocess.run(["awk", guard], input=policy, text=True, capture_output=True)
-        self.assertEqual(valid.returncode, 0, valid.stderr)
-        wrong_priority_policy = policy.replace("1000 https://packages.mozilla.org", "-1 https://packages.mozilla.org")
-        wrong_priority = subprocess.run(["awk", guard], input=wrong_priority_policy, text=True, capture_output=True)
-        self.assertNotEqual(wrong_priority.returncode, 0)
-        wrong_ubuntu_policy = policy.replace("1000 https://packages.mozilla.org", "-1 https://packages.mozilla.org").replace("500 http://archive.ubuntu.com/ubuntu resolute-updates/main", "1000 http://archive.ubuntu.com/ubuntu resolute-updates/main")
-        wrong_ubuntu = subprocess.run(["awk", guard], input=wrong_ubuntu_policy, text=True, capture_output=True)
-        self.assertNotEqual(wrong_ubuntu.returncode, 0)
-        # This assertion checks shell source, not the output of printf.
-        self.assertIn(r"printf '%s\n'", browser)
-        self.assertIn("--allow-downgrades", browser)
-        self.assertNotIn("Debug::pkgAcquire", browser)
-        self.assertNotIn("mozilla.list", browser)
+         -1 https://packages.mozilla.org/apt mozilla/main amd64 Packages
+     162.0.1~build1 1000
+         -1 https://packages.mozilla.org/apt mozilla/main amd64 Packages
+     162.0~build1 1000
+         -1 https://packages.mozilla.org/apt mozilla/main amd64 Packages
+"""
+        def run(value):
+            return subprocess.run(["awk", "-f", str(guard)], input=value, text=True, capture_output=True)
+
+        for name, value in (
+            ("actual failed runner output", policy),
+            ("source priority equals version", policy.replace("-1 https://", "1000 https://")),
+            ("already installed", policy.replace("Installed: (none)", "Installed: 162.0.2~build1").replace("     162.0.2~build1 1000", " *** 162.0.2~build1 1000").replace("     162.0.1~build1 1000", "        100 /var/lib/dpkg/status\n     162.0.1~build1 1000")),
+        ):
+            with self.subTest(name=name):
+                result = run(value)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.strip(), "162.0.2~build1")
+
+        for name, value in (
+            ("Ubuntu Snap is the candidate", policy.replace("Candidate: 162.0.2~build1", "Candidate: 1:1snap1-0ubuntu9.1")),
+            ("candidate priority wrong", policy.replace("162.0.2~build1 1000", "162.0.2~build1 500")),
+            ("different version has Mozilla", policy.replace("-1 https://packages.mozilla.org/apt mozilla/main amd64 Packages", "500 http://archive.ubuntu.com/ubuntu resolute/main amd64 Packages", 1)),
+            ("candidate also offered elsewhere", policy.replace("     162.0.1~build1 1000", "        500 http://archive.ubuntu.com/ubuntu resolute/main amd64 Packages\n     162.0.1~build1 1000")),
+            ("lookalike source", policy.replace("https://packages.mozilla.org/apt", "https://packages.mozilla.org.example/apt")),
+            ("wrong suite", policy.replace("mozilla/main", "mozilla/other")),
+            ("wrong architecture", policy.replace("mozilla/main amd64", "mozilla/main arm64")),
+            ("no candidate", policy.replace("Candidate: 162.0.2~build1", "Candidate: (none)")),
+            ("candidate missing from table", policy.replace("Candidate: 162.0.2~build1", "Candidate: 999.0")),
+            ("duplicate candidate", policy.replace("Candidate: 162.0.2~build1", "Candidate: 162.0.2~build1\n  Candidate: 162.0.2~build1")),
+            ("malformed source row", policy.replace("mozilla/main amd64 Packages", "mozilla/main amd64")),
+            ("installed only", policy.replace("-1 https://packages.mozilla.org/apt mozilla/main amd64 Packages", "100 /var/lib/dpkg/status")),
+        ):
+            with self.subTest(name=name):
+                result = run(value)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "")
 
     def test_apt_hook_packages_are_installed_after_repository_refresh(self):
         base = set(package_names(ROOT / "config/packages.list"))
@@ -107,6 +139,9 @@ class ApplicationPackagePolicyTests(unittest.TestCase):
         self.assertIn("config/post-index-packages.list", customize)
         self.assertIn("in_fs apt-get install", customize)
         self.assertNotIn("apt-get update", customize)
+        # Local .deb installation must also pass through the shared APT wrapper.
+        self.assertIn('"${local_packages[@]}"', customize)
+        self.assertNotIn('in_fs sh -c "apt-get install', customize)
 
     def test_catalogue_metadata_matches_optional_package_manifest(self):
         import json
