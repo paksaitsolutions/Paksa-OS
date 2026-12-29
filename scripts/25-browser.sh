@@ -17,15 +17,16 @@ Suites: mozilla
 Components: main
 Signed-By: /etc/apt/keyrings/packages.mozilla.org.asc
 P
-# Firefox and its languages only: this source must never replace a system package.
+# Deny the Mozilla origin by default, then allow Firefox specifically.
+# APT requires wildcard package pins to precede more-specific package pins.
 cat > "$FS/etc/apt/preferences.d/mozilla" <<'P'
-Package: firefox*
-Pin: origin packages.mozilla.org
-Pin-Priority: 1000
-
 Package: *
 Pin: origin packages.mozilla.org
 Pin-Priority: -1
+
+Package: firefox*
+Pin: origin packages.mozilla.org
+Pin-Priority: 1000
 P
 cat > "$FS/etc/apt/apt.conf.d/52mozilla-upgrades" <<'P'
 Unattended-Upgrade::Origins-Pattern { "site=packages.mozilla.org"; };
@@ -52,11 +53,8 @@ esac
 # URI on the following indented line. Validate the pair as one stanza instead
 # of assuming both fields share a line.
 if ! awk '
-  /^[[:space:]]*([0-9]+)[[:space:]]/ { priority = $1; next }
-  /^[[:space:]]+([0-9]+)[[:space:]]/ { priority = $1; next }
-  /https:\/\/packages\.mozilla\.org\/apt mozilla\/main/ {
-    if (priority == "1000") found = 1
-    priority = ""
+  $1 ~ /^-?[0-9]+$/ && $2 == "https://packages.mozilla.org/apt" && $3 == "mozilla/main" {
+    if ($1 == "1000") found = 1
   }
   END { exit !found }
 ' <<<"$policy"; then
