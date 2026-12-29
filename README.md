@@ -63,7 +63,7 @@ These are implementation goals and current source capabilities, not a claim that
 
 Paksa OS provides a KDE Plasma desktop with taskbar, application launcher, desktop icons, window snapping, coordinated light/dark themes, wallpapers, login screen and boot branding. It includes a live session and a Calamares graphical installer.
 
-Every installed computer gets Evolution, LibreOffice, Okular, PDF tools, PDF Arranger, Kleopatra, Kate, Gwenview, KolourPaint, VLC, Elisa, KDE Connect, Skanlite, KeePassXC, Plasma Vault, Backup, Timeshift and selected utilities. Firefox is installed separately from Mozilla's signed APT repository. Specialist applications such as HomeBank, GIMP, Kdenlive, OBS Studio, KRDC, qBittorrent and selected games are kept out of the default image and listed in [config/optional-applications.list](config/optional-applications.list) for installation when needed. Descriptive catalogue metadata is maintained in [config/optional-applications.json](config/optional-applications.json). [config/packages.list](config/packages.list) defines what is on the ISO, and [config/download.list](config/download.list) what downloads in the background after installation to keep the ISO small.
+Every installed computer gets Evolution, LibreOffice, Okular, PDF tools, PDF Arranger, Kleopatra, Kate, Gwenview, KolourPaint, VLC, Elisa, KDE Connect, Skanlite, KeePassXC, Plasma Vault, Backup, Timeshift and selected utilities. Firefox is installed separately from Mozilla's signed APT repository. Specialist applications such as HomeBank, GIMP, Kdenlive, OBS Studio, KRDC, qBittorrent and selected games are kept out of the default image and listed in [config/optional-applications.list](config/optional-applications.list) for installation when needed. Descriptive catalogue metadata is maintained in [config/optional-applications.json](config/optional-applications.json). [config/packages.list](config/packages.list) defines the core ISO packages, [config/post-index-packages.list](config/post-index-packages.list) lists packages installed after repository indexes are refreshed, and [config/download.list](config/download.list) lists apps downloaded in the background after installation to keep the ISO small.
 
 ![Paksa OS Center](docs/images/center.png)
 
@@ -378,7 +378,7 @@ Do not test system-wide package installation on a production workstation. Use a 
 | Bootstrap | `scripts/10-bootstrap.sh` | Creates the Ubuntu base filesystem. |
 | Packages | `scripts/20-packages.sh` | Installs the curated package manifest. |
 | Browser | `scripts/25-browser.sh` | Adds Mozilla's signed repository and Firefox package with source pinning. |
-| Customization | `scripts/30-customize.sh` | Builds/installs Paksa packages, applies identity and system configuration, enables core services and prepares initramfs. |
+| Customization | `scripts/30-customize.sh` | Builds/installs Paksa packages and post-index packages, applies identity and system configuration, enables core services and prepares initramfs. |
 | ISO | `scripts/40-iso.sh` | Creates the compressed live filesystem and hybrid BIOS/UEFI ISO. |
 
 The project packages separate persistent desktop integration from live installer configuration:

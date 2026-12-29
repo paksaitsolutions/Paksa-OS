@@ -30,22 +30,26 @@ cat > "$FS/etc/apt/apt.conf.d/52mozilla-upgrades" <<'P'
 Unattended-Upgrade::Origins-Pattern { "site=packages.mozilla.org"; };
 P
 opts=()
-if [ -n "${SSL_CERT_FILE:-}" ]; then   # building behind a proxy with its own certificate
-  cp "$SSL_CERT_FILE" "$FS/run/build-ca.crt"; opts=(-o Acquire::https::CAInfo=/run/build-ca.crt)
+if [ -n "${SSL_CERT_FILE:-}" ]; then
+  cp "$SSL_CERT_FILE" "$FS/run/build-ca.crt"
+  opts=(-o Acquire::https::CAInfo=/run/build-ca.crt)
 fi
-# Only the Mozilla source is refreshed here. The Ubuntu indexes were
-# refreshed by scripts/20-packages.sh and must not be coupled to this step.
-# Keep full APT output so repository/signature errors are visible in CI logs.
-if ! in_fs apt-get "${opts[@]}" \
-  -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/mozilla.sources \
-  -o Dir::Etc::sourceparts=- \
-  -o APT::Update::Error-Mode=any \
-  update; then
-  echo "Mozilla Firefox repository refresh failed; see the APT diagnostic above." >&2
+# Refresh every configured source. A partial source refresh can remove Ubuntu
+# command-index data needed by APT's package-maintenance hooks.
+if ! in_fs apt-get "${opts[@]}" update; then
+  echo "APT repository refresh failed; review the complete APT diagnostics above." >&2
   exit 1
 fi
-# Never silently fall back to Ubuntu's transitional Snap package when Mozilla is unreachable.
-candidate=$(in_fs apt-cache policy firefox | awk '$1 == "Candidate:" {print $2; exit}')
-case "$candidate" in ""|"(none)"|*snap*) echo "Mozilla Firefox package unavailable; check repository DNS/connectivity and key." >&2; exit 1 ;; esac
-in_fs apt-get "${opts[@]}" install -y -q --no-install-recommends firefox
-in_fs apt-cache policy firefox | sed -n '1,8p'
+
+policy=$(in_fs apt-cache policy firefox)
+printf '%s\\n' "$policy" | sed -n '1,18p'
+candidate=$(awk '$1 == "Candidate:" {print $2; exit}' <<<"$policy")
+case "$candidate" in
+  ""|"(none)") echo "Mozilla Firefox package unavailable; refusing an Ubuntu Snap transition package." >&2; exit 1 ;;
+esac
+if ! grep -Fq 'https://packages.mozilla.org/apt mozilla/main' <<<"$policy" ||
+   ! grep -Eq '^[[:space:]]+1000 https://packages\\.mozilla\\.org/apt mozilla/main' <<<"$policy"; then
+  echo "Firefox is not pinned to the authenticated Mozilla repository; refusing installation." >&2
+  exit 1
+fi
+in_fs apt-get "${opts[@]}" install -y -q --no-install-recommends --allow-downgrades firefox

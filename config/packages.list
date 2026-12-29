@@ -37,7 +37,6 @@ udisks2
 accountsservice
 unattended-upgrades
 software-properties-common
-command-not-found
 bash-completion
 locales
 console-setup

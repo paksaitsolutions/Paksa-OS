@@ -9,6 +9,13 @@ debs="/tmp/debs-$(date +%s)"; mkdir "$FS$debs"
 "$ROOT/scripts/package.sh" "$FS$debs"
 in_fs sh -c "apt-get install -y -q --no-install-recommends --reinstall --allow-downgrades -o Dpkg::Options::=--force-confnew -o Dpkg::Options::=--force-confmiss $debs/*.deb"
 rm -r "${FS:?}${debs:?}"
+# Install packages that register APT index-update hooks only after the complete
+# Ubuntu and Mozilla indexes were refreshed in scripts/25-browser.sh.
+mapfile -t post_index_pkgs < <(sed 's/#.*//' "$ROOT/config/post-index-packages.list" | awk 'NF{print $1}')
+if (("${#post_index_pkgs[@]}" > 0)); then
+  say "Installing post-index package hooks"
+  in_fs apt-get install -y -q --no-install-recommends "${post_index_pkgs[@]}"
+fi
 # Only for the live session. This file is part of the casper package, so it can't be in ours.
 printf 'export USERNAME="live"\nexport USERFULLNAME="Live session"\nexport HOST="%s"\nexport BUILD_SYSTEM="Ubuntu"\nexport FLAVOUR="%s"\n' "$OS_ID" "$OS_ID" > "$FS/etc/casper.conf"
 

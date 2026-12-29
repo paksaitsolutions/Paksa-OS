@@ -19,7 +19,7 @@ git clone https://github.com/paksaitsolutions/Paksa-OS.git
 cd Paksa-OS
 ```
 
-Review `config/os.conf`, `config/packages.list`, `config/download.list`, and the `overlay/` tree before building.
+Review `config/os.conf`, the package manifests (`packages.list`, `download.list`, `optional-applications.list` and `post-index-packages.list`), and the `overlay/` tree before building. Packages that register APT index-update hooks are installed only after the full Ubuntu and Mozilla indexes have been refreshed.
 
 ## Run source checks
 
@@ -77,7 +77,8 @@ The helper expects `/usr/share/ovmf/OVMF.fd` and creates a 40 GB virtual disk if
 |---|---|
 | `scripts/10-bootstrap.sh` | Creates the minimal Ubuntu root filesystem with debootstrap |
 | `scripts/20-packages.sh` | Installs the package manifest |
-| `scripts/25-browser.sh` | Adds Mozilla's signed repository and installs Firefox with APT source pinning |
+| `scripts/25-browser.sh` | Adds Mozilla's signed repository, refreshes all configured indexes and installs Firefox with APT source pinning |
+| `config/post-index-packages.list` | Packages with APT index-update hooks; installed after repository refresh by `scripts/30-customize.sh` |
 | `scripts/30-customize.sh` | Builds and installs Paksa packages, configures identity/services/security and updates initramfs |
 | `scripts/40-iso.sh` | Cleans the root filesystem, creates SquashFS and writes the hybrid ISO |
 | `scripts/package.sh` | Assembles the persistent desktop and live installer Debian packages |

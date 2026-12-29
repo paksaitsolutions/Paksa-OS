@@ -1,0 +1,4 @@
+# Packages that register APT index-update hooks. Keep these out of the early
+# package transaction; install them after all configured repository indexes
+# have been refreshed, so their hooks see a complete package index set.
+command-not-found

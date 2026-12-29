@@ -22,8 +22,19 @@ for p in sorted(pathlib.Path("overlay").rglob("*")) + sorted(pathlib.Path(".gith
         elif yaml and (p.suffix in (".yml", ".yaml", ".desc") or ("calamares" in p.parts and p.suffix == ".conf")): list(yaml.safe_load_all(text))
         elif p.suffix == ".desktop" and "[Desktop Entry]" not in text: raise ValueError("no [Desktop Entry] section")
     except Exception as e: print(f"FAILED: {p}: {e}"); bad = 1
-names = [l.split("#")[0].strip() for l in open("config/packages.list")]; names = [n for n in names if n]
-for n in sorted({n for n in names if names.count(n) > 1}): print(f"FAILED: {n} is listed twice in config/packages.list"); bad = 1
+manifests = ("config/packages.list", "config/download.list", "config/optional-applications.list", "config/post-index-packages.list")
+owners = {}
+for manifest in manifests:
+    for line in open(manifest, encoding="utf-8"):
+        name = line.split("#", 1)[0].strip().split()
+        if not name:
+            continue
+        package = name[0]
+        if package in owners:
+            print(f"FAILED: {package} is listed in both {owners[package]} and {manifest}")
+            bad = 1
+        else:
+            owners[package] = manifest
 sys.exit(bad)
 P
 while IFS= read -r f; do sh -n "$f" || fail "$f"; done < <(grep -rlE '^#! ?/bin/sh' overlay packaging)
@@ -61,7 +72,7 @@ else echo "python3-pyflakes is not installed: undefined names skipped"; fi
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v || fail "regression tests"
 if [ "${1:-}" = --packages ]; then
   source config/os.conf
-  list=$(cat config/packages.list config/download.list config/optional-applications.list | sed 's/#.*//' | awk 'NF{print $1}' | sort -u)
+  list=$(cat config/packages.list config/download.list config/optional-applications.list config/post-index-packages.list | sed 's/#.*//' | awk 'NF{print $1}' | sort -u)
   found=$(set -o pipefail; for part in "$SUITE"{,-updates}/{main,restricted,universe,multiverse}; do
     curl -fsSL --retry 3 --connect-timeout 20 "$MIRROR/dists/$part/binary-amd64/Packages.gz" | gzip -dc | awk '/^Package: /{print $2}' || exit 1
   done | sort -u) || fail "one or more package indexes could not be downloaded or parsed"
