@@ -578,6 +578,9 @@ class Center(QWidget):
         self.repairing = Task(work, self); self.repairing.done.connect(done); self.repairing.start()
 
     def launch(self, command):
+        if command == "display-controls":
+            from display_dialogs import DisplayControls
+            return DisplayControls(self).exec()
         if command == "quick-controls":
             from control_dialogs import QuickControls
             return QuickControls(self).exec()
