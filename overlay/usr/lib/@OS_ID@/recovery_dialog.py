@@ -45,6 +45,7 @@ class RecoveryCenter(QDialog):
                       ("System restore points", ["timeshift-launcher"]),
                       ("Software Diagnostics", [f"{OS_ID}-jobs", "--page", "Software Diagnostics"]),
                       ("Secure Startup Repair", "startup-repair"),
+                      ("Guided Offline Recovery", "offline-recovery"),
                       ("Startup Diagnostics", [f"{OS_ID}-jobs", "--page", "Startup Diagnostics"]),
                       ("Check and repair", "repair"),
                       ("Review updates", ["plasma-discover", "--mode", "update"]),
@@ -58,6 +59,10 @@ class RecoveryCenter(QDialog):
             guidance = QLabel("If the installed system cannot start, use trusted installation media and seek help before changing partitions, restoring snapshots or reinstalling. Encrypted volumes require their recovery credentials. This screen does not repair an offline installation.")
             guidance.setWordWrap(True)
             layout.addWidget(guidance)
+            button = QPushButton("Guided Offline Recovery")
+            button.clicked.connect(lambda: self.choose("offline-recovery"))
+            grid.addWidget(button, 0, 0)
+            self.actions.append(button)
         layout.addLayout(grid)
         self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         self.buttons.rejected.connect(self.reject)
@@ -91,7 +96,7 @@ class RecoveryCenter(QDialog):
             button.setEnabled(True)
 
     def choose(self, command):
-        if self.worker is None and not self.live:
+        if self.worker is None and (not self.live or command == "offline-recovery"):
             self.target = command
             self.accept()
 

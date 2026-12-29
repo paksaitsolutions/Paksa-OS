@@ -156,10 +156,11 @@ class RecoveryDialogTests(unittest.TestCase):
         dialog = RecoveryCenter(None, live=True)
         self.await_results(dialog)
         self.assertIn("Not checked", dialog.report.toPlainText())
-        self.assertEqual(dialog.actions, [])
+        self.assertEqual([button.text() for button in dialog.actions], ["Guided Offline Recovery"])
         dialog.choose(["timeshift-launcher"])
         self.assertIsNone(dialog.target)
-        dialog.reject()
+        dialog.actions[0].click()
+        self.assertEqual(dialog.target, "offline-recovery")
 
     def test_failed_check_allows_retry(self):
         with patch("recovery_dialog.collect_recovery", side_effect=OSError):

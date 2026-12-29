@@ -74,13 +74,13 @@ class Center(unittest.TestCase):
         self.assertEqual([names[int(n)] for n in places.groups()], ["Applications", "Security", "Speed", "Attacks", "Repair"]); self.assertEqual(names[0], "Home"); self.assertNotRegex(TEXT, r"(setCurrentIndex|setTabIcon)\(\d")
 
     def test_home_page_opens_what_exists(self):
-        home = TEXT[TEXT.index("def welcome_page"):TEXT.index("def show_overview")]; names = re.findall(r'\("[\w-]+", "([A-Z][^"]+)", (?:\[|")', home); self.assertEqual(len(names), 19); self.assertEqual(len(set(names)), 19)
+        home = TEXT[TEXT.index("def welcome_page"):TEXT.index("def show_overview")]; names = re.findall(r'\("[\w-]+", "([A-Z][^"]+)", (?:\[|")', home); self.assertEqual(len(names), 20); self.assertEqual(len(set(names)), 20); self.assertIn("Repair an existing computer", names)
         launch = TEXT[TEXT.index("def launch(self"):TEXT.index("def connect_phone")]
         for word in re.findall(r'\("[\w-]+", "[^"]+", "(\w+)"\)', home): self.assertIn(f'command == "{word}"', launch)
         for own in re.findall(r'f"\{OS_ID\}-([\w-]+)"', home): self.assertTrue((OVERLAY / f"bin/@OS_ID@-{own}").exists(), own)
 
-    def test_live_session_offers_the_installation_only(self):
-        summary = TEXT[TEXT.index("def show_summary"):TEXT.index("def steps(")]; self.assertLess(summary.index("if LIVE: return"), summary.index("self.status.show_result(")); self.assertIn('"Install", ["sudo", "-E", "calamares"]', TEXT)
+    def test_live_session_offers_installation_and_recovery_guidance(self):
+        summary = TEXT[TEXT.index("def show_summary"):TEXT.index("def steps(")]; self.assertLess(summary.index("if LIVE: return"), summary.index("self.status.show_result(")); self.assertIn('"Install", ["sudo", "-E", "calamares"]', TEXT); self.assertIn('"Guided Offline Recovery", "offline-recovery"', TEXT)
 
     def test_catalogue_is_read_when_the_page_is_opened(self):
         page = TEXT[TEXT.index("def applications_page"):TEXT.index("def show_applications")]; self.assertNotIn("load_application_catalogue", page); self.assertIn("self.show_applications() if page == APPLICATIONS_TAB", TEXT); self.assertEqual(TEXT.count("application_package_statuses("), 2)  # its definition, and once in the background

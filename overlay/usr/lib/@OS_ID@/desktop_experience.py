@@ -48,6 +48,7 @@ SECTIONS = (
     ("recovery", "Backup and recovery", (
         ("system-reboot", "Recovery Center", "Review backup, snapshot, software and startup readiness before choosing existing recovery tools.", "recovery-center"),
         ("system-reboot", "Secure Startup Repair", "Review failed startup services and retry a supported enabled service with administrator approval.", "startup-repair"),
+        ("drive-harddisk", "Guided Offline Recovery", "From trusted live media, review disks and recovery options without mounting or modifying storage.", "offline-recovery"),
         ("drive-removable-media-usb", "Create recovery USB", "Verify a downloaded Paksa ISO and open the native USB image writer.", "recovery-media"),
         ("document-save-all", "Back up personal files", "Set up an encrypted USB backup and recover earlier file versions.", (f"{OS_ID}-backup",)),
         ("timeshift", "System restore points", "Set up or review snapshots; these do not replace personal file backups.", ("timeshift-launcher",)),
