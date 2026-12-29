@@ -6,7 +6,7 @@ Exec=@OS_ID@-center
 Icon=@OS_ID@
 Categories=System;
 Keywords=welcome;help;settings;files;speed;performance;startup;security;virus;firewall;update;
-Actions=Security;Speed;
+Actions=Settings;Files;Apps;Devices;Updates;Recovery;Notifications;Security;Speed;
 
 [Desktop Action Security]
 Name=Check security
@@ -17,3 +17,38 @@ Icon=security-high
 Name=Speed and startup
 Exec=@OS_ID@-center --speed
 Icon=speedometer
+
+[Desktop Action Settings]
+Name=Computer settings
+Exec=@OS_ID@-center --settings
+Icon=preferences-system
+
+[Desktop Action Files]
+Name=Files and storage
+Exec=@OS_ID@-center --files
+Icon=system-file-manager
+
+[Desktop Action Apps]
+Name=App Store
+Exec=@OS_ID@-center --apps
+Icon=plasmadiscover
+
+[Desktop Action Devices]
+Name=Network and devices
+Exec=@OS_ID@-center --devices
+Icon=computer
+
+[Desktop Action Updates]
+Name=Updates and restart
+Exec=@OS_ID@-center --updates
+Icon=system-software-update
+
+[Desktop Action Recovery]
+Name=Backup and recovery
+Exec=@OS_ID@-center --recovery
+Icon=document-save-all
+
+[Desktop Action Notifications]
+Name=Notifications
+Exec=@OS_ID@-center --notifications
+Icon=preferences-desktop-notification
