@@ -33,14 +33,15 @@ opts=()
 if [ -n "${SSL_CERT_FILE:-}" ]; then   # building behind a proxy with its own certificate
   cp "$SSL_CERT_FILE" "$FS/run/build-ca.crt"; opts=(-o Acquire::https::CAInfo=/run/build-ca.crt)
 fi
-# Ubuntu Resolute already has its own fresh indexes from the base package stage.
-# Refresh only Mozilla's signed source so third-party metadata cannot destabilize
-# the Ubuntu package indexes or turn their transient state into a build failure.
+# Only the Mozilla source is refreshed here. The Ubuntu indexes were
+# refreshed by scripts/20-packages.sh and must not be coupled to this step.
+# Keep full APT output so repository/signature errors are visible in CI logs.
 if ! in_fs apt-get "${opts[@]}" \
   -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/mozilla.sources \
   -o Dir::Etc::sourceparts=- \
+  -o APT::Update::Error-Mode=any \
   update; then
-  echo "Mozilla Firefox repository index refresh failed; refusing an unverified install." >&2
+  echo "Mozilla Firefox repository refresh failed; see the APT diagnostic above." >&2
   exit 1
 fi
 # Never silently fall back to Ubuntu's transitional Snap package when Mozilla is unreachable.
