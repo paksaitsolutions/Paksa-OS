@@ -2,7 +2,7 @@
 name: Build ISO
 on:
   push:
-    branches: [performance/fast-friendly, usability/paksa-desktop-experience]
+    branches: [performance/fast-friendly, usability/paksa-integrated-controls]
   workflow_dispatch:
     inputs:
       release:
@@ -22,9 +22,11 @@ jobs:
       - name: Free disk space
         run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
       - name: Install regression test dependencies
-        run: sudo apt-get update -q && sudo apt-get install -y -q python3-yaml python3-cryptography python3-pypdf python3-openpyxl python3-docx restic
+        run: sudo apt-get update -q && sudo apt-get install -y -q python3-yaml python3-cryptography python3-pypdf python3-openpyxl python3-docx restic python3-pyqt6
       - name: Regression tests before ISO build
-        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v
+        run: |
+          python3 -c 'from PyQt6.QtWidgets import QApplication'
+          PYTHONDONTWRITEBYTECODE=1 QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests -v
       - run: sudo ./build.sh
       - name: Verify ISO checksum and boot structure
         run: scripts/verify-iso.sh
