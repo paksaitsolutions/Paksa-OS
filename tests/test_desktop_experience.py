@@ -1,0 +1,100 @@
+"""Regression contracts for the original Paksa desktop experience."""
+import ast
+import configparser
+import pathlib
+import runpy
+import sys
+import unittest
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+OVERLAY = ROOT / "overlay/usr"
+MODULE_PATH = OVERLAY / "lib/@OS_ID@/desktop_experience.py"
+CENTER = (OVERLAY / "bin/@OS_ID@-center").read_text()
+M = SimpleNamespace(**{k: v for k, v in runpy.run_path(str(MODULE_PATH)).items() if not k.startswith("__")})
+
+
+class DesktopExperienceTests(unittest.TestCase):
+    def test_route_allowlist(self):
+        self.assertEqual(M.ROUTES, {"--settings": "", "--devices": "network", "--updates": "updates",
+                                    "--recovery": "recovery", "--notifications": "apps", "--files": "files"})
+        for flag, section in M.ROUTES.items():
+            self.assertEqual(M.requested_section(["--unknown", flag]), section)
+            self.assertTrue(M.section_rows(section))
+        self.assertIsNone(M.requested_section(["--security", "--unknown", "--settings=network"]))
+        self.assertIsNone(M.requested_section([]))
+
+    def test_categories_and_actions(self):
+        self.assertEqual(len(M.SECTIONS), 8)
+        self.assertEqual(len(M.SECTION_IDS), len(M.SECTIONS))
+        titles = set()
+        for key, name, actions in M.SECTIONS:
+            self.assertTrue(name and actions)
+            self.assertEqual(M.section_rows(key), ((key, name, actions),))
+            for icon, title, description, action in actions:
+                self.assertTrue(icon and title and description)
+                self.assertNotIn(title, titles)
+                titles.add(title)
+                if isinstance(action, str):
+                    self.assertIn('command == "' + action + '"', CENTER)
+                else:
+                    self.assertIsInstance(action, tuple)
+                    self.assertTrue(all(isinstance(arg, str) and arg for arg in action))
+                    self.assertNotIn(action[0], {"sudo", "pkexec", "sh", "bash", "reboot", "systemctl"})
+        for invalid in ("unknown", "../", None, [], 6):
+            self.assertEqual(M.section_rows(invalid), ())
+
+    def test_live_recovery_and_restart(self):
+        installed = [r[1] for _, _, rows in M.section_rows("recovery") for r in rows]
+        live = [r[1] for _, _, rows in M.section_rows("recovery", live=True) for r in rows]
+        self.assertIn("Back up personal files", installed)
+        self.assertIn("System restore points", installed)
+        self.assertEqual(live, ["Check and repair"])
+        self.assertIn("required", M.reboot_message(True))
+        self.assertIn("No restart", M.reboot_message(False))
+        self.assertIn("live session", M.reboot_message(True, live=True))
+
+    def test_desktop_launchers(self):
+        c = configparser.ConfigParser(interpolation=None)
+        c.read(OVERLAY / "share/applications/@OS_ID@-center.desktop")
+        actions = c["Desktop Entry"]["Actions"].strip(";").split(";")
+        for name in actions:
+            command = c["Desktop Action " + name]["Exec"].split()
+            self.assertEqual(command[0], "@OS_ID@-center")
+            self.assertIn(command[1], set(M.ROUTES) | {"--apps", "--security", "--speed"})
+        self.assertEqual(len(actions), 9)
+        c = configparser.ConfigParser(interpolation=None)
+        c.read(OVERLAY / "share/applications/@OS_ID@-settings.desktop")
+        self.assertEqual(c["Desktop Entry"]["Exec"], "@OS_ID@-center --settings")
+
+    def test_real_navigation_method_with_mock_window(self):
+        tree = ast.parse(CENTER)
+        method = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "open_at")
+        namespace = {"HOME_TAB": 0, "SETTINGS_TAB": 6, "SECURITY_TAB": 2}
+        with patch.dict(sys.modules, {"desktop_experience": M}):
+            exec(compile(ast.Module(body=[method], type_ignores=[]), "center", "exec"), namespace)
+            window = MagicMock()
+            for section in M.ROUTES.values():
+                namespace["open_at"](window, {"section": section, "page": None})
+                window.settings_filter.findData.assert_called_with(section)
+                window.tabs.setCurrentIndex.assert_called_with(6)
+            window.reset_mock()
+            namespace["open_at"](window, {"section": ["network"], "page": True})
+            window.tabs.setCurrentIndex.assert_not_called()
+            namespace["open_at"](window, {"page": 1})
+            window.tabs.setCurrentIndex.assert_called_with(1)
+
+    def test_welcome_store_and_settings_connected(self):
+        ast.parse(CENTER)
+        self.assertIn('self.tabs.addTab(self.settings_page()', CENTER)
+        self.assertIn('self.refresh_settings() if page == SETTINGS_TAB', CENTER)
+        self.assertIn('self.app_search.textChanged.connect(self.filter_applications)', CENTER)
+        self.assertIn('["plasma-discover", "--mode", "update"]', CENTER)
+        self.assertIn('("Connect devices", "network")', CENTER)
+        self.assertIn('("Personalize", "desktop")', CENTER)
+        self.assertIn('("Get apps", None)', CENTER)
+
+
+if __name__ == "__main__":
+    unittest.main()
