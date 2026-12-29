@@ -60,6 +60,7 @@ bad = False
 for f in (ROOT / "docs/images").iterdir():
     shutil.copy(f, out / "images")
 (out / "style.css").write_text(CSS.replace("ACCENT", ACCENT))
+shutil.copy(ROOT / "scripts/site-premium.css", out / "premium.css")
 
 for title in order:
     body = markdown.markdown(pages[title], extensions=["extra", "sane_lists", "toc"], output_format="html")
@@ -70,8 +71,7 @@ for title in order:
             print(f"FAILED: wiki-pages/{title}.md links to {link}, which does not exist"); bad = True
     body = body.replace('href="Home"', 'href="./"')
     if title == "Home":
-        shot = f'<picture><source srcset="images/dark.png" media="(prefers-color-scheme: dark)"><img class="shot" src="images/desktop.png" width="1600" height="900" alt="The {html.escape(NAME)} desktop"></picture>'
-        body = body.replace("<h2", shot + "<h2", 1)
+        body = (ROOT / "scripts/site-home.html").read_text()
     items = "".join(f'<li><a href="{"./" if t == "Home" else address(t)}"{" aria-current=page" if t == title else ""}>{html.escape(t)}</a></li>' for t in order)
     text = re.sub(r"[*`_>#]|\[([^]]*)\]\([^)]*\)", r"\1", next((x for x in pages[title].split("\n\n")[1:] if x and x[0] not in "#>-|`1"), NAME))
     name = NAME if title == "Home" else f"{title} · {NAME}"
@@ -85,10 +85,11 @@ for title in order:
 <meta name="description" content="{html.escape(" ".join(text.split())[:200])}">
 <link rel="icon" href="images/logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="premium.css">
 </head>
-<body>
+<body class="{"home" if title == "Home" else "docs"}">
 <a class="skip" href="#main">Skip to content</a>
-<header><div><a class="brand" href="./"><img src="images/logo.svg" alt="">{html.escape(NAME)}</a><a href="{REPO}">Source on GitHub</a></div></header>
+<header><div class="topbar"><a class="brand" href="./"><img src="images/logo.svg" alt="">{html.escape(NAME)}</a><div class="header-links"><a href="./#features">Features</a><a href="Getting-Started">Guides</a><a href="{REPO}">GitHub</a><a class="header-cta" href="Download-and-Verify">Get Paksa OS</a></div></div></header>
 <div class="page">
 <nav aria-label="Pages"><div class="wide"><ul>{items}</ul></div><details class="narrow"><summary>All pages</summary><ul>{items}</ul></details></nav>
 <main id="main">

@@ -1,0 +1,72 @@
+name: Website quality checks
+on:
+  pull_request:
+    paths:
+      - 'scripts/build-site.py'
+      - 'scripts/site-home.html'
+      - 'scripts/site-premium.css'
+      - 'wiki-pages/**'
+      - 'docs/images/**'
+      - '.github/workflows/website-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install site generator dependency
+        run: sudo apt-get update -q && sudo apt-get install -y -q python3-markdown
+      - name: Compile generator and build pages
+        run: |
+          python3 -m py_compile scripts/build-site.py
+          python3 scripts/build-site.py site
+      - name: Validate generated website
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from html.parser import HTMLParser
+          import re
+
+          output = Path("site")
+          pages = list(output.glob("*.html"))
+          assert len(pages) >= 19, f"Expected at least 19 pages; found {len(pages)}"
+          for filename in ("index.html", "Getting-Started.html", "Download-and-Verify.html", "Paksa-AI.html"):
+              assert (output / filename).is_file(), f"Missing {filename}"
+          for filename in ("style.css", "premium.css", "images/desktop.png", "images/logo.svg"):
+              assert (output / filename).is_file(), f"Missing {filename}"
+          homepage = (output / "index.html").read_text()
+          assert 'class="hero"' in homepage
+          assert 'id="features"' in homepage
+          assert 'class="home"' in homepage
+          assert 'href="Download-and-Verify"' in homepage
+          assert 'href="premium.css"' in homepage
+          assert "early development" in homepage.lower()
+
+          class Links(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.links = []
+              def handle_starttag(self, tag, attrs):
+                  if tag == "a":
+                      url = dict(attrs).get("href", "")
+                      if url:
+                          self.links.append(url)
+          for page in pages:
+              parser = Links()
+              parser.feed(page.read_text())
+              for link in parser.links:
+                  if link.startswith(("https://", "http://", "mailto:", "#")):
+                      continue
+                  target = link.split("#", 1)[0].split("?", 1)[0]
+                  if not target:
+                      continue
+                  if target == "./":
+                      target = "index.html"
+                  elif not Path(target).suffix:
+                      target += ".html"
+                  assert (output / target).is_file(), f"{page.name}: missing local link {link}"
+          print(f"Validated {len(pages)} generated HTML pages, assets and internal navigation.")
+          PY
