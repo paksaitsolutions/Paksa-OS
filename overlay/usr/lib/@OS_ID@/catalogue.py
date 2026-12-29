@@ -71,6 +71,7 @@ THINGS = [
     ("audio-volume-high", "Sound", "speaker microphone volume audio headphones output input loud", "System Settings → Sound: choose the speakers and microphone, and test them.", _settings("kcm_pulseaudio")),
     ("video-display", "Screen brightness", "backlight dim brighter display brightness", "Center → Display and accessibility adjusts detected backlights; external monitors may not support this control.", "display-controls"),
     ("preferences-desktop-display", "Screens", "monitor resolution display second screen projector scale size bigger hdmi", "System Settings → Display: size, resolution and how two screens stand. Windows key + P switches for a projector.", _settings("kcm_kscreen")),
+    ("computer", "Intelligent Device Manager", "driver recommendations firmware review device manager pci usb", "Daily jobs → Intelligent Device Manager reviews detected devices and distribution driver candidates without installing anything.", _jobs("Intelligent Device Manager")),
     ("jockey", "Hardware drivers", "driver nvidia graphics card gpu wifi driver", "Shows extra drivers for this computer. Restart after installing one.", ["software-properties-qt", "--open-tab=4"]),
     ("input-mouse", "Mouse", "mouse speed pointer scroll left handed click", "System Settings → Mouse: speed, scrolling direction and left-handed use.", _settings("kcm_mouse")),
     ("input-touchpad", "Touchpad", "touchpad tap click scroll gestures laptop", "System Settings → Touchpad: tapping to click, speed and scrolling.", _settings("kcm_touchpad")),
