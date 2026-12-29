@@ -55,6 +55,7 @@ THINGS = [
     ("paksa-ai", "Private AI", "local ai offline model chatgpt without account private llm", "An AI that runs on this computer, without an account; nothing you type leaves it. Paksa AI → “Choose an AI” installs it.", [*AI, "--private-ai"]),
     # --- Apps ---
     ("plasmadiscover", "Get apps", "install app store software download program discover remove uninstall", "Discover installs and removes apps from trusted sources. Avoid installers from websites.", ["plasma-discover"]),
+    ("system-reboot", "Schedule a restart", "schedule reboot postpone cancel scheduled restart", "Center → Settings → Updates and restart lets you choose a delay and confirm a system-wide restart. Save all work first.", "restart-schedule"),
     ("system-software-update", "Updates", "update upgrade new version security patches", "Security updates install by themselves. Discover → Updates shows the rest.", ["plasma-discover", "--mode", "update"]),
     ("wine", "Run Windows apps", "windows exe program bottles wine msi", "Bottles runs many Windows programs. Not all of them work, and they can carry Windows viruses.", ["xdg-open", "appstream://com.usebottles.bottles"]),
     ("preferences-desktop-default-applications", "Default apps", "default browser open with standard program mail", "System Settings → Default Applications: which app opens links, mail, music and files.", _settings("kcm_componentchooser")),
@@ -62,6 +63,7 @@ THINGS = [
     ("preferences-desktop-notification", "Notifications", "do not disturb quiet popups messages", "System Settings → Notifications: choose which apps may interrupt you. Click the bell at the bottom right for “Do not disturb”.", _settings("kcm_notifications")),
     ("preferences-desktop", "App permissions", "flatpak permission access files camera allow app", "System Settings → App Permissions: what each Flatpak app may reach.", _settings("kcm_app-permissions")),
     # --- Devices ---
+    ("preferences-system", "Quick controls", "quick toggle radio mute speaker level", "Center → Settings → Network and devices opens direct Wi-Fi and sound controls.", "quick-controls"),
     ("printer", "Add a printer", "printer print queue paper cancel printing", "System Settings → Printers: turn the printer on and choose “Add”. Most printers need no driver.", _settings("kcm_printer_manager")),
     ("kdeconnect", "Connect your phone", "phone android iphone photos share kde connect sms", "Shares files, photos and notifications with your phone over your own Wi-Fi. Install “KDE Connect” on the phone.", "phone"),
     ("preferences-system-bluetooth", "Bluetooth", "headphones headset mouse pair wireless device", "System Settings → Bluetooth: put the device in pairing mode, then choose “Add”.", _settings("kcm_bluetooth")),
@@ -94,7 +96,7 @@ THINGS = [
     ("computer", "Hardware diagnostics", "hardware disk health memory processor device usb", "Daily jobs → Hardware Diagnostics lists the parts of this computer and the health of its disks.", _jobs("Hardware Diagnostics")),
     ("printer", "Device Doctor", "printer scanner bluetooth repair device not found", "Daily jobs → Device Doctor repairs printing, scanning and Bluetooth.", _jobs("Device Doctor")),
     ("package-x-generic", "Software diagnostics", "broken packages apt dpkg dependency", "Daily jobs → Software Diagnostics checks installed software.", _jobs("Software Diagnostics")),
-    ("hwinfo", "About this computer", "version system information model processor memory ram", "Info Center shows the version of the system and the parts of the computer.", ["kinfocenter"]),
+    ("hwinfo", "About this computer", "version system information model processor memory ram", "Center → About this computer shows the model, architecture, memory, storage and kernel; KDE Info Center offers further details.", "device-overview"),
     # --- Organisations ---
     ("network-server", "Company console", "company manage computers rules policy fleet office organisation administrator", "Manages many computers from one: rules, alerts, and cutting off one that is attacked.", [f"{OS_ID}-console"]),
     ("system-users", "Company login", "active directory domain join microsoft work account freeipa", "Joins this computer to a company domain, so that people log in with their work account.", [f"{OS_ID}-company-login"]),
