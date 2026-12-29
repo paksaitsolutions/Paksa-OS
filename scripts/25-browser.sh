@@ -52,16 +52,11 @@ esac
 # URI on the following indented line. Validate the pair as one stanza instead
 # of assuming both fields share a line.
 if ! awk '
-  /^[[:space:]]*[0-9]+[[:space:]]/ {
-    priority = $1
-    next
-  }
-  /^[[:space:]]+[0-9]+[[:space:]]/ {
-    priority = $1
-    next
-  }
+  /^[[:space:]]*([0-9]+)[[:space:]]/ { priority = $1; next }
+  /^[[:space:]]+([0-9]+)[[:space:]]/ { priority = $1; next }
   /https:\/\/packages\.mozilla\.org\/apt mozilla\/main/ {
     if (priority == "1000") found = 1
+    priority = ""
   }
   END { exit !found }
 ' <<<"$policy"; then
