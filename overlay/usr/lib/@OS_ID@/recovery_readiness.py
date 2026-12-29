@@ -104,16 +104,24 @@ def _collect(collector, formatter):
         return "Unknown", "The local inspection could not complete. Open the relevant diagnostic tool."
 
 
+def personal_backup_status():
+    home = os.path.expanduser("~")
+    config = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(home, ".config"), OS_ID, "backup.json")
+    state = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.join(home, ".local/state"), OS_ID, "backup.json")
+    return backup_status(read_metadata(config), read_metadata(state), time.time())
+
+
+def timeshift_status():
+    return snapshot_status(read_metadata("/etc/timeshift/timeshift.json"))
+
+
 def collect_recovery(live=False):
     """A deliberately bounded, local summary. Never runs in the installed system from a live session."""
     if live:
         return [("Live session", "Not checked",
                  "These checks describe the running system, not an installation on disk. Boot the installed system to inspect its readiness.")]
-    home = os.path.expanduser("~")
-    config = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(home, ".config"), OS_ID, "backup.json")
-    state = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.join(home, ".local/state"), OS_ID, "backup.json")
-    rows = [("Personal file backup", *backup_status(read_metadata(config), read_metadata(state), time.time())),
-            ("System restore points", *snapshot_status(read_metadata("/etc/timeshift/timeshift.json"))),
+    rows = [("Personal file backup", *personal_backup_status()),
+            ("System restore points", *timeshift_status()),
             ("Package health", *_collect(package_diagnostics.collect_package_health, package_status)),
             ("Startup and services", *_collect(startup_diagnostics.collect_startup, startup_status))]
     try:

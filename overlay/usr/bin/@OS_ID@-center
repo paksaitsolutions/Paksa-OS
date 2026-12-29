@@ -578,6 +578,15 @@ class Center(QWidget):
         self.repairing = Task(work, self); self.repairing.done.connect(done); self.repairing.start()
 
     def launch(self, command):
+        if command == "secure-reset":
+            from reset_recovery_dialog import ResetRecovery
+            dialog = ResetRecovery(self, live=LIVE)
+            dialog.exec()
+            target = dialog.target
+            dialog.deleteLater()
+            if target is not None:
+                return self.launch(target)
+            return
         if command == "offline-recovery":
             from offline_recovery_dialog import OfflineRecovery
             dialog = OfflineRecovery(self, live=LIVE)
