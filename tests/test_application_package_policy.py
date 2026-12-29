@@ -92,7 +92,8 @@ class ApplicationPackagePolicyTests(unittest.TestCase):
         wrong_ubuntu_policy = policy.replace("1000 https://packages.mozilla.org", "-1 https://packages.mozilla.org").replace("500 http://archive.ubuntu.com/ubuntu resolute-updates/main", "1000 http://archive.ubuntu.com/ubuntu resolute-updates/main")
         wrong_ubuntu = subprocess.run(["awk", guard], input=wrong_ubuntu_policy, text=True, capture_output=True)
         self.assertNotEqual(wrong_ubuntu.returncode, 0)
-        self.assertIn("printf '%s\\n'", browser)
+        # This assertion checks shell source, not the output of printf.
+        self.assertIn(r"printf '%s\n'", browser)
         self.assertIn("--allow-downgrades", browser)
         self.assertNotIn("Debug::pkgAcquire", browser)
         self.assertNotIn("mozilla.list", browser)
