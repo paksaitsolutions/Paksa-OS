@@ -69,6 +69,7 @@ THINGS = [
     ("preferences-system-bluetooth", "Bluetooth", "headphones headset mouse pair wireless device", "System Settings → Bluetooth: put the device in pairing mode, then choose “Add”.", _settings("kcm_bluetooth")),
     ("network-wireless", "Wi-Fi and network", "wifi internet network password cable vpn connection ethernet", "Click the network icon at the bottom right to choose a Wi-Fi. System Settings → Wi-Fi & Networking shows passwords and VPN.", _settings("kcm_networkmanagement")),
     ("audio-volume-high", "Sound", "speaker microphone volume audio headphones output input loud", "System Settings → Sound: choose the speakers and microphone, and test them.", _settings("kcm_pulseaudio")),
+    ("video-display", "Screen brightness", "backlight dim brighter display brightness", "Center → Display and accessibility adjusts detected backlights; external monitors may not support this control.", "display-controls"),
     ("preferences-desktop-display", "Screens", "monitor resolution display second screen projector scale size bigger hdmi", "System Settings → Display: size, resolution and how two screens stand. Windows key + P switches for a projector.", _settings("kcm_kscreen")),
     ("jockey", "Hardware drivers", "driver nvidia graphics card gpu wifi driver", "Shows extra drivers for this computer. Restart after installing one.", ["software-properties-qt", "--open-tab=4"]),
     ("input-mouse", "Mouse", "mouse speed pointer scroll left handed click", "System Settings → Mouse: speed, scrolling direction and left-handed use.", _settings("kcm_mouse")),
@@ -76,7 +77,7 @@ THINGS = [
     ("input-keyboard", "Keyboard and languages", "keyboard layout language typing urdu arabic hindi type input switch", "System Settings → Keyboard → Layouts: add a layout such as Urdu. Windows key + Alt + K switches between them.", _settings("kcm_keyboard")),
     ("preferences-desktop-keyboard-shortcuts", "Keyboard shortcuts", "hotkey shortcut keys combination", "System Settings → Shortcuts shows and changes every shortcut.", _settings("kcm_keys")),
     # --- Look and use ---
-    ("preferences-desktop-theme-global", "Dark or light colours", "dark mode light theme colours colors night look appearance", "System Settings → Global Theme: choose the light or dark look. An automation can switch it every evening.", _settings("kcm_lookandfeel")),
+    ("preferences-desktop-theme-global", "Dark or light colours", "dark mode light theme colours colors night look appearance", "Center → Settings → Desktop and appearance: apply Paksa light or dark colors without changing the desktop layout.", "display-controls"),
     ("preferences-desktop-wallpaper", "Wallpaper", "background picture desktop image", "Right-click the desktop and choose the wallpaper settings, or open them here.", _settings("kcm_wallpaper")),
     ("preferences-desktop-font", "Text size", "font bigger letters larger text small read", "System Settings → Fonts changes the letters. To enlarge everything, change the scale in System Settings → Display.", _settings("kcm_fonts")),
     ("redshift-status-on", "Night light", "blue light warm eyes evening sleep", "System Settings → Night Light: warmer colours in the evening.", _settings("kcm_nightlight")),

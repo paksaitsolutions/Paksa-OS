@@ -5,7 +5,8 @@ OS_ID = "@OS_ID@"
 # A fixed action directory. Native KDE tools retain their authentication and policy.
 SECTIONS = (
     ("desktop", "Desktop and appearance", (
-        ("preferences-desktop-theme-global", "Appearance", "Choose the Paksa light or dark theme.", ("systemsettings", "kcm_lookandfeel")),
+        ("preferences-desktop-display", "Display and accessibility", "Change Paksa colors and supported backlight brightness; open font, scaling and screen-reader tools.", "display-controls"),
+        ("preferences-desktop-theme-global", "Appearance", "Choose a full desktop theme, including layout and other settings.", ("systemsettings", "kcm_lookandfeel")),
         ("preferences-desktop-display", "Display and scaling", "Arrange screens and adjust resolution and scale.", ("systemsettings", "kcm_kscreen")),
         ("preferences-desktop-keyboard-shortcuts", "Keyboard shortcuts", "Review or customize familiar shortcuts.", ("systemsettings", "kcm_keys")),
         ("preferences-desktop-accessibility", "Accessibility", "Make the computer easier to see and operate.", ("systemsettings", "kcm_access")),
