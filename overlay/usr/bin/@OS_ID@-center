@@ -125,6 +125,7 @@ PROTECT = {  # what “Protect me” can turn on, in plain words
     "usb-lock-on": ("Block new USB devices while the screen is locked", "Nobody can connect a harmful device while you are away. What is already connected keeps working."),
 }
 APPLICATIONS_TAB, SECURITY_TAB, SPEED_TAB, ATTACKS_TAB, REPAIR_TAB = 1, 2, 3, 4, 5  # places in the window
+HOME_TAB, SETTINGS_TAB = 0, 6
 GOOD, WARN, INFO, BAD = "security-high", "security-medium", "dialog-information", "security-low"
 
 
@@ -441,7 +442,8 @@ class Center(QWidget):
         self.tabs.addTab(self.check_page(SPEED), QIcon.fromTheme("speedometer"), "Speed")
         self.tabs.addTab(self.attacks_page(), QIcon.fromTheme(GOOD), "Attacks")
         self.tabs.addTab(self.repair_page(), QIcon.fromTheme("configure"), "Repair")
-        self.tabs.currentChanged.connect(lambda page: self.show_attacks() if page == ATTACKS_TAB else self.show_applications() if page == APPLICATIONS_TAB else self.find_faults() if page == REPAIR_TAB and self.faults is None else None)
+        self.tabs.addTab(self.settings_page(), QIcon.fromTheme("preferences-system"), "Settings")
+        self.tabs.currentChanged.connect(lambda page: self.show_attacks() if page == ATTACKS_TAB else self.show_applications() if page == APPLICATIONS_TAB else self.find_faults() if page == REPAIR_TAB and self.faults is None else self.refresh_settings() if page == SETTINGS_TAB else None)
         self.log = QPlainTextEdit(); self.log.setReadOnly(True); self.log.setMaximumHeight(130); self.log.setObjectName("log"); self.log.hide()
         self.trash = self.second(QPushButton(QIcon.fromTheme("edit-delete"), "Move these files to the Trash"), "main"); self.trash.clicked.connect(self.move_to_trash); self.trash.hide()
         if not LIVE: self.tabs.addButton(QIcon.fromTheme("checkmark"), "First steps", self.first_steps)
@@ -576,6 +578,13 @@ class Center(QWidget):
         self.repairing = Task(work, self); self.repairing.done.connect(done); self.repairing.start()
 
     def launch(self, command):
+        if command == "home":
+            return self.tabs.setCurrentIndex(HOME_TAB)
+        if command == "settings":
+            self.settings_filter.setCurrentIndex(0)
+            return self.tabs.setCurrentIndex(SETTINGS_TAB)
+        if command == "apps":
+            return self.tabs.setCurrentIndex(APPLICATIONS_TAB)
         if command == "scan":
             return self.start_scan()
         if command == "phone":
@@ -597,7 +606,9 @@ class Center(QWidget):
         if command[0] in ("pkexec", "powerprofilesctl", f"/usr/libexec/{OS_ID}-boot-menu"):  # look again afterwards
             process = QProcess(self); process.finished.connect(self.refresh); process.start(command[0], command[1:])
         else:
-            QProcess.startDetached(command[0], command[1:])
+            started, _pid = QProcess.startDetached(command[0], command[1:])
+            if not started:
+                QMessageBox.warning(self, OS_NAME, "This app could not be opened. Try again or use Check and repair.")
 
     def connect_phone(self):
         def opened(*_):
@@ -608,9 +619,34 @@ class Center(QWidget):
         process.finished.connect(lambda code, _status: opened() if code == 0 else None)
         process.start("pkexec", [HELPER, "phone-on"])
 
+    def settings_page(self):
+        """A single front door for everyday settings, with native tools behind each action."""
+        from desktop_experience import SECTIONS
+        page = QWidget(); box = QVBoxLayout(page); box.setContentsMargins(24, 20, 24, 16); box.setSpacing(10)
+        box.addWidget(self.heading("Computer settings")); box.addWidget(self.about("Choose a category, or use the search box above. Changes open the appropriate system tool."))
+        self.settings_filter = QComboBox(); self.settings_filter.setAccessibleName("Settings category"); self.settings_filter.addItem("All settings", "")
+        for key, name, _rows in SECTIONS: self.settings_filter.addItem(name, key)
+        box.addWidget(self.settings_filter)
+        self.settings_area = QScrollArea(); self.settings_area.setWidgetResizable(True); self.settings_area.setFrameShape(QFrame.Shape.NoFrame); box.addWidget(self.settings_area, 1)
+        self.settings_filter.currentIndexChanged.connect(self.refresh_settings)
+        self.refresh_settings(); return page
+
+    def refresh_settings(self, *_):
+        from desktop_experience import section_rows, reboot_message
+        inner = self.sheet(); box = QVBoxLayout(inner); box.setContentsMargins(0, 4, 0, 8); box.setSpacing(8)
+        for key, name, rows in section_rows(self.settings_filter.currentData(), LIVE):
+            box.addWidget(self.heading(name))
+            if key == "updates": box.addWidget(self.about(reboot_message(os.path.exists("/run/reboot-required"), LIVE)))
+            for icon, title, description, action in rows:
+                card = Card(self.launch); command = list(action) if isinstance(action, tuple) else action
+                available = isinstance(command, str) or bool(shutil.which(command[0]))
+                card.show_result(icon, title, description if available else description + " This tool is not currently installed.", "Open" if available else None, command if available else None)
+                box.addWidget(card)
+        box.addStretch(1); self.settings_area.setWidget(inner)
+
     def applications_page(self):
         page = QWidget(); box = QVBoxLayout(page); box.setContentsMargins(24, 20, 24, 16); box.setSpacing(10); self.application_entries, self.application_states, self.looking_up = [], {}, None
-        head = QHBoxLayout(); head.addWidget(self.heading("More applications"), 1); self.application_filter = QComboBox(); self.application_filter.addItem("All kinds", ""); self.application_filter.setAccessibleName("Kind of application"); head.addWidget(self.application_filter)
+        head = QHBoxLayout(); head.addWidget(self.heading("App Store"), 1); self.application_filter = QComboBox(); self.application_filter.addItem("All kinds", ""); self.application_filter.setAccessibleName("Kind of application"); head.addWidget(self.application_filter)
         every = self.second(QPushButton(QIcon.fromTheme("plasmadiscover"), "All apps")); every.setToolTip("Opens Discover, where you can install, update and remove apps"); every.clicked.connect(lambda: self.launch(["plasma-discover"])); head.addWidget(every); box.addLayout(head)
         box.addWidget(self.about("Useful free apps that are not installed yet. Discover installs them, and keeps them up to date."))
         self.application_area = QScrollArea(); self.application_area.setWidgetResizable(True); self.application_area.setFrameShape(QFrame.Shape.NoFrame); self.application_area.setObjectName("start"); box.addWidget(self.application_area, 1)
@@ -668,10 +704,10 @@ class Center(QWidget):
         self.overview["backup"].setVisible(not LIVE); box.addWidget(glance)
         groups = [("START HERE", [
             ("system-file-manager", "Open my files", ["dolphin", os.path.expanduser("~")]),
-            ("preferences-system", "Computer settings", ["systemsettings"]),
+            ("preferences-system", "Computer settings", "settings"),
             ("speedometer", "Speed and startup", "speed"),
             ("firefox", "Browse the web", ["firefox"]),
-            ("plasmadiscover", "Get apps", ["plasma-discover"])]),
+            ("plasmadiscover", "Get apps", "apps")]),
             ("EVERY DAY", [
             ("evolution", "Email and calendar", ["evolution"]), ("libreoffice-writer", "Write a document", ["libreoffice", "--writer"]), ("libreoffice-calc", "Make a spreadsheet", ["libreoffice", "--calc"]),
             ("application-pdf", "Sign or edit a PDF", [f"{OS_ID}-pdf"]), ("office-calendar", "Daily jobs", [f"{OS_ID}-jobs"]), ("paksa-ai", "Ask Paksa AI", ["/usr/bin/python3", "/usr/lib/paksa-ai/paksa_ai.py"])]),
@@ -872,7 +908,15 @@ class Center(QWidget):
         self.log.setPlainText("These files could not be moved. Don’t open them:\n\n" + "\n".join(left) if left else "The files are in the Trash. Empty the Trash to delete them for good.")
 
     def open_at(self, wanted):
-        if isinstance(wanted.get("page"), int): self.search.clear(); self.tabs.setCurrentIndex(wanted["page"])
+        from desktop_experience import SECTION_IDS
+        section = wanted.get("section")
+        if isinstance(section, str) and section in SECTION_IDS | {""}:
+            self.search.clear(); self.wait.stop(); self.show_hits()
+            self.settings_filter.setCurrentIndex(self.settings_filter.findData(section))
+            self.refresh_settings()
+            self.tabs.setCurrentIndex(SETTINGS_TAB)
+        elif type(wanted.get("page")) is int and HOME_TAB <= wanted["page"] <= SETTINGS_TAB:
+            self.search.clear(); self.tabs.setCurrentIndex(wanted["page"])
         if wanted.get("scan") is not None: self.tabs.setCurrentIndex(SECURITY_TAB); self.start_scan([str(p) for p in wanted["scan"]])
 
     def start_scan(self, paths=None):
@@ -940,7 +984,9 @@ def main():
         return notify("A USB device was blocked while you were away", f"{', '.join(n for n in names if n)}. If it is yours, unplug it and connect it again. If not, remove it.")
     app = QApplication(sys.argv[:1])
     app.setApplicationName(f"{OS_ID}-center"); app.setDesktopFileName(f"{OS_ID}-center"); app.setWindowIcon(QIcon(f"/usr/share/{OS_ID}/logo.svg"))
-    wanted = {"page": next((page for word, page in (("--security", SECURITY_TAB), ("--attacks", ATTACKS_TAB), ("--repair", REPAIR_TAB), ("--speed", SPEED_TAB)) if word in sys.argv), None),
+    from desktop_experience import requested_section
+    wanted = {"section": requested_section(sys.argv[1:]),
+              "page": next((page for word, page in (("--home", HOME_TAB), ("--apps", APPLICATIONS_TAB), ("--security", SECURITY_TAB), ("--attacks", ATTACKS_TAB), ("--repair", REPAIR_TAB), ("--speed", SPEED_TAB)) if word in sys.argv), None),
               "scan": [os.path.abspath(p) for p in sys.argv[sys.argv.index("--scan") + 1:]] if "--scan" in sys.argv else None}
     if hand_over(wanted): return 0
     window = Center(); window.welcome_new = "--autostart" in sys.argv
