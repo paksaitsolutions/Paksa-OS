@@ -2,7 +2,7 @@
 name: Build ISO
 on:
   push:
-    branches: [performance/fast-friendly]
+    branches: [performance/fast-friendly, usability/paksa-desktop-experience]
   workflow_dispatch:
     inputs:
       release:
