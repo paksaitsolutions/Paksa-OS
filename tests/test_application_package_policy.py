@@ -43,6 +43,8 @@ class ApplicationPackagePolicyTests(unittest.TestCase):
         self.assertIn("Signed-By: /etc/apt/keyrings/packages.mozilla.org.asc",browser)
         self.assertIn("Pin-Priority: 1000",browser)
         self.assertIn("Pin-Priority: -1",browser)
+        self.assertLess(browser.index("Package: *"), browser.index("Package: firefox*"))
+        self.assertIn("APT requires wildcard package pins to precede more-specific package pins.",browser)
         self.assertIn("in_fs apt-get",browser)
         self.assertIn('update; then',browser)
         self.assertNotIn("Dir::Etc::sourcelist",browser)
@@ -59,16 +61,13 @@ class ApplicationPackagePolicyTests(unittest.TestCase):
         500 http://archive.ubuntu.com/ubuntu resolute-updates/main amd64 Packages
      162.0.2~build1 1000
         1000 https://packages.mozilla.org/apt mozilla/main amd64 Packages"""
-        guard = """  /^[[:space:]]*([0-9]+)[[:space:]]/ { priority = $1; next }
-  /^[[:space:]]+([0-9]+)[[:space:]]/ { priority = $1; next }
-  /https:\/\/packages\.mozilla\.org\/apt mozilla\/main/ {
-    if (priority == "1000") found = 1
-    priority = ""
+        guard = """  $1 ~ /^-?[0-9]+$/ && $2 == "https://packages.mozilla.org/apt" && $3 == "mozilla/main" {
+    if ($1 == "1000") found = 1
   }
   END { exit !found }"""
         valid = subprocess.run(["awk", guard], input=policy, text=True, capture_output=True)
         self.assertEqual(valid.returncode, 0, valid.stderr)
-        wrong_priority_policy = policy.replace("1000 https://packages.mozilla.org", "500 https://packages.mozilla.org")
+        wrong_priority_policy = policy.replace("1000 https://packages.mozilla.org", "-1 https://packages.mozilla.org")
         wrong_priority = subprocess.run(["awk", guard], input=wrong_priority_policy, text=True, capture_output=True)
         self.assertNotEqual(wrong_priority.returncode, 0)
         wrong_ubuntu_policy = policy.replace("500 http://archive.ubuntu.com/ubuntu resolute-updates/main", "1000 http://archive.ubuntu.com/ubuntu resolute-updates/main")
