@@ -50,7 +50,7 @@ class DesktopExperienceTests(unittest.TestCase):
         live = [r[1] for _, _, rows in M.section_rows("recovery", live=True) for r in rows]
         self.assertIn("Back up personal files", installed)
         self.assertIn("System restore points", installed)
-        self.assertEqual(live, ["Recovery Center", "Check and repair"])
+        self.assertEqual(live, ["Recovery Center", "Create recovery USB", "Check and repair"])
         self.assertIn("required", M.reboot_message(True))
         self.assertIn("No restart", M.reboot_message(False))
         self.assertIn("live session", M.reboot_message(True, live=True))
