@@ -44,6 +44,7 @@ class RecoveryCenter(QDialog):
             routes = (("Personal file backup", [f"{OS_ID}-backup"]),
                       ("System restore points", ["timeshift-launcher"]),
                       ("Software Diagnostics", [f"{OS_ID}-jobs", "--page", "Software Diagnostics"]),
+                      ("Secure Startup Repair", "startup-repair"),
                       ("Startup Diagnostics", [f"{OS_ID}-jobs", "--page", "Startup Diagnostics"]),
                       ("Check and repair", "repair"),
                       ("Review updates", ["plasma-discover", "--mode", "update"]),

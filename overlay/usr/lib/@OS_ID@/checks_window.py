@@ -187,7 +187,7 @@ def add_pages(window, tabs):
     tabs.addTab(made, icon("computer"), "Intelligent Device Manager")
     made = page("Battery and power", "Looks at how much the battery still holds compared with a new one, the charger and the power plan.", collect_power, format_power, {"battery": check_up.check_battery})
     tabs.addTab(made, icon("battery"), "Battery & Power")
-    made = page("Start of the computer", "Looks at how long the last start took, what was slow and what did not start.", lambda: collect_startup(startup_entries()), format_startup, {"startup": check_up.check_startup}, more=[("Apps that start by themselves", place("Apps that start by themselves"))])
+    made = page("Start of the computer", "Looks at how long the last start took, what was slow and what did not start.", lambda: collect_startup(startup_entries()), format_startup, {"startup": check_up.check_startup}, more=[("Apps that start by themselves", place("Apps that start by themselves")), ("Secure Startup Repair", place("Secure Startup Repair"))])
     tabs.addTab(made, icon("system-reboot"), "Startup Diagnostics")
     made = page("Installed software", "Looks for installations that were interrupted and parts that are missing. It installs and removes nothing.", collect_package_health, format_package_health, {"software": check_up.check_software}, more=[("Open Discover", place("Get apps"))])
     tabs.addTab(made, icon("plasma-discover"), "Software Diagnostics")

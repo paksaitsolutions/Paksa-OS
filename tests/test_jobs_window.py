@@ -80,7 +80,7 @@ class Checks(unittest.TestCase):
         with mock.patch.object(network_diagnostics, "run_diagnostics", never), mock.patch.object(audio_diagnostics, "collect_audio", never), mock.patch.object(power_diagnostics, "collect_power", never), mock.patch.object(startup_diagnostics, "collect_startup", never), \
              mock.patch.object(device_doctor, "_printers", never), mock.patch.object(device_doctor, "_bluetooth", never), mock.patch.object(hardware_diagnostics, "disk_health", never):
             self.assertEqual(check_up.check_printer({"service": "failed"})[0][3], "printing-start"); self.assertEqual(check_up.check_bluetooth({"service": "failed"})[0][3], "bluetooth-start"); self.assertEqual(check_up.check_sound({"services": {"pipewire": "failed"}})[0][0], "bad")
-            self.assertIn("worn", check_up.check_battery({"batteries": [{"health_percent": 50}]})[0][1]); self.assertEqual(check_up.check_startup({"system_failed_units": ["a.service"]})[0][3], "services"); self.assertIn("ACME", check_up.check_disk({"devices": [{"status": "warning", "detail": "ACME · BAD"}]})[0][1])
+            self.assertIn("worn", check_up.check_battery({"batteries": [{"health_percent": 50}]})[0][1]); self.assertEqual(check_up.check_startup({"system_failed_units": ["a.service"]})[0][3], "open:Secure Startup Repair"); self.assertIn("ACME", check_up.check_disk({"devices": [{"status": "warning", "detail": "ACME · BAD"}]})[0][1])
 
     def test_networks_that_are_switched_off_can_be_turned_on(self):
         off = {"network_manager": {"status": "ok", "devices": []}}
