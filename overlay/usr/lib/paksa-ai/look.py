@@ -146,13 +146,26 @@ class Cards(QLayout):
     def hasHeightForWidth(self): return True
     def heightForWidth(self, width): return self.place(QRect(0, 0, width, 0), True)
     def setGeometry(self, area): super().setGeometry(area); self.place(area, False)
-    def sizeHint(self): return QSize(self.wide * self.most, self.heightForWidth(self.wide * self.most))
-    def minimumSize(self): return QSize(160, 40)
+    def column_width(self):
+        # The preferred width is only a starting point. Native styles, icons,
+        # translations and large fonts can make a tile's real minimum wider.
+        return max(self.wide, self.minimumSize().width())
+
+    def sizeHint(self):
+        wide = self.column_width() * self.most + self.spacing() * (self.most - 1)
+        return QSize(wide, self.heightForWidth(wide))
+
+    def minimumSize(self):
+        shown = [card.minimumSize() for card in self.cards if not card.isEmpty()]
+        return QSize(max([160] + [size.width() for size in shown]),
+                     max([40] + [size.height() for size in shown]))
 
     def place(self, area, only_measure):
-        gap = self.spacing(); cards = [card for card in self.cards if not card.isEmpty()]; columns = max(1, min(self.most, (area.width() + gap) // (self.wide + gap))); width = (area.width() - gap * (columns - 1)) // columns; y = area.y()
+        gap = self.spacing(); cards = [card for card in self.cards if not card.isEmpty()]
+        columns = max(1, min(self.most, (area.width() + gap) // (self.column_width() + gap)))
+        width = (area.width() - gap * (columns - 1)) // columns; y = area.y()
         for first in range(0, len(cards), columns):
-            row = cards[first:first + columns]; high = max(card.heightForWidth(width) if card.hasHeightForWidth() else card.sizeHint().height() for card in row)
+            row = cards[first:first + columns]; high = max(max(card.minimumSize().height(), card.heightForWidth(width) if card.hasHeightForWidth() else card.sizeHint().height()) for card in row)
             if not only_measure:
                 for place, card in enumerate(row): card.setGeometry(QRect(area.x() + place * (width + gap), y, width, high))
             y += high + gap
