@@ -59,11 +59,17 @@ case "${1:-}" in
     apt-get -y autoremove
     journalctl --vacuum-size=50M
     if command -v flatpak >/dev/null; then flatpak uninstall --system --unused -y || true; fi ;;
-  restart-failed)  # parts of the system that did not start
-    failed=$(systemctl list-units --failed --type=service --plain --no-legend | awk '{print $1}')
-    systemctl reset-failed; bad=0
-    for unit in $failed; do timeout 60 systemctl restart -- "$unit" || bad=1; done
-    exit "$bad" ;;
+  startup-start-service)  # explicit selected service; do not reset global failed state
+    [ "$#" -eq 2 ] || exit 2
+    case "$2" in cups.service|bluetooth.service|systemd-timesyncd.service) ;; *) exit 2 ;; esac
+    cmdline=$(cat /proc/cmdline) || exit 3
+    case " $cmdline " in *" boot=casper "*) exit 3 ;; esac
+    unit=$2
+    state=$(systemctl is-enabled -- "$unit") || exit 3
+    [ "$state" = enabled ] || exit 3
+    systemctl is-failed --quiet -- "$unit" || exit 3
+    timeout 60 systemctl start -- "$unit" || exit 1
+    systemctl is-active --quiet -- "$unit" || exit 1 ;;
   repair-packages)  # finishes what was interrupted. It never removes an app
     export DEBIAN_FRONTEND=noninteractive
     dpkg --configure -a --force-confdef --force-confold || true

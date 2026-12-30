@@ -465,12 +465,16 @@ def check_battery(result=None):
 
 def check_startup(result=None):
     from startup_diagnostics import collect_startup
-    result = result or collect_startup(); found = []; seconds = result.get("boot_duration_seconds")
+    result = collect_startup() if result is None else result; found = []; seconds = result.get("boot_duration_seconds")
     failed = result.get("system_failed_units") or []
-    if failed: found.append(("bad", f"{len(failed)} part{'s' if len(failed) > 1 else ''} of the system did not start: {', '.join(failed[:4])}.", "Install all updates and restart. If it stays, show this to whoever looks after this computer.", "services"))
+    if failed: found.append(("bad", f"{len(failed)} part{'s' if len(failed) > 1 else ''} of the system did not start: {', '.join(failed[:4])}.", "Open Secure Startup Repair to review eligible services. Other failures need individual investigation.", "open:Secure Startup Repair"))
     if result.get("fstab_check") == "issues": found.append(("look", "A disk in the list of disks to open at start-up has a problem.", "Open Daily jobs → Startup Diagnostics for details."))
     if isinstance(seconds, (int, float)) and seconds > 60: found.append(("look", f"The last start took {round(seconds)} seconds.", "Open Daily jobs → Performance to see which apps start by themselves, and turn off what you don't need.", "open:Apps that start by themselves"))
-    return found or [("good", f"The last start went well{f' and took {round(seconds)} seconds' if isinstance(seconds, (int, float)) else ''}.", "")]
+    if result.get("user_failed_units"):
+        found.append(("look", "Some services in your current session failed.", "Open Startup Diagnostics to review them.", "open:Secure Startup Repair"))
+    if result.get("system_failed_units") is None or result.get("fstab_check") not in ("passed", "issues") or result.get("user_failed_units") is None:
+        found.append(("look", "Some startup checks are unavailable.", "Review the available evidence before making changes.", "open:Secure Startup Repair"))
+    return found or [("good", f"No common startup issue was reported.{f' Startup took {round(seconds)} seconds.' if isinstance(seconds, (int, float)) else ''}", "")]
 
 
 def _root_inode_usage(path="/"):

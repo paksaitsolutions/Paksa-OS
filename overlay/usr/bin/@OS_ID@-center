@@ -578,6 +578,20 @@ class Center(QWidget):
         self.repairing = Task(work, self); self.repairing.done.connect(done); self.repairing.start()
 
     def launch(self, command):
+        if command == "startup-repair":
+            from startup_repair_dialog import StartupRepair
+            active = getattr(self, "_startup_dialog", None)
+            if active is not None:
+                active.raise_(); active.activateWindow()
+                return
+            self._startup_dialog = StartupRepair(self, live=LIVE)
+            try:
+                return self._startup_dialog.exec()
+            finally:
+                self._startup_dialog.deleteLater()
+                self._startup_dialog = None
+        if command == [f"{OS_ID}-center", "--startup-repair"]:
+            return self.launch("startup-repair")
         if command == "recovery-media":
             from recovery_media_dialog import RecoveryMedia
             return RecoveryMedia(self, live=LIVE).exec()
@@ -955,6 +969,8 @@ class Center(QWidget):
             self.tabs.setCurrentIndex(SETTINGS_TAB)
         elif type(wanted.get("page")) is int and HOME_TAB <= wanted["page"] <= SETTINGS_TAB:
             self.search.clear(); self.tabs.setCurrentIndex(wanted["page"])
+        if wanted.get("startup_repair") is True:
+            QTimer.singleShot(0, lambda: self.launch("startup-repair"))
         if wanted.get("scan") is not None: self.tabs.setCurrentIndex(SECURITY_TAB); self.start_scan([str(p) for p in wanted["scan"]])
 
     def start_scan(self, paths=None):
@@ -1024,6 +1040,7 @@ def main():
     app.setApplicationName(f"{OS_ID}-center"); app.setDesktopFileName(f"{OS_ID}-center"); app.setWindowIcon(QIcon(f"/usr/share/{OS_ID}/logo.svg"))
     from desktop_experience import requested_section
     wanted = {"section": requested_section(sys.argv[1:]),
+              "startup_repair": "--startup-repair" in sys.argv,
               "page": next((page for word, page in (("--home", HOME_TAB), ("--apps", APPLICATIONS_TAB), ("--security", SECURITY_TAB), ("--attacks", ATTACKS_TAB), ("--repair", REPAIR_TAB), ("--speed", SPEED_TAB)) if word in sys.argv), None),
               "scan": [os.path.abspath(p) for p in sys.argv[sys.argv.index("--scan") + 1:]] if "--scan" in sys.argv else None}
     if hand_over(wanted): return 0
