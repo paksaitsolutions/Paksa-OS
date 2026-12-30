@@ -15,10 +15,30 @@ for f in $(grep -lE "^Exec=(/usr/bin/python3 /usr/lib/)?(paksa|$1)-" /usr/share/
 done
 wait
 [ ! -e "$logs/failed" ] || bad=1
+# Run the same navigation journeys against the installed Ubuntu/Qt payload,
+# as an unprivileged disposable user, before the filesystem is compressed.
+# The suite mocks native launches, diagnostic probes and recovery operations.
+if install -m644 /root/test_usability_journeys.py "$home/"; then
+  if timeout -k 5 90 runuser -u nobody -- env HOME="$home" XDG_RUNTIME_DIR="$home" QT_QPA_PLATFORM=offscreen \
+       XDG_CURRENT_DESKTOP=KDE LC_ALL=C.UTF-8 PAKSA_REQUIRE_QT=1 PAKSA_USABILITY_USR=/usr \
+       PAKSA_USABILITY_OS_ID="$1" PYTHONDONTWRITEBYTECODE=1 dbus-run-session -- \
+       python3 "$home/test_usability_journeys.py" >"$logs/usability" 2>&1 </dev/null; then
+    echo "Installed-payload usability journeys passed"
+  else
+    echo "Installed-payload usability journeys failed"; bad=1
+  fi
+  cat "$logs/usability"
+else
+  echo "Usability journey suite is missing"; bad=1
+fi
 # Cut-off text and windows larger than the screen are only reported: a few pixels must not stop a build.
 layout() { # name program
-  timeout -k 5 110 runuser -u nobody -- env HOME="$home" XDG_RUNTIME_DIR="$home" XDG_CURRENT_DESKTOP=KDE LC_ALL=C.UTF-8 dbus-run-session -- python3 "$home/check-layouts.py" "$1" "$2" 2>&1 </dev/null |
+  local limit=110 code
+  [ "$1" != center ] || limit=240
+  timeout -k 5 "$limit" runuser -u nobody -- env HOME="$home" XDG_RUNTIME_DIR="$home" XDG_CURRENT_DESKTOP=KDE LC_ALL=C.UTF-8 dbus-run-session -- python3 "$home/check-layouts.py" "$1" "$2" 2>&1 </dev/null |
     sed -n 's/^LAYOUT:/::warning::Layout:/p; /layouts looked at/p; /^[A-Za-z]*Error/p'
+  code=${PIPESTATUS[0]}
+  [ "$code" = 0 ] || echo "::warning::Layout review for $1 exited $code; inspect its reported issues (not a runtime usability pass)."
 }
 if [ -e /root/check-layouts.py ]; then
   install -m644 /root/check-layouts.py "$home/"; n2=0

@@ -495,6 +495,12 @@ class Center(QWidget):
 
     def found(self, text):
         """[(icon, title, text, button, command)] for what was typed. What can be on or off comes from its check, so that the button is right."""
+        from desktop_experience import setting_search_result
+        # A literal Settings label must lead to that very setting, including a
+        # clear unavailable state, never a similar but different fuzzy action.
+        exact = setting_search_result(text, LIVE, shutil.which)
+        if exact is not None:
+            return [exact]
         import catalogue
         if self.others is None: self.others = catalogue.others()
         states = {"safe-dns-on": check_safe_dns, "usb-lock-on": check_usb, "camera-off": check_camera, "camera-on": check_camera, "firewall-on": check_firewall, "powerprofilesctl": check_power}

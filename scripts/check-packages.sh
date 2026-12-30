@@ -68,4 +68,7 @@ for p in (root / "desktop/usr/lib/systemd/system").glob(f"{os_id}-*.service"):
         if not (root / "desktop" / entry.lstrip("/")).is_file():
             raise SystemExit(f"Missing service executable: {entry}")
 PY
+echo "Checking cross-feature usability in the extracted desktop payload"
+PAKSA_USABILITY_USR="$t/desktop/usr" PAKSA_USABILITY_OS_ID="$OS_ID" PYTHONDONTWRITEBYTECODE=1 \
+  python3 "$ROOT/tests/test_usability_journeys.py"
 echo "Debian package payloads verified; no packages were installed."

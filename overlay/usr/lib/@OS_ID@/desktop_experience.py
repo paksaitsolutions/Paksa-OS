@@ -83,6 +83,28 @@ def section_rows(section="", live=False):
         for key, name, rows in SECTIONS if not section or key == section)
 
 
+def setting_search_result(text, live=False, available=None):
+    """Match the displayed Settings label exactly; do not guess another action.
+
+    Return a non-launchable row for installed-only or unavailable tools. This
+    keeps an exact query from falling through to a different fuzzy result.
+    """
+    if not isinstance(text, str) or len(text) > 200:
+        return None
+    query = " ".join(text.casefold().split())
+    for key, _name, actions in SECTIONS:
+        for icon, title, description, action in actions:
+            if query != " ".join(title.casefold().split()):
+                continue
+            if not any(row[1] == title for row in section_rows(key, live)[0][2]):
+                return icon, title, description + " This setting is available after installation.", None, None
+            command = list(action) if isinstance(action, tuple) else action
+            if isinstance(command, list) and available is not None and not available(command[0]):
+                return icon, title, description + " This tool is not currently installed.", None, None
+            return icon, title, description, "Open", command
+    return None
+
+
 def reboot_message(required, live=False):
     if live:
         return "You are trying Paksa OS in a live session. Install before configuring system updates."

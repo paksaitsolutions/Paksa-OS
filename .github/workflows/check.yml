@@ -12,11 +12,13 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - run: sudo apt-get update -q && sudo apt-get install -y -q shellcheck python3-yaml python3-pyflakes python3-cryptography librsvg2-bin imagemagick fonts-inter python3-markdown python3-pypdf python3-openpyxl python3-docx restic
+      - run: sudo apt-get update -q && sudo apt-get install -y -q shellcheck python3-yaml python3-pyflakes python3-cryptography librsvg2-bin imagemagick fonts-inter python3-markdown python3-pypdf python3-openpyxl python3-docx restic python3-pyqt6
       - run: python3 tests/test_guard_log_integrity.py
       - run: python3 tests/test_local_assistance.py
       - run: python3 tests/test_system_assistant.py
       - run: python3 tests/test_file_explorer.py
+      - name: Cross-feature usability journeys (real Qt widgets)
+        run: PAKSA_REQUIRE_QT=1 QT_QPA_PLATFORM=offscreen python3 tests/test_usability_journeys.py
       - run: python3 tests/test_knowledge_library.py
       - run: python3 tests/test_script_review.py
       - run: python3 tests/test_local_provider.py
@@ -48,4 +50,4 @@ jobs:
       - run: python3 services/paksa-log-collector/tests/test_mtls_integration.py
       - run: scripts/check.sh --packages
       - run: scripts/package.sh
-      - run: scripts/check-packages.sh
+      - run: PAKSA_REQUIRE_QT=1 QT_QPA_PLATFORM=offscreen scripts/check-packages.sh
