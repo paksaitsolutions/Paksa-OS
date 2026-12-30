@@ -156,7 +156,7 @@ class RecoveryDialogTests(unittest.TestCase):
         dialog = RecoveryCenter(None, live=True)
         self.await_results(dialog)
         self.assertIn("Not checked", dialog.report.toPlainText())
-        self.assertEqual([button.text() for button in dialog.actions], ["Guided Offline Recovery"])
+        self.assertEqual([button.text() for button in dialog.actions], ["Guided Offline Recovery", "Secure System Reset and Rollback"])
         dialog.choose(["timeshift-launcher"])
         self.assertIsNone(dialog.target)
         dialog.actions[0].click()

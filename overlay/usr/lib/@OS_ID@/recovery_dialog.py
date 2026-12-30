@@ -46,6 +46,7 @@ class RecoveryCenter(QDialog):
                       ("Software Diagnostics", [f"{OS_ID}-jobs", "--page", "Software Diagnostics"]),
                       ("Secure Startup Repair", "startup-repair"),
                       ("Guided Offline Recovery", "offline-recovery"),
+                      ("Secure System Reset and Rollback", "secure-reset"),
                       ("Startup Diagnostics", [f"{OS_ID}-jobs", "--page", "Startup Diagnostics"]),
                       ("Check and repair", "repair"),
                       ("Review updates", ["plasma-discover", "--mode", "update"]),
@@ -62,6 +63,10 @@ class RecoveryCenter(QDialog):
             button = QPushButton("Guided Offline Recovery")
             button.clicked.connect(lambda: self.choose("offline-recovery"))
             grid.addWidget(button, 0, 0)
+            self.actions.append(button)
+            button = QPushButton("Secure System Reset and Rollback")
+            button.clicked.connect(lambda: self.choose("secure-reset"))
+            grid.addWidget(button, 0, 1)
             self.actions.append(button)
         layout.addLayout(grid)
         self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
@@ -96,7 +101,7 @@ class RecoveryCenter(QDialog):
             button.setEnabled(True)
 
     def choose(self, command):
-        if self.worker is None and (not self.live or command == "offline-recovery"):
+        if self.worker is None and (not self.live or command in ("offline-recovery", "secure-reset")):
             self.target = command
             self.accept()
 
