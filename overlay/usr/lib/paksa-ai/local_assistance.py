@@ -4,7 +4,7 @@ import re
 import stat
 
 FOLDER_ALIASES = {
-    "downloads": "Downloads", "download": "Downloads", "documents": "Documents",
+    "home": "Home", "downloads": "Downloads", "download": "Downloads", "documents": "Documents",
     "document": "Documents", "desktop": "Desktop", "pictures": "Pictures",
     "photos": "Pictures", "music": "Music", "videos": "Videos",
 }
@@ -61,7 +61,7 @@ def interpret_local_request(text):
     command = COMMAND_ALIASES.get(command, command)
     if command in SUPPORTED:
         return {"kind": "command", "command": command}
-    folder = re.fullmatch(r"(?:open|show|go to|browse) (?:my )?(downloads|download|documents|document|desktop|pictures|photos|music|videos)(?: folder)?", command)
+    folder = re.fullmatch(r"(?:open|show|go to|browse) (?:my )?(home|downloads|download|documents|document|desktop|pictures|photos|music|videos)(?: folder)?", command)
     if folder:
         return {"kind": "folder", "folder": FOLDER_ALIASES[folder.group(1)]}
     patterns = (
@@ -190,7 +190,7 @@ def local_help_text():
         "• Questions about anything: “Choose an AI” at the top can install an AI that runs on this computer. No account, and nothing leaves it.\n"
         "• Computer and network: “show my computer status”, “network status”, “turn on Wi-Fi”.\n"
         "• Desktop controls: “make it louder”, “mute”, “make screen brighter”, “lock my PC”.\n"
-        "• Folders: “open my Downloads”, “open Documents” or “open Desktop”.\n"
+        "• Folders: “open my Downloads”, “open Documents” or “open Desktop” opens your configured folder after approval. Say “open file quick access” for the folder hub.\n"
         "• File search: “find files named invoice” or “search my files for report”. Searches names only inside your home folder; hidden folders and symbolic links are skipped.\n"
         "• System assistant: say “system assistant” or “help with recovery” for local, approval-based navigation to existing system tools.\n"
         "• Maintenance: “check for updates” (read-only) or “open Software Center” to review them.\n"

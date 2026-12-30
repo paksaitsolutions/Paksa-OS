@@ -62,8 +62,8 @@ class DesktopExperienceTests(unittest.TestCase):
         for name in actions:
             command = c["Desktop Action " + name]["Exec"].split()
             self.assertEqual(command[0], "@OS_ID@-center")
-            self.assertIn(command[1], set(M.ROUTES) | {"--apps", "--security", "--speed"})
-        self.assertEqual(len(actions), 9)
+            self.assertIn(command[1], set(M.ROUTES) | {"--apps", "--security", "--speed", "--file-explorer"})
+        self.assertEqual(len(actions), 10)
         c = configparser.ConfigParser(interpolation=None)
         c.read(OVERLAY / "share/applications/@OS_ID@-settings.desktop")
         self.assertEqual(c["Desktop Entry"]["Exec"], "@OS_ID@-center --settings")

@@ -25,6 +25,7 @@ import urllib.request
 
 from check_up import answer as check_up_answer, wanted_checks
 from system_assistant import review_hint, system_guidance
+from folder_locations import folder_approval, folder_command
 from local_assistance import explain_local_error, interpret_local_request, local_help_text, productivity_openers, search_home
 from knowledge_library import build_selected_context, load_library, make_record, save_library
 from script_review import format_script_report, review_script_file
@@ -2338,7 +2339,7 @@ class SpeechWorker(QThread):
 
 LOCAL_APPS = {
     'browser': ['firefox'], 'firefox': ['firefox'],
-    'files': ['dolphin'], 'file manager': ['dolphin'],
+    'files': ['dolphin'], 'file manager': ['dolphin'], 'file quick access': [f'{OS_ID}-center', '--file-explorer'],
     'terminal': ['konsole'], 'console': ['konsole'],
     'text editor': ['kate'], 'kate': ['kate'],
     'calculator': ['kcalc'], 'settings': ['systemsettings'],
@@ -2746,17 +2747,18 @@ def handle_local_command(text, approved=False):
         except (OSError, ValueError) as exc:
             return True, 'File search could not finish: ' + explain_local_error(exc)
     if intent and intent['kind'] == 'folder':
-        folder = os.path.join(os.path.expanduser('~'), intent['folder'])
-        if not os.path.isdir(folder):
-            return True, 'Your ' + intent['folder'] + ' folder does not exist yet. You can create it with File tools, or choose another folder.'
-        opener = shutil.which('gio') or shutil.which('xdg-open')
+        if not approved:
+            return refused
+        command = folder_command(intent['folder'].casefold())
+        if not command:
+            return True, 'Your configured ' + intent['folder'] + ' location is unavailable. Open File Explorer Quick Access to review locations.'
+        opener = shutil.which(command[0])
         if not opener:
-            return True, 'The desktop folder opener is unavailable. Check that the KDE desktop utilities are installed.'
+            return True, 'File Explorer is unavailable because Dolphin is not installed.'
         try:
-            arguments = [opener, 'open', folder] if os.path.basename(opener) == 'gio' else [opener, folder]
-            subprocess.Popen(arguments, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            subprocess.Popen([opener, *command[1:]], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL, start_new_session=True)
-            return True, 'Opened your ' + intent['folder'] + ' folder.'
+            return True, 'Requested your configured ' + intent['folder'] + ' folder in Dolphin. Dolphin checks the location and access.'
         except OSError as exc:
             return True, 'Could not open your folder: ' + explain_local_error(exc)
     command = intent['command'] if intent and intent['kind'] == 'command' else re.sub(r'\s+', ' ', text.strip().lower())
@@ -2894,7 +2896,7 @@ def handle_local_command(text, approved=False):
                 [executable] + action[1:], stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
             )
-            if app_name in SYSTEM_TOOL_APPS:
+            if app_name in SYSTEM_TOOL_APPS or app_name == 'file quick access':
                 return True, 'Requested ' + app_name + '. Review the tool before choosing any further action; no repair or change was authorized.'
             return True, 'Opened ' + app_name + '.'
         except OSError as exc:
@@ -2979,7 +2981,7 @@ def build_local_action_request(text):
                 'version': 1, 'action_id': 'app.launch',
                 'title': 'Open ' + app_name,
                 'impact': ('Opens the existing ' + app_name + ' review screen only. Any further operation requires its normal controls.'
-                           if app_name in SYSTEM_TOOL_APPS else 'Starts the allowlisted desktop application: ' + app_name + '.'),
+                           if app_name in SYSTEM_TOOL_APPS or app_name == 'file quick access' else 'Starts the allowlisted desktop application: ' + app_name + '.'),
             }
     notification = re.fullmatch(
         r'(?:notify me|show notification|send notification)\s+(.+)',
@@ -5618,7 +5620,10 @@ class MainWindow(QMainWindow):
         # "disable wifi" and "please mute" are other words for the same actions, and need the same approval
         intent = None if planning else interpret_local_request(prompt)
         spoken = intent['command'] if intent and intent['kind'] == 'command' else prompt
-        action_request = None if planning or (intent and intent['kind'] != 'command') else build_local_action_request(spoken)
+        if not planning and intent and intent['kind'] == 'folder':
+            action_request = folder_approval(intent['folder'])
+        else:
+            action_request = None if planning or (intent and intent['kind'] != 'command') else build_local_action_request(spoken)
         analyze_guard = not planning and re.sub(r'\s+', ' ', prompt.strip().lower()) in ('analyze security alerts', 'analyze paksa guard alerts', 'explain security alerts')
         security_context = _format_paksa_guard_alerts() if analyze_guard else ''
         if action_request:

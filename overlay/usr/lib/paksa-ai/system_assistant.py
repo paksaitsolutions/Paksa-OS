@@ -36,7 +36,7 @@ TOPICS = {
     "storage": (
         "Disk space and files",
         ("storage", "disk space", "large files", "cleanup"),
-        "Storage Analyzer helps identify large files and duplicates. Review the exact files before choosing any cleanup. "
+        "Storage Analyzer helps identify large files and duplicates. Say “open file quick access” for your configured folders and native file tools. Review the exact files before choosing any cleanup. "
         "Keep backups and use Trash for recoverable deletion; the assistant will not delete files for you from this guide. "
         "If the disk is reporting errors, prioritize a tested backup rather than cleanup.",
         "open storage analyzer",
