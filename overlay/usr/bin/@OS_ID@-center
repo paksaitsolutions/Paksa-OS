@@ -506,6 +506,10 @@ class Center(QWidget):
             if check: rows += [r for r in [self.results.get(CHECKS.index(check))] if r]; continue
             if LIVE and isinstance(command, list) and not shutil.which(command[0]): continue
             rows.append((icon, name, how, "Turn on" if command == "protect" else "Scan" if command == "scan" else "Open", command))
+        from folder_locations import folder_search_result
+        shortcut = folder_search_result(text)
+        if shortcut:
+            rows.insert(0, shortcut)
         rows += live; seen = set()
         return [r for r in rows if not (r[1] in seen or seen.add(r[1]))][:14]
 
@@ -577,7 +581,34 @@ class Center(QWidget):
         def done(result): self.show_faults({**self.faults, **result[1]} if result else None, (part, result[0]) if result else None)
         self.repairing = Task(work, self); self.repairing.done.connect(done); self.repairing.start()
 
+    def file_explorer(self, desktop=False):
+        from file_explorer_dialog import FileExplorer
+        active = getattr(self, "_file_explorer_dialog", None)
+        if active is not None:
+            active.select_page(desktop)
+            active.raise_(); active.activateWindow()
+            return
+        dialog = self._file_explorer_dialog = FileExplorer(self, desktop=desktop, live=LIVE)
+        try:
+            dialog.exec()
+            target = dialog.target
+        finally:
+            self._file_explorer_dialog = None
+            dialog.deleteLater()
+        if target is not None:
+            return self.launch(target)
+
     def launch(self, command):
+        if command == "file-quick-access":
+            return self.file_explorer()
+        if isinstance(command, str) and command.startswith("folder:"):
+            from folder_locations import folder_command
+            target = folder_command(command.removeprefix("folder:"))
+            if target is None:
+                return QMessageBox.information(self, OS_NAME, "This configured folder location is unavailable. Open File Explorer Quick Access to review locations.")
+            return self.launch(list(target))
+        if command == "desktop-guide":
+            return self.file_explorer(desktop=True)
         if command == "secure-reset":
             from reset_recovery_dialog import ResetRecovery
             dialog = ResetRecovery(self, live=LIVE)
@@ -769,6 +800,7 @@ class Center(QWidget):
         self.overview["backup"].setVisible(not LIVE); box.addWidget(glance)
         groups = [("START HERE", [
             ("system-file-manager", "Open my files", ["dolphin", os.path.expanduser("~")]),
+            ("folder-favorites", "Quick Access", "file-quick-access"),
             ("preferences-system", "Computer settings", "settings"),
             ("speedometer", "Speed and startup", "speed"),
             ("firefox", "Browse the web", ["firefox"]),
@@ -930,7 +962,7 @@ class Center(QWidget):
         title = self.heading("Make this computer yours"); box.addWidget(title)
         box.addWidget(self.about("Start with your network, display and apps, then review your protections and backups. You can do these in any order, or later."))
         shortcuts = QHBoxLayout()
-        for label, section in (("Connect devices", "network"), ("Personalize", "desktop"), ("Get apps", None)):
+        for label, section in (("Connect devices", "network"), ("Personalize", "desktop"), ("Your files", "files"), ("Get apps", None)):
             button = self.second(QPushButton(label)); button.setAccessibleName(label)
             def go(_checked=False, section=section):
                 w.close()
@@ -990,6 +1022,8 @@ class Center(QWidget):
             self.tabs.setCurrentIndex(SETTINGS_TAB)
         elif type(wanted.get("page")) is int and HOME_TAB <= wanted["page"] <= SETTINGS_TAB:
             self.search.clear(); self.tabs.setCurrentIndex(wanted["page"])
+        if wanted.get("file_explorer") is True:
+            QTimer.singleShot(0, lambda: self.launch("file-quick-access"))
         if wanted.get("startup_repair") is True:
             QTimer.singleShot(0, lambda: self.launch("startup-repair"))
         if wanted.get("scan") is not None: self.tabs.setCurrentIndex(SECURITY_TAB); self.start_scan([str(p) for p in wanted["scan"]])
@@ -1062,6 +1096,7 @@ def main():
     from desktop_experience import requested_section
     wanted = {"section": requested_section(sys.argv[1:]),
               "startup_repair": "--startup-repair" in sys.argv,
+              "file_explorer": "--file-explorer" in sys.argv,
               "page": next((page for word, page in (("--home", HOME_TAB), ("--apps", APPLICATIONS_TAB), ("--security", SECURITY_TAB), ("--attacks", ATTACKS_TAB), ("--repair", REPAIR_TAB), ("--speed", SPEED_TAB)) if word in sys.argv), None),
               "scan": [os.path.abspath(p) for p in sys.argv[sys.argv.index("--scan") + 1:]] if "--scan" in sys.argv else None}
     if hand_over(wanted): return 0

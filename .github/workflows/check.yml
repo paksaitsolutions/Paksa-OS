@@ -16,6 +16,7 @@ jobs:
       - run: python3 tests/test_guard_log_integrity.py
       - run: python3 tests/test_local_assistance.py
       - run: python3 tests/test_system_assistant.py
+      - run: python3 tests/test_file_explorer.py
       - run: python3 tests/test_knowledge_library.py
       - run: python3 tests/test_script_review.py
       - run: python3 tests/test_local_provider.py

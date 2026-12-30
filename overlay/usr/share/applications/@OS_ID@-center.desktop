@@ -6,7 +6,7 @@ Exec=@OS_ID@-center
 Icon=@OS_ID@
 Categories=System;
 Keywords=welcome;help;settings;files;speed;performance;startup;security;virus;firewall;update;
-Actions=Settings;Files;Apps;Devices;Updates;Recovery;Notifications;Security;Speed;
+Actions=Settings;Files;QuickAccess;Apps;Devices;Updates;Recovery;Notifications;Security;Speed;
 
 [Desktop Action Security]
 Name=Check security
@@ -52,3 +52,8 @@ Icon=document-save-all
 Name=Notifications
 Exec=@OS_ID@-center --notifications
 Icon=preferences-desktop-notification
+
+[Desktop Action QuickAccess]
+Name=File Explorer Quick Access
+Exec=@OS_ID@-center --file-explorer
+Icon=folder-favorites

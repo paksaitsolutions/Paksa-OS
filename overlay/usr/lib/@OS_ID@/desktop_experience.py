@@ -5,6 +5,7 @@ OS_ID = "@OS_ID@"
 # A fixed action directory. Native KDE tools retain their authentication and policy.
 SECTIONS = (
     ("desktop", "Desktop and appearance", (
+        ("preferences-desktop", "Desktop guide", "Find apps, manage taskbar pins, arrange windows and review keyboard shortcuts.", "desktop-guide"),
         ("preferences-desktop-display", "Display and accessibility", "Change Paksa colors and supported backlight brightness; open font, scaling and screen-reader tools.", "display-controls"),
         ("preferences-desktop-theme-global", "Appearance", "Choose a full desktop theme, including layout and other settings.", ("systemsettings", "kcm_lookandfeel")),
         ("preferences-desktop-display", "Display and scaling", "Arrange screens and adjust resolution and scale.", ("systemsettings", "kcm_kscreen")),
@@ -12,6 +13,7 @@ SECTIONS = (
         ("preferences-desktop-accessibility", "Accessibility", "Make the computer easier to see and operate.", ("systemsettings", "kcm_access")),
     )),
     ("files", "Files and storage", (
+        ("folder-favorites", "File Explorer Quick Access", "Open your configured personal folders and existing file tools.", "file-quick-access"),
         ("system-file-manager", "File Explorer", "Browse folders, search, preview files and use tabs in Dolphin.", ("dolphin",)),
         ("edit-delete", "Recycle bin (Trash)", "Review deleted files or restore them.", ("dolphin", "trash:/")),
         ("drive-harddisk", "Storage usage", "Find large files and duplicates before removing anything.", (f"{OS_ID}-jobs", "--page", "Storage Analyzer")),
