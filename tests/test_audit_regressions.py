@@ -328,7 +328,7 @@ class AttachmentsTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "sandbox unavailable"): ns["_extract_attachment"](str(p), "office")
 
     def test_allowlist_retains_approval_preview(self):
-        ns = functions("usr/lib/paksa-ai/paksa_ai.py", "build_local_action_request", re=__import__("re"), LOCAL_APPS={"browser": ["firefox"]})
+        ns = functions("usr/lib/paksa-ai/paksa_ai.py", "build_local_action_request", re=__import__("re"), LOCAL_APPS={"browser": ["firefox"]}, SYSTEM_TOOL_APPS=frozenset())
         self.assertEqual(ns["build_local_action_request"]("turn on wifi")["action_id"], "network.wifi_on")
         self.assertEqual(ns["build_local_action_request"]("open browser")["action_id"], "app.launch")
         self.assertIsNone(ns["build_local_action_request"]("not an allowlisted action"))
