@@ -3,15 +3,16 @@ import ast, os, re, sys, types, unittest, unittest.mock
 from pathlib import Path
 ROOT = Path(__file__).parents[1]; A = ROOT / "overlay/usr/lib/paksa-ai"; sys.path.insert(0, str(A))
 import local_assistance as local
+from system_assistant import system_guidance
 
 def parts(*names):
     tree = ast.parse((A / "paksa_ai.py").read_text(encoding="utf-8")); calls = []
     space = {"re": re, "OS_ID": "test", "interpret_local_request": local.interpret_local_request, "explain_local_error": local.explain_local_error,
-             "local_help_text": local.local_help_text, "search_home": lambda q: ([], False), "calls": calls, "os": os, "OSError": OSError,
+             "local_help_text": local.local_help_text, "system_guidance": system_guidance, "search_home": lambda q: ([], False), "calls": calls, "os": os, "OSError": OSError,
              "shutil": types.SimpleNamespace(which=lambda name: "/usr/bin/" + name),
              "subprocess": types.SimpleNamespace(Popen=lambda a, **k: calls.append(a), run=lambda a, **k: calls.append(a), DEVNULL=0, PIPE=0, SubprocessError=RuntimeError, TimeoutExpired=TimeoutError),
              "_run_local_command": lambda a, timeout=8: calls.append(a) or ""}
-    body = [n for n in tree.body if getattr(n, "name", None) in names or (isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "LOCAL_APPS")]
+    body = [n for n in tree.body if getattr(n, "name", None) in names or (isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") in ("LOCAL_APPS", "SYSTEM_TOOL_APPS"))]
     exec(compile(ast.Module(body, []), "paksa_ai", "exec"), space); return space
 
 class Approval(unittest.TestCase):

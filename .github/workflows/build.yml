@@ -2,7 +2,7 @@
 name: Build ISO
 on:
   push:
-    branches: [performance/fast-friendly, usability/paksa-personalization, usability/paksa-device-manager, usability/paksa-recovery-center, usability/paksa-recovery-media, usability/paksa-secure-startup, usability/paksa-offline-recovery, usability/paksa-secure-reset]
+    branches: [performance/fast-friendly, usability/paksa-personalization, usability/paksa-device-manager, usability/paksa-recovery-center, usability/paksa-recovery-media, usability/paksa-secure-startup, usability/paksa-offline-recovery, usability/paksa-secure-reset, usability/paksa-intelligent-system-assistant]
   workflow_dispatch:
     inputs:
       release:

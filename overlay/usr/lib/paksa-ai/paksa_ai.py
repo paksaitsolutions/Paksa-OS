@@ -24,6 +24,7 @@ import urllib.error
 import urllib.request
 
 from check_up import answer as check_up_answer, wanted_checks
+from system_assistant import review_hint, system_guidance
 from local_assistance import explain_local_error, interpret_local_request, local_help_text, productivity_openers, search_home
 from knowledge_library import build_selected_context, load_library, make_record, save_library
 from script_review import format_script_report, review_script_file
@@ -2342,6 +2343,14 @@ LOCAL_APPS = {
     'text editor': ['kate'], 'kate': ['kate'],
     'calculator': ['kcalc'], 'settings': ['systemsettings'],
     'system settings': ['systemsettings'], 'system monitor': ['plasma-systemmonitor'], 'software center': ['plasma-discover'],
+    'device manager': [f'{OS_ID}-jobs', '--page', 'Intelligent Device Manager'],
+    'network diagnostics': [f'{OS_ID}-jobs', '--page', 'Network Diagnostics'],
+    'update settings': [f'{OS_ID}-center', '--updates'],
+    'storage analyzer': [f'{OS_ID}-jobs', '--page', 'Storage Analyzer'],
+    'startup repair': [f'{OS_ID}-center', '--startup-repair'],
+    'recovery settings': [f'{OS_ID}-center', '--recovery'],
+    'paksa settings': [f'{OS_ID}-center', '--settings'],
+    'security center': [f'{OS_ID}-center', '--security'],
     'software': ['plasma-discover'],
     'maintenance': [f'{OS_ID}-jobs'], 'system maintenance': [f'{OS_ID}-jobs'],
     'daily jobs': [f'{OS_ID}-jobs'], 'cleanup': [f'{OS_ID}-jobs'],
@@ -2351,6 +2360,13 @@ LOCAL_APPS = {
     'writer': ['libreoffice', '--writer'], 'spreadsheet': ['libreoffice', '--calc'],
     'email': ['evolution'], 'mail': ['evolution'], 'calendar': ['evolution', '--component=calendar'],
 }
+
+# These app launches are handoffs to existing review screens only. No repair,
+# update, reset, driver installation or other native action is authorized here.
+SYSTEM_TOOL_APPS = frozenset({
+    'device manager', 'network diagnostics', 'update settings', 'storage analyzer',
+    'startup repair', 'recovery settings', 'paksa settings', 'security center',
+})
 
 
 def _run_local_command(arguments, timeout=8):
@@ -2715,6 +2731,9 @@ def handle_local_command(text, approved=False):
     """Only explicit, allowlisted desktop actions; never execute user-provided shell text.
     Without the user's approval, nothing is changed, started or shown."""
     refused = (True, 'This action needs your approval first. Nothing was changed.')
+    guidance = system_guidance(text)
+    if guidance is not None:
+        return True, guidance
     intent = interpret_local_request(text)
     if intent and intent['kind'] == 'search':
         try:
@@ -2875,6 +2894,8 @@ def handle_local_command(text, approved=False):
                 [executable] + action[1:], stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
             )
+            if app_name in SYSTEM_TOOL_APPS:
+                return True, 'Requested ' + app_name + '. Review the tool before choosing any further action; no repair or change was authorized.'
             return True, 'Opened ' + app_name + '.'
         except OSError as exc:
             return True, 'Could not open ' + app_name + ': ' + str(exc)
@@ -2957,7 +2978,8 @@ def build_local_action_request(text):
             return {
                 'version': 1, 'action_id': 'app.launch',
                 'title': 'Open ' + app_name,
-                'impact': 'Starts the allowlisted desktop application: ' + app_name + '.',
+                'impact': ('Opens the existing ' + app_name + ' review screen only. Any further operation requires its normal controls.'
+                           if app_name in SYSTEM_TOOL_APPS else 'Starts the allowlisted desktop application: ' + app_name + '.'),
             }
     notification = re.fullmatch(
         r'(?:notify me|show notification|send notification)\s+(.+)',
@@ -3749,7 +3771,8 @@ class MainWindow(QMainWindow):
                 ('mail-message-new', 'Write an email', 'A short, polite text that you can change', 'Write a short, polite email to … about …', False),
                 ('system-run', 'Automate a job', 'Say it in words: “when a PDF arrives, move it to Documents”', 'When a PDF arrives in Downloads, move it to Documents', False),
                 ('help-about', 'Explain something', 'Any subject, in simple words', 'Explain in simple words: ', False),
-                ('help-contents', 'What can you do?', 'Everything Paksa AI can do on this computer', 'help', True)):
+                ('help-contents', 'System assistant', 'Local guides for devices, updates, storage, security and recovery', 'system assistant', True),
+                ('help-about', 'What can you do?', 'Everything Paksa AI can do on this computer', 'help', True)):
             card = look.Card(icon, title, text)
             card.clicked.connect(lambda _, start=start, send=send: self.use_idea(start, send))
             cards.layout().addWidget(card)
@@ -5561,6 +5584,9 @@ class MainWindow(QMainWindow):
                 self.status.setText('Ready')
                 return
             text = 'The check could not be completed: ' + str(error) if error else result
+            hint = review_hint(wanted)
+            if hint:
+                text += '\n\n' + hint
             self.messages += local_exchange(question, text)
             self.status.setText('Check completed')
             self.append('Paksa AI — Checked on this computer', text)   # may start to read aloud, and says so
@@ -5572,7 +5598,8 @@ class MainWindow(QMainWindow):
         if not prompt or (self.worker and self.worker.isRunning()):
             return
         self.talk.begin()
-        rule, rule_request, not_understood = (None, None, '') if planning else automation_from_words(prompt)
+        guidance = None if planning else system_guidance(prompt)
+        rule, rule_request, not_understood = (None, None, '') if planning or guidance is not None else automation_from_words(prompt)
         if rule:
             _record_local_action_event(rule_request, 'requested')
             approved = approve_local_action_request(self, rule_request)
@@ -5585,7 +5612,7 @@ class MainWindow(QMainWindow):
             self.status.setText('Automation created' if approved and text.startswith('Done') else 'No changes made')
             self.persist_current_session()
             return
-        wanted = [] if planning else wanted_checks(prompt)
+        wanted = [] if planning or guidance is not None else wanted_checks(prompt)
         if wanted:
             return self.check_up(prompt, wanted)
         # "disable wifi" and "please mute" are other words for the same actions, and need the same approval
