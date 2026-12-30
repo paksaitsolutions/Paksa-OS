@@ -3,6 +3,9 @@
 and reports windows larger than the screen, text that is cut off and controls that are squeezed.
 It runs inside the finished system (scripts/try-apps.sh), because it needs our programs, KDE's style and the fonts."""
 import os, runpy, sys
+from contextlib import ExitStack
+from importlib import import_module
+from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt6.QtCore import QEvent, QTimer
 from PyQt6.QtGui import QFont
@@ -67,7 +70,7 @@ def pages(window, title):
 def dialog(self, *_):
     """In place of waiting for an answer: measure the dialog and close it."""
     title = self.windowTitle() or (self.text()[:20] if isinstance(self, QMessageBox) else type(self).__name__)
-    if not isinstance(self, QMessageBox) and title not in seen: seen.add(title); self.show(); settle(); measure(self, title.replace("/", "-"))
+    if not isinstance(self, QMessageBox) and title not in seen: seen.add(title); self.show(); settle(); pages(self, title.replace("/", "-"))
     self.close(); return 0
 
 
@@ -86,12 +89,57 @@ def opener(call, name):
     call.__name__ = name; return call
 
 
+# Measure the new Center dialogs with deterministic, non-mutating fixtures.
+# The normal installed-payload journey suite tests routing separately.
+def center_dialog(window, module, name, suppress=(), live=None):
+    source = import_module(module)
+    cls = getattr(source, name)
+    with ExitStack() as stack:
+        for method in suppress:
+            stack.enter_context(patch.object(cls, method, lambda *_: None))
+        options = {} if live is None else {"live": live}
+        if name == "FileExplorer":
+            options["lookup"] = lambda key: "/home/fixture/Localized documents and photos" if key == "DocumentsLocation" else "/home/fixture"
+            options["available"] = lambda _name: True
+        elif name == "DeviceOverview":
+            stack.enter_context(patch.object(source.backend, "device_details", return_value=[("Computer", "Fixture laptop"), ("Memory", "8 GiB")]))
+        elif name == "RecoveryMedia":
+            stack.enter_context(patch.object(source.backend, "writer_available", return_value=False))
+            stack.enter_context(patch.object(source.backend, "policy_allows_writer", return_value=False))
+        view = cls(window, **options)
+        if live is not None:
+            view.setWindowTitle(view.windowTitle() + (" - live" if live else " - installed"))
+        try:
+            dialog(view)
+        finally:
+            view.deleteLater()
+
+
+CENTER_DIALOGS = (
+    ("control_dialogs", "QuickControls", ("refresh_status",), None),
+    ("control_dialogs", "DeviceOverview", (), None),
+    ("display_dialogs", "DisplayControls", ("refresh_status",), None),
+    ("control_dialogs", "RestartSchedule", ("refresh_status",), False),
+    *((module, name, suppress, live)
+      for module, name, suppress in (
+          ("recovery_dialog", "RecoveryCenter", ("refresh",)),
+          ("startup_repair_dialog", "StartupRepair", ("refresh",)),
+          ("offline_recovery_dialog", "OfflineRecovery", ("refresh",)),
+          ("reset_recovery_dialog", "ResetRecovery", ("refresh",)),
+          ("recovery_media_dialog", "RecoveryMedia", ()),
+          ("file_explorer_dialog", "FileExplorer", ()),
+      ) for live in (False, True)),
+)
+
+
 AI = ["AssistantMemoryDialog", "KnowledgeLibraryDialog", "ConversationHistoryDialog", "ScriptReviewDialog", "LocalActionHistoryDialog", "FileToolsDialog",
       "DesktopWorkflowDialog", "TaskChecklistDialog", "SettingsDialog", "SecurityCheckDialog"]
 RULES = {"web": "filter", "allowed": [], "blocked": [], "limit": True, "minutes": 120, "weekend_minutes": 180, "weekend": [5, 6], "start": "07:00", "end": "20:30", "ask_apps": True}
 OPENERS = {
     "center": [opener(lambda w, g: w.first_steps(), "first steps"),
-               opener(lambda w, g: (w.results.clear(), g.update(can_protect=lambda _: [(k, True) for k in g["PROTECT"]]), w.protect()), "protect")],
+               opener(lambda w, g: (w.results.clear(), g.update(can_protect=lambda _: [(k, True) for k in g["PROTECT"]]), w.protect()), "protect"),
+               *[opener(lambda w, _g, spec=spec: center_dialog(w, *spec), spec[1] + (" live" if spec[3] else ""))
+                 for spec in CENTER_DIALOGS]],
     "ai": [opener(lambda w, g, c=c: g[c](w).exec(), c) for c in AI],
     "family": [opener(lambda w, g: g["Form"](w, "sara", "Sara Khan", RULES, True).exec(), "add"), opener(lambda w, g: g["Form"](w, "sara", "Sara Khan", RULES).exec(), "change")],
     "safe-banking": [opener(lambda w, g: w.edit(None), "add")],

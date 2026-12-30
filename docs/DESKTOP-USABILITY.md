@@ -132,3 +132,18 @@ Exact Center searches such as `Downloads`, `Documents folder` or `open Desktop` 
 Paksa AI uses the same configured-folder resolver for explicit requests such as `open my Downloads`, including `open my Home`. It now requires the existing local action approval before opening a personal folder, without saving the actual resolved path to the action audit or sending it to a cloud provider. The request is a native Dolphin handoff, not proof of a successful open. Say `open file quick access` for the approval-gated hub. No new privilege, shell action, automatic cleanup, file deletion, permission change, disk mount or indexing service has been introduced.
 
 Verification: test bounded folder keys and encoding, localized and relocated paths, Home redirection, missing tools and paths, exact search shortcuts, already-running Center routing, native handoff, AI approval/cancellation and local-only history. Offscreen Qt tests cover the dialog, changed configurations, selection and cancel, and a real Qt configuration lookup in a temporary home. In a disposable installed VM, create non-sensitive test folders with spaces and localized names, verify actual Dolphin launches, test a relocated folder and missing/removable storage, open Trash and restore a sample file, check tab/split views and native safety menus, test launcher/search and the Desktop Guide on both themes and at multiple scaling settings. Repeat in the live session and verify restrictions on a managed device. These interactive checks remain release gates; automated source tests and ISO structure verification do not establish full desktop usability.
+
+## Phase 8: Comprehensive usability verification
+
+The earlier phases already have focused backend, offscreen widget, package and
+ISO structure tests. Phase 8 adds cross-feature navigation journeys against
+source, the extracted Debian payload, and the installed ISO filesystem. Exact
+Settings labels now resolve to their own displayed actions in Center search,
+with no alternative action for unavailable or installed-only settings.
+The expanded advisory layout check exercises the newer Center dialogs in
+the existing screen/font profiles using safe fixtures. See
+[Usability verification](USABILITY-VERIFICATION.md) for the automated gates,
+interactive acceptance matrix and evidence requirements. Actual BIOS/UEFI
+boot, installed/live desktop, accessibility, backup/restore, managed policy,
+and real hardware verification remain distinctly tracked rather than inferred
+from successful offscreen or build checks.

@@ -1,0 +1,317 @@
+"""Cross-feature navigation contracts, exercised in source and the packaged payload.
+
+No native command, provider, service, disk mutation or real recovery is run.
+PAKSA_USABILITY_USR and PAKSA_USABILITY_OS_ID select an extracted/installed
+package tree in a fresh Python process.
+"""
+import ast
+import configparser
+import os
+from pathlib import Path
+import re
+import runpy
+import sys
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock, patch
+from urllib.parse import quote
+
+ROOT = Path(__file__).resolve().parents[1]
+USR = Path(os.environ.get("PAKSA_USABILITY_USR", ROOT / "overlay/usr"))
+OS_ID = os.environ.get("PAKSA_USABILITY_OS_ID", "@OS_ID@")
+LIB = USR / "lib" / OS_ID
+AI = USR / "lib/paksa-ai"
+CENTER = USR / "bin" / (OS_ID + "-center")
+SOURCE = CENTER.read_text()
+TREE = ast.parse(SOURCE)
+sys.path[:0] = [str(LIB), str(AI)]
+import catalogue
+import desktop_experience as desktop
+import folder_locations as folders
+from system_assistant import TOPICS, system_guidance
+
+
+def function(name, env):
+    node = next(n for n in ast.walk(TREE) if isinstance(n, ast.FunctionDef) and n.name == name)
+    exec(compile(ast.Module(body=[node], type_ignores=[]), str(CENTER), "exec"), env)
+    return env[name]
+
+
+def settings_rows(live=False):
+    return [row for _key, _name, rows in desktop.section_rows(live=live) for row in rows]
+
+
+def command_for(action):
+    return list(action) if isinstance(action, tuple) else action
+
+
+def exact_finder(live=False, available=lambda _: True):
+    env = {"LIVE": live, "shutil": SimpleNamespace(which=available)}
+    return function("found", env)
+
+
+class JourneyContracts(unittest.TestCase):
+    def test_all_visible_settings_labels_open_the_same_destination_from_search(self):
+        for live in (False, True):
+            found = exact_finder(live)
+            for icon, title, description, action in settings_rows(live):
+                with self.subTest(live=live, title=title):
+                    # No diagnostic collection or app enumeration on an exact match.
+                    self.assertEqual(found(None, "  " + title.upper().replace(" ", "  ") + "  "),
+                                     [(icon, title, description, "Open", command_for(action))])
+
+    def test_restart_reminder_is_not_restart_scheduler(self):
+        found = exact_finder()
+        self.assertEqual(found(None, "Restart reminder")[0][4], [OS_ID + "-jobs", "--page", "Reminders"])
+        self.assertEqual(found(None, "Schedule a restart")[0][4], "restart-schedule")
+
+    def test_exact_recycle_bin_and_native_file_explorer(self):
+        found = exact_finder()
+        self.assertEqual(found(None, "Recycle bin (Trash)")[0][4], ["dolphin", "trash:/"])
+        self.assertEqual(found(None, "File Explorer")[0][4], ["dolphin"])
+        self.assertEqual(found(None, "File Explorer Quick Access")[0][4], "file-quick-access")
+
+    def test_live_installed_only_search_never_falls_back_to_an_operation(self):
+        found = exact_finder(True)
+        hidden = {row[1] for row in settings_rows()} - {row[1] for row in settings_rows(True)}
+        self.assertEqual(hidden, {"Back up personal files", "System restore points", "Schedule a restart"})
+        for title in hidden:
+            with self.subTest(title=title):
+                result, = found(None, title)
+                self.assertEqual(result[1], title)
+                self.assertIn("after installation", result[2])
+                self.assertEqual(result[3:], (None, None))
+
+    def test_missing_native_tool_has_no_launch_and_no_fuzzy_substitute(self):
+        found = exact_finder(available=lambda _: False)
+        for _icon, title, _description, action in settings_rows():
+            if isinstance(action, tuple):
+                result, = found(None, title)
+                self.assertEqual(result[1], title)
+                self.assertIn("not currently installed", result[2])
+                self.assertEqual(result[3:], (None, None))
+
+    def test_fuzzy_and_folder_navigation_still_work(self):
+        env = {"LIVE": False, "HELPER": "/helper", "CHECKS": [], "WARN": "warn",
+               "shutil": SimpleNamespace(which=lambda _: True)}
+        env.update({key: Mock() for key in ("check_safe_dns", "check_usb", "check_camera",
+                    "check_firewall", "check_power")})
+        found = function("found", env)
+        window = SimpleNamespace(others=[], results={})
+        for query, title, command in (
+            ("dark mode", "Dark or light colours", "display-controls"),
+            ("prnter", "Add a printer", ["systemsettings", "kcm_printer_manager"]),
+            ("Downloads", "Downloads folder", "folder:downloads"),
+            ("open Desktop", "Desktop folder", "folder:desktop"),
+        ):
+            with self.subTest(query=query):
+                rows = found(window, query)
+                self.assertIn((title, command), [(row[1], row[4]) for row in rows[:2]])
+        for query in ("", " ", "welcome to another application", "Schedule a restart; reboot",
+                      "open /etc", None, 7, "x" * 201):
+            self.assertIsNone(desktop.setting_search_result(query))
+
+    def test_keyboard_enter_does_not_launch_mutation_or_unavailable_result(self):
+        open_first = function("open_first", {})
+        for action in (None, ["pkexec", "/helper", "firewall-on"], ["powerprofilesctl", "set", "performance"]):
+            window = SimpleNamespace(first_hit=action, wait=Mock(), open_hit=Mock())
+            window.wait.isActive.return_value = False
+            open_first(window)
+            window.open_hit.assert_not_called()
+        window.first_hit = [OS_ID + "-jobs", "--page", "Reminders"]
+        open_first(window)
+        window.open_hit.assert_called_once_with(window.first_hit)
+
+    def test_all_settings_own_targets_and_jobs_pages_are_packaged(self):
+        jobs = "".join((LIB / (name + "_window.py")).read_text() for name in ("jobs", "checks"))
+        pages = set(re.findall(r'addTab\([^\n]*?"([A-Z][\w &]+)"\)', jobs))
+        for _icon, title, _description, action in settings_rows():
+            with self.subTest(title=title):
+                if isinstance(action, str):
+                    self.assertIn('command == "' + action + '"', SOURCE)
+                elif action[0].startswith(OS_ID + "-"):
+                    self.assertTrue((USR / "bin" / action[0]).is_file())
+                    if action[1:2] == ("--page",):
+                        self.assertIn(action[2], pages)
+                elif action[:1] == ("/usr/bin/python3",):
+                    self.assertTrue((USR / action[1].removeprefix("/usr/")).is_file())
+        for name in ("control_dialogs", "display_dialogs", "recovery_dialog", "recovery_media_dialog",
+                     "startup_repair_dialog", "offline_recovery_dialog", "reset_recovery_dialog",
+                     "file_explorer_dialog"):
+            self.assertTrue((LIB / (name + ".py")).is_file(), name)
+        self.assertTrue((AI / "folder_locations.py").is_file())
+
+    def test_center_desktop_actions_reach_a_known_cli_route(self):
+        config = configparser.ConfigParser(interpolation=None)
+        config.read(USR / "share/applications" / (OS_ID + "-center.desktop"))
+        actions = config["Desktop Entry"]["Actions"].strip(";").split(";")
+        for key in actions:
+            command = config["Desktop Action " + key]["Exec"].split()
+            self.assertEqual(command[0], OS_ID + "-center")
+            self.assertEqual(len(command), 2)
+            route = command[1]
+            self.assertIn(route, set(desktop.ROUTES) | {"--file-explorer", "--apps", "--speed", "--security"})
+            self.assertTrue((USR / "bin" / command[0]).is_file())
+            if route in desktop.ROUTES:
+                self.assertEqual(desktop.requested_section([route]), desktop.ROUTES[route])
+            else:
+                self.assertIn('"' + route + '"', SOURCE)
+
+    def test_system_assistant_guidance_target_resolves_in_packaged_apps(self):
+        ai_source = (AI / "paksa_ai.py").read_text()
+        ai_tree = ast.parse(ai_source)
+        env = {"OS_ID": OS_ID}
+        for node in ai_tree.body:
+            if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "LOCAL_APPS" for t in node.targets):
+                exec(compile(ast.Module(body=[node], type_ignores=[]), str(AI / "paksa_ai.py"), "exec"), env)
+        jobs = "".join((LIB / (name + "_window.py")).read_text() for name in ("jobs", "checks"))
+        pages = set(re.findall(r'addTab\([^\n]*?"([A-Z][\w &]+)"\)', jobs))
+        for title, aliases, _guidance, prompt in TOPICS.values():
+            with self.subTest(title=title):
+                self.assertIn(prompt, system_guidance("help with " + aliases[0]))
+                args = env["LOCAL_APPS"][prompt.removeprefix("open ")]
+                self.assertTrue((USR / "bin" / args[0]).is_file(), args)
+                if args[0] == OS_ID + "-jobs":
+                    self.assertEqual(args[1], "--page")
+                    self.assertIn(args[2], pages)
+                else:
+                    self.assertEqual(args[0], OS_ID + "-center")
+                    self.assertEqual(len(args), 2)
+                    self.assertTrue(args[1] in desktop.ROUTES or args[1] in ("--startup-repair", "--security"))
+        self.assertEqual(env["LOCAL_APPS"]["file quick access"], [OS_ID + "-center", "--file-explorer"])
+
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+try:
+    from PyQt6.QtCore import QSettings, Qt
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QApplication
+except ImportError:
+    if os.environ.get("PAKSA_REQUIRE_QT") == "1":
+        raise
+    QApplication = None
+
+
+@unittest.skipUnless(QApplication is not None, "PyQt6 is required for real widget journeys")
+class WidgetJourneys(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+        module = runpy.run_path(str(CENTER), run_name="_paksa_center_usability")
+        cls.center_class = module["Center"]
+        cls.env = cls.center_class.__init__.__globals__
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.native = Mock()
+        self.native.startDetached.return_value = (True, 42)
+        # Do not start any actual diagnostic worker or invoke a native tool.
+        for method in ("refresh", "show_attacks", "show_applications", "find_faults"):
+            p = patch.object(self.center_class, method)
+            p.start()
+            self.addCleanup(p.stop)
+        globals_patch = patch.dict(self.env, {
+            "LIVE": False,
+            "shutil": SimpleNamespace(which=lambda _: True),
+            "QSettings": lambda *_: QSettings(str(Path(temp.name) / "center.ini"), QSettings.Format.IniFormat),
+            "QProcess": self.native,
+        })
+        globals_patch.start()
+        self.addCleanup(globals_patch.stop)
+        self.window = self.center_class()
+        self.window.others = []
+        self.window.show()
+        self.app.processEvents()
+        self.addCleanup(self.close_window)
+
+    def close_window(self):
+        self.window.wait.stop()
+        self.window.close()
+        self.window.deleteLater()
+        self.app.processEvents()
+
+    def search(self, title):
+        self.window.search.setText(title)
+        self.window.wait.stop()
+        self.window.show_hits()
+        self.app.processEvents()
+
+    def test_settings_card_click_and_search_enter_use_same_native_target(self):
+        self.window.open_at({"section": "updates"})
+        self.assertEqual(self.window.tabs.currentIndex(), self.env["SETTINGS_TAB"])
+        self.assertEqual(self.window.settings_filter.currentData(), "updates")
+        cards = self.window.settings_area.widget().findChildren(self.env["Card"])
+        reminder = next(card for card in cards if card.title.text() == "Restart reminder")
+        self.assertEqual(reminder.button.accessibleName(), "Open: Restart reminder")
+        reminder.button.click()
+        expected = (OS_ID + "-jobs", ["--page", "Reminders"])
+        self.native.startDetached.assert_called_once_with(*expected)
+        self.native.reset_mock()
+        self.search("Restart reminder")
+        QTest.keyClick(self.window.search, Qt.Key.Key_Return)
+        self.native.startDetached.assert_called_once_with(*expected)
+
+    def test_actual_search_renders_unavailable_and_enter_does_nothing(self):
+        self.env["LIVE"] = True
+        self.search("Schedule a restart")
+        card = next(card for card in self.window.hits.widget().findChildren(self.env["Card"])
+                    if card.title.text() == "Schedule a restart")
+        self.assertTrue(card.button.isHidden())
+        self.assertIn("after installation", card.text.text())
+        self.assertIsNone(self.window.first_hit)
+        QTest.keyClick(self.window.search, Qt.Key.Key_Return)
+        self.native.startDetached.assert_not_called()
+        self.env["LIVE"] = False
+        self.env["shutil"].which = lambda _: False
+        self.search("Recycle bin (Trash)")
+        self.assertIsNone(self.window.first_hit)
+        QTest.keyClick(self.window.search, Qt.Key.Key_Return)
+        self.native.startDetached.assert_not_called()
+
+    def test_real_search_dolphin_folder_and_cancelled_quick_access(self):
+        import file_explorer_dialog
+        actual = file_explorer_dialog.FileExplorer
+        def dialog(parent, desktop=False, live=False):
+            return actual(parent, desktop=desktop, live=live, lookup=lambda _: "/home/fixture/My documents",
+                          available=lambda _: True)
+        self.search("Downloads")
+        with patch.object(folders, "_qt_location", return_value="/home/fixture/ڈاؤن لوڈ #1"):
+            QTest.keyClick(self.window.search, Qt.Key.Key_Return)
+        self.native.startDetached.assert_called_once_with(
+            "dolphin", ["file://" + quote("/home/fixture/ڈاؤن لوڈ #1")])
+        self.native.reset_mock()
+        self.search("File Explorer Quick Access")
+        with patch.object(file_explorer_dialog, "FileExplorer", side_effect=dialog), \
+             patch.object(actual, "exec", lambda self: self.reject()):
+            QTest.keyClick(self.window.search, Qt.Key.Key_Return)
+        self.native.startDetached.assert_not_called()
+        self.assertIsNone(self.window._file_explorer_dialog)
+
+    def test_all_recovery_settings_open_the_correct_internal_dialog_without_native_launch(self):
+        # Route to each actual dialog class; construction/exec is mocked because
+        # these dialogs can start asynchronous probes in the constructor.
+        from importlib import import_module
+        routes = (
+            ("Recovery Center", "recovery_dialog", "RecoveryCenter"),
+            ("Secure Startup Repair", "startup_repair_dialog", "StartupRepair"),
+            ("Guided Offline Recovery", "offline_recovery_dialog", "OfflineRecovery"),
+            ("Secure System Reset and Rollback", "reset_recovery_dialog", "ResetRecovery"),
+            ("Create recovery USB", "recovery_media_dialog", "RecoveryMedia"),
+        )
+        for live in (False, True):
+            self.env["LIVE"] = live
+            for label, module, cls in routes:
+                with self.subTest(live=live, label=label):
+                    self.search(label)
+                    instance = Mock(target=None)
+                    with patch.object(import_module(module), cls, return_value=instance) as opener:
+                        QTest.keyClick(self.window.search, Qt.Key.Key_Return)
+                        opener.assert_called_once_with(self.window, live=live)
+                        instance.exec.assert_called_once()
+                    self.native.startDetached.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
