@@ -578,6 +578,15 @@ class Center(QWidget):
         self.repairing = Task(work, self); self.repairing.done.connect(done); self.repairing.start()
 
     def launch(self, command):
+        if command == "offline-recovery":
+            from offline_recovery_dialog import OfflineRecovery
+            dialog = OfflineRecovery(self, live=LIVE)
+            dialog.exec()
+            target = dialog.target
+            dialog.deleteLater()
+            if target is not None:
+                return self.launch(target)
+            return
         if command == "startup-repair":
             from startup_repair_dialog import StartupRepair
             active = getattr(self, "_startup_dialog", None)
@@ -738,9 +747,12 @@ class Center(QWidget):
         except KeyError: name = ""
         hour = datetime.datetime.now().hour; greeting = "Good morning" if 5 <= hour < 12 else "Good afternoon" if 12 <= hour < 18 else "Good evening"
         title = self.heading(f"Welcome to {OS_NAME}" if LIVE else f"{greeting}, {name}" if name else greeting, True); title.setTextFormat(Qt.TextFormat.PlainText); box.addWidget(title)
-        box.addWidget(self.about("Try everything. Nothing changes on this computer until you install it." if LIVE else "This is how your computer is doing.")); box.addSpacing(4)
+        box.addWidget(self.about("Try Paksa from this live session. Disk tools can change storage; protect your files before using them." if LIVE else "This is how your computer is doing.")); box.addSpacing(4)
         self.status = Card(self.launch); box.addWidget(self.status)
         if LIVE: self.status.show_result("system-software-install", f"Install {OS_NAME}", "Like what you see? Put it on this computer. You choose the disk, and are asked before anything is erased.", "Install", ["sudo", "-E", "calamares"]); self.status.icon.show_icon(QIcon(f"/usr/share/{OS_ID}/logo.svg")); self.status.button.setObjectName("main")
+        if LIVE:
+            recovery = Card(self.launch); box.addWidget(recovery)
+            recovery.show_result("drive-harddisk", "Repair an existing computer", "Review disk inventory and recovery guidance without installing Paksa or changing storage.", "Guided Offline Recovery", "offline-recovery")
         self.apps = Card(self.launch); self.apps.hide(); box.addWidget(self.apps)
         glance = QWidget(); em = self.fontMetrics().horizontalAdvance("n"); glance.setLayout(looks.Cards(26 * em)); self.overview = {}
         for key, icon, text, place in (("speed", "speedometer", "Speed", SPEED_TAB), ("attacks", GOOD, "Attacks", ATTACKS_TAB), ("backup", "document-save-all", "Backup", SECURITY_TAB)):
