@@ -1,0 +1,73 @@
+# Builds a test candidate and captures VM screens only. No release/publishing job.
+name: Release candidate verification
+on:
+  push:
+    branches: [usability/paksa-release-candidate]
+permissions:
+  contents: read
+jobs:
+  iso:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Free disk space and prepare evidence
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+          mkdir -p output/rc
+      - name: Install test dependencies
+        run: sudo apt-get update -q && sudo apt-get install -y -q python3-yaml python3-cryptography python3-pypdf python3-openpyxl python3-docx restic python3-pyqt6
+      - name: Full regression and candidate evidence tests
+        run: PAKSA_REQUIRE_QT=1 PYTHONDONTWRITEBYTECODE=1 QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests -v
+      - name: Build and test the installed ISO payload
+        run: sudo ./build.sh
+      - name: Verify checksum and firmware boot structure
+        run: scripts/verify-iso.sh
+      - name: Bind empty human test template to candidate artifact
+        run: |
+          source config/os.conf
+          python3 scripts/rc_validation.py create --iso "output/$OS_ID-$OS_VERSION-amd64.iso" --commit "$GITHUB_SHA" --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --output output/rc/candidate.json
+          python3 scripts/rc_validation.py template --candidate output/rc/candidate.json --output output/rc/validation-template.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: iso
+          path: output/
+          compression-level: 0
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: output/*.iso
+  boot-capture:
+    needs: iso
+    strategy:
+      fail-fast: false
+      matrix:
+        firmware: [bios, uefi]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: iso
+          path: output
+      - name: Install QEMU and firmware
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends qemu-system-x86 qemu-utils ovmf seabios
+      - name: Capture actual ISO boot screens (requires human review)
+        env:
+          FIRMWARE: ${{ matrix.firmware }}
+        run: |
+          source config/os.conf
+          python3 scripts/rc_vm.py capture --firmware "$FIRMWARE" --acceleration tcg --seconds 30,120,360 --iso "output/$OS_ID-$OS_VERSION-amd64.iso" --candidate output/rc/candidate.json --evidence "output/boot-$FIRMWARE"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: boot-evidence-${{ matrix.firmware }}
+          path: output/boot-${{ matrix.firmware }}/
+          if-no-files-found: warn
+          compression-level: 6

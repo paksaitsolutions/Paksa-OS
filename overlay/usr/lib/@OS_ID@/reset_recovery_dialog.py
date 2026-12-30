@@ -1,7 +1,8 @@
 """Backup-first system reset/rollback guide with explicit, fixed native handoffs."""
 from PyQt6.QtCore import QThread, Qt
 from PyQt6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QLineEdit,
-                             QMessageBox, QPlainTextEdit, QPushButton, QVBoxLayout)
+                             QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QFrame, QSizePolicy,
+                             QVBoxLayout, QWidget)
 
 from reset_recovery import CHECKLIST, CONFIRM_WORD, POST_RECOVERY, collect_reset, describe_reset, gate, route_for
 
@@ -27,12 +28,23 @@ class ResetRecovery(QDialog):
         self.action = "reinstall" if live else "rollback"
         self.setWindowTitle("Paksa Secure System Reset and Rollback")
         self.resize(710, 680)
-        layout = QVBoxLayout(self)
+        outer = QVBoxLayout(self)
+        # Preserve readable recovery instructions at low resolution and large
+        # text sizes. Close remains outside the scrollable content.
+        area = QScrollArea()
+        area.setWidgetResizable(True)
+        area.setFrameShape(QFrame.Shape.NoFrame)
+        content = QWidget()
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(0, 0, 0, 0)
+        area.setWidget(content)
+        outer.addWidget(area, 1)
         title = QLabel("Reinstall Paksa from trusted live media" if live else "Prepare a system rollback or reinstall")
         title.setWordWrap(True)
         layout.addWidget(title)
         self.report = QPlainTextEdit()
         self.report.setReadOnly(True)
+        self.report.setMinimumHeight(90)
         self.report.setAccessibleName("Recovery readiness")
         layout.addWidget(self.report, 1)
         self.prepare = QPushButton("Review offline disks" if live else "Open personal backup")
@@ -62,6 +74,7 @@ class ResetRecovery(QDialog):
             self.checks.append(checkbox)
         word = CONFIRM_WORD[self.action]
         label = QLabel(f"Type {word} to confirm you understand the risk:")
+        label.setWordWrap(True)
         layout.addWidget(label)
         self.confirmation = QLineEdit()
         self.confirmation.setAccessibleName(f"Type {word}")
@@ -80,7 +93,10 @@ class ResetRecovery(QDialog):
         layout.addWidget(post)
         self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         self.buttons.rejected.connect(self.reject)
-        layout.addWidget(self.buttons)
+        outer.addWidget(self.buttons)
+        for label in content.findChildren(QLabel):
+            if label.wordWrap():
+                label.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
         self.refresh()
 
     def checks_value(self):

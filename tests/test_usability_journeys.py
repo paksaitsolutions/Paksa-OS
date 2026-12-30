@@ -313,5 +313,125 @@ class WidgetJourneys(unittest.TestCase):
                     self.native.startDetached.assert_not_called()
 
 
+@unittest.skipUnless(QApplication is not None, "PyQt6 is required for responsive layout checks")
+class ResponsiveLayouts(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def show(self, widget, width, height, points):
+        from PyQt6.QtGui import QFont
+        font = QFont(widget.font())
+        font.setPointSize(points)
+        widget.setFont(font)
+        widget.resize(width, height)
+        widget.show()
+        for _ in range(4):
+            QApplication.processEvents()
+
+    def assert_readable(self, widget):
+        from PyQt6.QtWidgets import QLabel, QScrollArea
+        for label in widget.findChildren(QLabel):
+            if label.isVisible() and label.text() and label.wordWrap():
+                self.assertGreaterEqual(label.height() + 2, label.heightForWidth(label.width()), label.text())
+        for area in widget.findChildren(QScrollArea):
+            self.assertEqual(area.horizontalScrollBar().maximum(), 0)
+
+    def ai_class(self, name, **extra):
+        # Exercise the actual Qt class without loading provider/network code,
+        # desktop secrets or any model. The packaged source is used in the ISO.
+        from PyQt6 import QtCore, QtWidgets
+        node = next(n for n in ast.parse((AI / "paksa_ai.py").read_text()).body
+                    if isinstance(n, ast.ClassDef) and n.name == name)
+        env = {**vars(QtCore), **vars(QtWidgets), **extra}
+        exec(compile(ast.Module(body=[node], type_ignores=[]), str(AI / "paksa_ai.py"), "exec"), env)
+        return env[name]
+
+    def test_launcher_grids_keep_long_labels_and_icons_at_normal_and_large_text(self):
+        import look
+        from PyQt6.QtGui import QIcon, QPixmap
+        from PyQt6.QtWidgets import QWidget
+        host = QWidget()
+        self.addCleanup(host.close)
+        host.setStyleSheet(look.style(look.colours(host.palette())))
+        grid = look.Cards(100, 10, 4)
+        host.setLayout(grid)
+        pixmap = QPixmap(28, 28)
+        pixmap.fill(Qt.GlobalColor.blue)
+        tiles = [look.Tile(QIcon(pixmap), title) for title in
+                 ("Everything of mine", "Make a spreadsheet", "Computer settings", "Documents")]
+        for tile in tiles:
+            grid.addWidget(tile)
+        for points in (10, 14):
+            for width in (450, 680, 900):
+                with self.subTest(points=points, width=width):
+                    self.show(host, width, 400, points)
+                    for i, tile in enumerate(tiles):
+                        self.assertGreaterEqual(tile.width() + 1, tile.minimumSizeHint().width(), tile.text())
+                        self.assertGreaterEqual(tile.height() + 1, tile.minimumSizeHint().height(), tile.text())
+                        self.assertTrue(host.rect().contains(tile.geometry()))
+                        for other in tiles[:i]:
+                            self.assertFalse(tile.geometry().intersects(other.geometry()))
+
+    def test_prompt_has_two_visible_lines_and_grows_without_squeezing(self):
+        prompt = self.ai_class("PromptEdit")()
+        self.addCleanup(prompt.close)
+        for points in (10, 14):
+            self.show(prompt, 350, 90, points)
+            prompt.setPlainText("")
+            prompt.grow()
+            QApplication.processEvents()
+            self.assertGreaterEqual(prompt.viewport().height(), 2 * prompt.fontMetrics().lineSpacing())
+            short = prompt.height()
+            prompt.setPlainText("\n".join(["hello"] * 6))
+            prompt.grow()
+            QApplication.processEvents()
+            self.assertGreater(prompt.height(), short)
+            self.assertGreaterEqual(prompt.height(), prompt.minimumSizeHint().height())
+
+    def test_ai_settings_wrap_recommendation_and_keep_actions_visible(self):
+        from PyQt6.QtWidgets import QDialogButtonBox
+        with tempfile.TemporaryDirectory() as temp:
+            settings = QSettings(str(Path(temp) / "ai.ini"), QSettings.Format.IniFormat)
+            cls = self.ai_class("SettingsDialog", QSettings=lambda *_: settings,
+                                DEFAULT_MODEL="example", KEYRING_USERNAME="fixture",
+                                saved_secret=lambda _: "", recommend_local_model=lambda: "a local model for this computer")
+            dialog = cls()
+            try:
+                for points in (10, 14):
+                    self.show(dialog, 580, 420, points)
+                    self.assert_readable(dialog)
+                    button = dialog.refresh_models_button
+                    self.assertGreaterEqual(button.height() + 1, button.minimumSizeHint().height())
+                    self.assertGreaterEqual(button.width() + 1, button.minimumSizeHint().width())
+                    self.assertTrue(dialog.findChild(QDialogButtonBox).isVisible())
+            finally:
+                dialog.close()
+
+    def test_reset_guidance_remains_readable_and_scrollable_on_small_screens(self):
+        from PyQt6.QtWidgets import QLabel, QScrollArea
+        import reset_recovery_dialog as recovery
+        with patch.object(recovery.ResetRecovery, "refresh"):
+            for live in (False, True):
+                dialog = recovery.ResetRecovery(None, live=live)
+                try:
+                    for points in (10, 14):
+                        self.show(dialog, 710, 524, points)
+                        self.assertLessEqual(dialog.height(), 524)
+                        self.assert_readable(dialog)
+                        post = next(label for label in dialog.findChildren(QLabel) if label.text() == recovery.POST_RECOVERY)
+                        area = next(area for area in dialog.findChildren(QScrollArea) if area.widget().isAncestorOf(post))
+                        area.ensureWidgetVisible(post, 0, 0)
+                        QApplication.processEvents()
+                        from PyQt6.QtCore import QPoint, QRect
+                        post_rect = QRect(post.mapTo(area.viewport(), QPoint(0, 0)), post.size())
+                        self.assertTrue(area.viewport().rect().intersects(post_rect))
+                        self.assertTrue(dialog.buttons.isVisible())
+                        self.assertFalse(area.isAncestorOf(dialog.buttons))
+                        self.assertIsNone(dialog.target)
+                finally:
+                    dialog.close()
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

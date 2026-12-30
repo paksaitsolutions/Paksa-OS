@@ -1,28 +1,76 @@
 name: Test on a real computer
-description: Tell us how Paksa OS works on your computer, also when everything is fine.
+description: Record actual Paksa OS results, including failed, blocked and untested features.
 title: "Tested on: "
 body:
   - type: markdown
     attributes:
-      value: "This report is public. Leave out names, passwords, serial numbers and Wi-Fi names. Checklist: https://paksaitsolutions.github.io/Paksa-OS/Test-on-a-Real-Computer"
+      value: "This report is public. Use a spare authorized test machine and fixture data. Never include names, passwords, serial numbers, Wi-Fi names, private paths, keys or raw logs. Do not attach the private validation JSON. Checklist: https://paksaitsolutions.github.io/Paksa-OS/Test-on-a-Real-Computer"
   - type: input
-    attributes: {label: Brand and model of the computer, placeholder: "Example: Lenovo ThinkPad T480"}
+    id: model
+    attributes: {label: Brand and model of the computer, placeholder: "Example: Lenovo ThinkPad T480 (no serial number)"}
     validations: {required: true}
   - type: input
-    attributes: {label: Release, placeholder: "Example: v1.0-20261224.5"}
+    id: release
+    attributes: {label: Release or exact candidate commit, placeholder: "Release version and full commit SHA if known"}
+    validations: {required: true}
+  - type: input
+    id: iso_digest
+    attributes: {label: ISO SHA-256, description: "Copy the 64-character digest from the verified candidate checksum; do not guess."}
+    validations: {required: true}
+  - type: dropdown
+    id: environment
+    attributes:
+      label: Test environment
+      options:
+        - Physical computer
+        - Virtual machine
+    validations: {required: true}
+  - type: dropdown
+    id: firmware
+    attributes:
+      label: Firmware and Secure Boot actually observed
+      options:
+        - BIOS or legacy mode
+        - UEFI with Secure Boot enabled
+        - UEFI with Secure Boot disabled
+        - UEFI but Secure Boot status unknown
+        - Unknown or not tested
+    validations: {required: true}
+  - type: dropdown
+    id: session
+    attributes:
+      label: Session tested
+      options:
+        - Live USB only
+        - Installed Paksa only
+        - Live and installed Paksa
     validations: {required: true}
   - type: checkboxes
+    id: passed
     attributes:
-      label: What worked
+      label: What actually worked (leave untested items unchecked)
       options:
-        - label: Starting from the USB stick with Secure Boot on
-        - label: Screen
-        - label: Wi-Fi
+        - label: Booting the verified ISO or USB to a usable desktop
+        - label: Display and scaling
+        - label: Wi-Fi or wired networking
         - label: Sound
-        - label: Touchpad
+        - label: Keyboard and touchpad
         - label: Camera and microphone
-        - label: Installing with encryption
+        - label: Installing to a spare disk with encryption and restarting
         - label: Sleep and wake up
-        - label: Protections and Backup
+        - label: Paksa Center search and Dolphin
+        - label: Device and firmware inventory
+        - label: Guard and firewall
+        - label: Restoring a disposable file from an independent backup
+        - label: Local AI guidance, launch consent and cancellation
   - type: textarea
-    attributes: {label: What did not work, description: "What did you do, what happened, and what did you expect?"}
+    id: failures
+    attributes: {label: Failed or blocked checks, description: "What did you do, observe, and expect? Write None only when none actually failed or were blocked."}
+    validations: {required: true}
+  - type: textarea
+    id: untested
+    attributes: {label: Not tested or not applicable, description: "List devices or journeys you did not test, including missing peripherals. An unchecked item is not a pass."}
+    validations: {required: true}
+  - type: textarea
+    id: notes
+    attributes: {label: Additional sanitized observations, description: "Include test date, locale, theme, display scale or performance conditions where useful. Security vulnerabilities should use SECURITY.md rather than a public issue."}

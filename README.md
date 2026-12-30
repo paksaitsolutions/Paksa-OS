@@ -369,6 +369,19 @@ Test the ISO with QEMU/OVMF:
 ./run-vm.sh
 ```
 
+Test a separate temporary BIOS or UEFI VM with networking disabled:
+
+```bash
+./run-vm.sh --bios --fresh --offline
+./run-vm.sh --uefi --fresh --offline
+```
+
+The default UEFI test disk is retained; use `--installed` with the matching
+firmware to boot a previously installed disposable persistent test disk
+without the ISO. The launcher checks the ISO checksum before attaching it.
+See [Release candidate and hardware validation](docs/RELEASE-CANDIDATE.md)
+for exact-artifact evidence, VM capture review and physical hardware tests.
+
 Do not test system-wide package installation on a production workstation. Use a disposable VM.
 
 ## How the system is assembled

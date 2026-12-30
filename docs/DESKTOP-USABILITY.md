@@ -147,3 +147,15 @@ interactive acceptance matrix and evidence requirements. Actual BIOS/UEFI
 boot, installed/live desktop, accessibility, backup/restore, managed policy,
 and real hardware verification remain distinctly tracked rather than inferred
 from successful offscreen or build checks.
+
+## Phase 9: Release candidate and real hardware validation
+
+The dedicated artifact-only candidate workflow extends the existing ISO
+checks with BIOS and UEFI QEMU screen captures and a candidate-bound
+validation template. The existing VM launcher now supports verified,
+separate BIOS/UEFI tests and fresh offline sessions; persistent installations
+can boot again without the ISO. See [Release candidate and hardware
+validation](RELEASE-CANDIDATE.md). Firmware captures require human visual
+review, and physical, installer, Secure Boot, security, recovery and
+accessibility outcomes must be actually observed. No public release is
+authorized by these checks alone.

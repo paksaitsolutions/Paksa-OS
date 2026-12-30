@@ -37,14 +37,14 @@ import private_voice
 import look
 from chat_view import Attached, Transcript
 import keyring
-from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, QPoint, QProcess, QRect, QSettings, QSize, QThread, QTimer, Qt, QUrl, pyqtSignal, pyqtSlot
+from PyQt6.QtCore import QBuffer, QByteArray, QEvent, QIODevice, QPoint, QProcess, QRect, QSettings, QSize, QThread, QTimer, Qt, QUrl, pyqtSignal, pyqtSlot
 from PyQt6.QtDBus import QDBusConnection, QDBusInterface, QDBusMessage
 from PyQt6.QtGui import QAction, QActionGroup, QColor, QDesktopServices, QIcon, QImageReader, QKeySequence, QPixmap
 from PyQt6.QtWidgets import (
     QApplication, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout,
     QFileDialog, QLabel, QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit,
     QPushButton, QVBoxLayout, QWidget, QComboBox, QTextEdit, QCheckBox, QInputDialog, QProgressDialog,
-    QLayout, QListWidget, QListWidgetItem, QMenu, QToolButton, QFrame, QScrollArea, QStackedWidget
+    QLayout, QListWidget, QListWidgetItem, QMenu, QToolButton, QFrame, QScrollArea, QStackedWidget, QSizePolicy
 )
 import websocket
 import jwt
@@ -1661,6 +1661,7 @@ class SettingsDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle('Paksa AI settings')
         self.setMinimumWidth(520)
+        self.resize(580, 450)
         settings = QSettings('PaksaIT', 'PaksaAI')
         self.provider = QComboBox()
         self.provider.addItem('Cloud — OpenAI / ChatGPT', 'cloud')
@@ -1689,8 +1690,6 @@ class SettingsDialog(QDialog):
         form.addRow('OpenAI cloud model', self.model)
         form.addRow('Personal API key', self.api_key)
         form.addRow('Local Ollama model', self.local_model)
-        form.addRow('', self.refresh_models_button)
-        form.addRow('', self.recommendation)
         note = QLabel(
             'The private AI needs no account and sends nothing anywhere: install it with the button at the top right. '
             'Cloud requests use your eligible ChatGPT sign-in or personal OpenAI API key. '
@@ -1701,9 +1700,24 @@ class SettingsDialog(QDialog):
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
+        # Give long controls and wrapping instructions their full preferred
+        # height; scroll the form on short screens while Save/Cancel stay visible.
+        for label in (self.recommendation, note):
+            label.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
+        area = QScrollArea()
+        area.setWidgetResizable(True)
+        area.setFrameShape(QFrame.Shape.NoFrame)
+        content = QWidget()
+        body = QVBoxLayout(content)
+        body.setContentsMargins(0, 0, 0, 0)
+        body.addLayout(form)
+        body.addWidget(self.refresh_models_button)
+        body.addWidget(self.recommendation)
+        body.addWidget(note)
+        body.addStretch(1)
+        area.setWidget(content)
         layout = QVBoxLayout(self)
-        layout.addLayout(form)
-        layout.addWidget(note)
+        layout.addWidget(area, 1)
         layout.addWidget(buttons)
 
     def refresh_local_models(self):
@@ -3250,10 +3264,22 @@ class PromptEdit(QPlainTextEdit):
             return
         super().keyPressEvent(event)
 
+    def minimumSizeHint(self):
+        # QAbstractScrollArea's generic minimum is for a larger editor; this
+        # composer deliberately starts at two complete, readable lines.
+        return QSize(super().minimumSizeHint().width(), self.fontMetrics().lineSpacing() * 2 + 14)
+
     def grow(self):
         """Two lines, and up to seven for a longer message."""
         lines = max(2, min(7, int(self.document().size().height())))
-        self.setFixedHeight(lines * self.fontMetrics().lineSpacing() + 14)
+        height = max(self.minimumSizeHint().height(), lines * self.fontMetrics().lineSpacing() + 14)
+        if self.minimumHeight() != height:
+            self.setFixedHeight(height)
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.FontChange:
+            self.grow()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
