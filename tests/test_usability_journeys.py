@@ -408,6 +408,64 @@ class ResponsiveLayouts(unittest.TestCase):
             finally:
                 dialog.close()
 
+    def test_ai_privacy_description_reflows_after_resize_and_application_font_change(self):
+        from PyQt6.QtCore import QEvent, QPoint
+        from PyQt6.QtGui import QFont
+        from PyQt6.QtWidgets import QLabel, QDialogButtonBox, QScrollArea
+        original_font = QFont(self.app.font())
+        self.addCleanup(self.app.setFont, original_font)
+        with tempfile.TemporaryDirectory() as temp:
+            settings = QSettings(str(Path(temp) / "ai.ini"), QSettings.Format.IniFormat)
+            cls = self.ai_class("SettingsDialog", QSettings=lambda *_: settings,
+                                DEFAULT_MODEL="example", KEYRING_USERNAME="fixture",
+                                saved_secret=lambda _: "", recommend_local_model=lambda: "a local model for this computer")
+            dialog = cls()
+            try:
+                self.app.setFont(QFont("Inter", 10))
+                dialog.show()
+                note = next(label for label in dialog.findChildren(QLabel)
+                            if label.text().startswith("The private AI needs no account"))
+                area = dialog.findChild(QScrollArea)
+                buttons = dialog.findChild(QDialogButtonBox)
+                def settle():
+                    for _ in range(8):
+                        self.app.sendPostedEvents(None, QEvent.Type.LayoutRequest)
+                        self.app.processEvents()
+                # Match the installed scanner's application-level font change
+                # and 1.4x resize; also exercise short windows and shrinking back.
+                heights = []
+                for points, width, height in ((10, 580, 450), (14, 812, 630),
+                                               (14, 520, 320), (14, 812, 630),
+                                               (10, 580, 450)):
+                    with self.subTest(points=points, width=width, height=height):
+                        self.app.setFont(QFont("Inter", points))
+                        settle()
+                        dialog.resize(width, height)
+                        settle()
+                        self.assert_readable(dialog)
+                        required = note.heightForWidth(note.width())
+                        self.assertGreater(required, 0)
+                        self.assertGreaterEqual(note.height(), required)
+                        heights.append(required)
+                        self.assertEqual(dialog.size().width(), width)
+                        self.assertEqual(dialog.size().height(), height)
+                        self.assertFalse(area.isAncestorOf(buttons))
+                        self.assertTrue(buttons.isVisible())
+                        self.assertTrue(dialog.rect().contains(buttons.geometry()))
+                        # On a short screen the bottom of the privacy text
+                        # must remain reachable using vertical scrolling.
+                        area.verticalScrollBar().setValue(area.verticalScrollBar().maximum())
+                        settle()
+                        bottom = note.mapTo(area.viewport(), QPoint(0, note.height() - 1)).y()
+                        self.assertLess(bottom, area.viewport().height())
+                        self.assertGreaterEqual(bottom, 0)
+                        area.verticalScrollBar().setValue(0)
+                self.assertGreater(heights[2], heights[1])
+                self.assertEqual(heights[1], heights[3])
+                self.assertEqual(heights[0], heights[4])
+            finally:
+                dialog.close()
+
     def test_reset_guidance_remains_readable_and_scrollable_on_small_screens(self):
         from PyQt6.QtWidgets import QLabel, QScrollArea
         import reset_recovery_dialog as recovery
