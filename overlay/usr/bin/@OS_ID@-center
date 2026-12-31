@@ -1036,30 +1036,69 @@ class Center(QWidget):
         return [r for r in (protected if self.results else None, found.get(check_backup), phone, found.get(check_family)) if r]
 
     def first_steps(self):
-        """One short list for the first day. It follows what is done elsewhere, and can be closed at any time."""
-        if self.steps_window: return self.steps_window.raise_()
+        """A resumable, optional review checklist alongside existing security checks."""
+        from desktop_experience import SETUP_KEY, SETUP_TASKS, setup_reviewed, set_setup_reviewed
+        if self.steps_window:
+            self.steps_window.raise_(); self.steps_window.activateWindow(); return
+        # This is the existing first-open marker, not the checklist's completion state.
         self.settings.setValue("first_steps", True)
-        w = self.steps_window = QDialog(self); w.setWindowTitle("First steps"); w.setMinimumWidth(620); w.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        box = QVBoxLayout(w); box.setContentsMargins(24, 20, 24, 16); box.setSpacing(10)
-        title = self.heading("Make this computer yours"); box.addWidget(title)
-        box.addWidget(self.about("Start with your network, display and apps, then review your protections and backups. You can do these in any order, or later."))
-        shortcuts = QHBoxLayout()
-        for label, section in (("Connect devices", "network"), ("Personalize", "desktop"), ("Your files", "files"), ("Get apps", None)):
-            button = self.second(QPushButton(label)); button.setAccessibleName(label)
-            def go(_checked=False, section=section):
-                w.close()
-                self.open_at({"section": section, "page": APPLICATIONS_TAB if section is None else None})
-            button.clicked.connect(go); shortcuts.addWidget(button)
-        box.addLayout(shortcuts)
-        self.step_cards = [Card(self.launch) for _ in self.steps()]
+        w = self.steps_window = QDialog(self); w.setWindowTitle("First steps"); w.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        outer = QVBoxLayout(w); outer.setContentsMargins(12, 12, 12, 12)
+        inner = self.sheet(); box = QVBoxLayout(inner); box.setContentsMargins(12, 8, 12, 8); box.setSpacing(10)
+        outer.addWidget(self.scrolling(inner), 1)
+        box.addWidget(self.heading("Make this computer yours"))
+        box.addWidget(self.about("Review these steps in any order. Mark a step Reviewed yourself when you have looked at it. You can return from Center at any time."))
+        progress = self.heading(""); box.addWidget(progress)
+        reviewed = setup_reviewed(self.settings.value(SETUP_KEY, "", str))
+
+        def update_progress():
+            count = len(setup_reviewed(self.settings.value(SETUP_KEY, "", str)))
+            progress.setText(f"{count} of {len(SETUP_TASKS)} steps reviewed")
+
+        def mark(key, checked):
+            raw = set_setup_reviewed(self.settings.value(SETUP_KEY, "", str), key, checked)
+            self.settings.setValue(SETUP_KEY, raw)
+            update_progress()
+
+        def go(route):
+            w.close()
+            if route in ("file-quick-access", "apps"):
+                self.launch(route)
+            else:
+                self.open_at({"section": route})
+
+        for key, title, description, route in SETUP_TASKS:
+            item = QFrame(); item.setObjectName("card")
+            row = QHBoxLayout(item); row.setContentsMargins(10, 8, 10, 8)
+            words = QVBoxLayout(); words.addWidget(self.heading(title)); words.addWidget(self.about(description)); row.addLayout(words, 1)
+            actions = QVBoxLayout()
+            button = self.second(QPushButton("Open")); button.setAccessibleName("Open: " + title); button.clicked.connect(lambda _, route=route: go(route)); actions.addWidget(button)
+            check = QCheckBox("Reviewed"); check.setAccessibleName("Reviewed: " + title); check.setChecked(key in reviewed)
+            check.toggled.connect(lambda checked, key=key: mark(key, checked)); actions.addWidget(check)
+            row.addLayout(actions); box.addWidget(item)
+        update_progress()
+        box.addWidget(self.heading("Protection and backup status"))
+        self.steps_note = self.about("Checking the computer…"); box.addWidget(self.steps_note)
+        self.step_cards = [Card(self.launch) for _ in range(4)]
         for card in self.step_cards: box.addWidget(card)
-        done = QPushButton("Done"); done.setObjectName("main"); done.clicked.connect(w.close); row = QHBoxLayout(); row.addStretch(1); row.addWidget(done); box.addSpacing(6); box.addLayout(row)
+        box.addStretch(1)
+        done = QPushButton("Close"); done.setObjectName("main"); done.clicked.connect(w.close)
+        row = QHBoxLayout(); row.addStretch(1); row.addWidget(done); outer.addLayout(row)
 
         def closed(*_): self.steps_window, self.step_cards = None, []
-        w.finished.connect(closed); self.show_steps(); w.show()
+        w.finished.connect(closed); self.show_steps()
+        screen = self.screen().availableSize()
+        w.resize(min(720, screen.width() - 32), min(700, screen.height() - 56)); w.show()
 
     def show_steps(self):
-        for card, result in zip(self.step_cards, self.steps()): card.show_result(*result)
+        if not self.step_cards:
+            return
+        results = self.steps()
+        self.steps_note.setVisible(not results)
+        for i, card in enumerate(self.step_cards):
+            card.setVisible(i < len(results))
+            if i < len(results):
+                card.show_result(*results[i])
 
     def event(self, e):
         # Something may have been set up in another window, so look again when coming back.
