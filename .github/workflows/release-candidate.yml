@@ -2,7 +2,7 @@
 name: Release candidate verification
 on:
   push:
-    branches: [usability/paksa-release-candidate, fix/ai-privacy-layout, usability/everyday-settings, usability/favorite-settings, usability/app-store-status, usability/first-steps-guide, usability/phone-integration, usability/accessibility-language, usability/software-compatibility]
+    branches: [usability/paksa-release-candidate, fix/ai-privacy-layout, usability/everyday-settings, usability/favorite-settings, usability/app-store-status, usability/first-steps-guide, usability/phone-integration, usability/accessibility-language, usability/software-compatibility, usability/performance-gaming]
 permissions:
   contents: read
 jobs:
@@ -47,7 +47,7 @@ jobs:
       matrix:
         firmware: [bios, uefi]
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 35
     permissions:
       contents: read
     steps:
@@ -63,7 +63,7 @@ jobs:
           FIRMWARE: ${{ matrix.firmware }}
         run: |
           source config/os.conf
-          python3 scripts/rc_vm.py capture --firmware "$FIRMWARE" --acceleration tcg --seconds 30,120,360 --iso "output/$OS_ID-$OS_VERSION-amd64.iso" --candidate output/rc/candidate.json --evidence "output/boot-$FIRMWARE"
+          python3 scripts/rc_vm.py capture --firmware "$FIRMWARE" --acceleration tcg --seconds 30,120,360,600,900 --iso "output/$OS_ID-$OS_VERSION-amd64.iso" --candidate output/rc/candidate.json --evidence "output/boot-$FIRMWARE"
       - uses: actions/upload-artifact@v7
         if: always()
         with:

@@ -185,6 +185,7 @@ class VMTests(unittest.TestCase):
 
     def test_strict_capture_timing_and_drive_filename_escaping(self):
         self.assertEqual(vm.capture_times("5,30,90"), (5, 30, 90))
+        self.assertEqual(vm.capture_times("30,120,360,600,900"), (30, 120, 360, 600, 900))
         for item in ("0", "5,5", "30,5", "901", "1,x", "5,6,7,8,9,10,11"):
             with self.assertRaises(argparse.ArgumentTypeError):
                 vm.capture_times(item)
@@ -258,6 +259,9 @@ for line in sys.stdin:
         self.assertFalse(result["secure_boot_verified"])
         self.assertEqual(result["qmp_events"], ["RESUME"])
         self.assertEqual(len(result["frames"]), 1)
+        self.assertEqual(result["capture_schedule_seconds"], [0])
+        self.assertEqual(result["memory_mib"], 4096)
+        self.assertEqual(result["vcpus"], 2)
         frame = result["frames"][0]
         self.assertEqual(frame["sha256"], rc.hash_file(evidence / frame["file"]))
         self.assertEqual(rc.load_json(evidence / "capture.json"), result)
