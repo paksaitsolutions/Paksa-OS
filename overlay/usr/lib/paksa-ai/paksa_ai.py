@@ -1662,7 +1662,7 @@ class SettingsDialog(QDialog):
         def __init__(self, text):
             super().__init__(text)
             self.setWordWrap(True)
-            policy = QSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
+            policy = QSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
             policy.setHeightForWidth(True)
             self.setSizePolicy(policy)
 
@@ -1735,6 +1735,10 @@ class SettingsDialog(QDialog):
         # Scroll the form on short screens while Save/Cancel stay visible.
         area = QScrollArea()
         area.setWidgetResizable(True)
+        # Reserve the scrollbar gutter even when the form fits. With wrapped
+        # labels, an as-needed scrollbar can create two self-consistent
+        # layouts at the same window width after a narrow-to-wide resize.
+        area.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
         area.setFrameShape(QFrame.Shape.NoFrame)
         content = QWidget()
         body = QVBoxLayout(content)
