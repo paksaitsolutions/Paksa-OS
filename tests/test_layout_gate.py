@@ -27,7 +27,7 @@ class LayoutGateTests(unittest.TestCase):
                 # Run only the actual shell worker. Replace timeout with a
                 # deterministic fixture; never launch installed applications.
                 env = dict(os.environ, FIXTURE_REPORT=report, FIXTURE_CODE=str(code), logs=temp, home=temp)
-                script = 'timeout() { printf "%s\\n" "$FIXTURE_REPORT"; return "$FIXTURE_CODE"; }\n'
+                script = 'timeout() { printf "%s" "$FIXTURE_REPORT"; echo; return "$FIXTURE_CODE"; }\n'
                 result = subprocess.run(["bash", "-c", script + worker + '\nlayout ai /fixture'],
                                         env=env, capture_output=True, text=True, check=True)
                 self.assertEqual(not (Path(temp) / "layout-failed").exists(), expected)
