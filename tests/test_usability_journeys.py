@@ -438,6 +438,67 @@ class WidgetJourneys(unittest.TestCase):
         window.steps_window.close()
         self.native.startDetached.assert_not_called()
 
+    def test_compatibility_guide_explicit_routes_and_missing_tools(self):
+        w = self.window
+        self.search("Run Windows apps")
+        self.assertEqual(w.first_hit, "compatibility-guide")
+        QTest.keyClick(w.search, Qt.Key.Key_Return)
+        dialog = w.compatibility_window
+        self.assertIsNotNone(dialog)
+        self.native.startDetached.assert_not_called()
+        w.compatibility_choice.setCurrentIndex(w.compatibility_choice.findData("spreadsheets"))
+        self.native.startDetached.assert_not_called()
+        w.compatibility_open.click()
+        self.native.startDetached.assert_called_once_with("localc", [])
+        self.native.reset_mock()
+        w.compatibility_find.click()
+        self.native.startDetached.assert_called_once_with("plasma-discover", ["--search", "LibreOffice Calc"])
+        self.native.reset_mock()
+        w.compatibility_bottles.click()
+        self.native.startDetached.assert_called_once_with("xdg-open", ["appstream://com.usebottles.bottles"])
+        self.native.reset_mock()
+        self.env["shutil"].which = lambda _: False
+        w.compatibility_choice.setCurrentIndex(w.compatibility_choice.findData("video"))
+        self.assertFalse(w.compatibility_open.isEnabled())
+        self.assertFalse(w.compatibility_find.isEnabled())
+        self.native.startDetached.assert_not_called()
+        dialog.close()
+        self.assertIsNone(w.compatibility_window)
+
+    def test_compatibility_inventory_is_explicit_and_handles_closed_dialog(self):
+        w = self.window
+        w.launch("compatibility-guide")
+        with patch.dict(self.env, {"Task": Mock()}) as env:
+            task = env["Task"].return_value
+            env["Task"].assert_not_called()
+            w.compatibility_check.click()
+            env["Task"].assert_called_once()
+            task.start.assert_called_once()
+            self.assertFalse(w.compatibility_check.isEnabled())
+            w.compatibility_check.click()
+            env["Task"].assert_called_once()
+            callback = task.done.connect.call_args.args[0]
+            callback("Wine: Found on PATH")
+            self.assertIn("does not establish", w.compatibility_status.text())
+            self.assertTrue(w.compatibility_check.isEnabled())
+            w.compatibility_check.click()
+            callback = task.done.connect.call_args.args[0]
+            w.compatibility_window.close()
+            callback(None)
+            self.assertIsNone(w._compatibility_task)
+        self.native.startDetached.assert_not_called()
+
+    def test_compatibility_guide_live_mode_does_not_launch_or_probe(self):
+        from PyQt6.QtWidgets import QLabel
+        self.env["LIVE"] = True
+        self.window.launch("compatibility-guide")
+        w = self.window
+        self.assertTrue(any("live media" in label.text() for label in w.compatibility_window.findChildren(QLabel)))
+        self.assertIn("not checked", w.compatibility_status.text())
+        self.assertIsNone(getattr(w, "_compatibility_task", None))
+        self.native.startDetached.assert_not_called()
+        w.compatibility_window.close()
+
     def test_urdu_search_opens_only_explicit_native_destination(self):
         self.search("اردو کی بورڈ")
         self.native.startDetached.assert_not_called()

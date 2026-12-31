@@ -166,6 +166,20 @@ def center_accessibility_guide(window, _scope):
         dialog.close()
 
 
+def center_compatibility_guide(window, _scope):
+    window.compatibility_guide()
+    dialog = window.compatibility_window
+    try:
+        settle()
+        measure(dialog, "Software compatibility guide")
+        window.compatibility_choice.setCurrentIndex(window.compatibility_choice.findData("spreadsheets"))
+        window.compatibility_status.setText("Wine: Not found on PATH\nNative Bottles: Not found on PATH\nFlatpak Bottles: Status unavailable\nDiscover: Found on PATH\nPresence does not establish application compatibility.")
+        settle()
+        measure(dialog, "Software compatibility inventory")
+    finally:
+        dialog.close()
+
+
 CENTER_DIALOGS = (
     ("control_dialogs", "QuickControls", ("refresh_status",), None),
     ("control_dialogs", "DeviceOverview", (), None),
@@ -187,7 +201,7 @@ AI = ["AssistantMemoryDialog", "KnowledgeLibraryDialog", "ConversationHistoryDia
       "DesktopWorkflowDialog", "TaskChecklistDialog", "SettingsDialog", "SecurityCheckDialog"]
 RULES = {"web": "filter", "allowed": [], "blocked": [], "limit": True, "minutes": 120, "weekend_minutes": 180, "weekend": [5, 6], "start": "07:00", "end": "20:30", "ask_apps": True}
 OPENERS = {
-    "center": [center_favorites, center_app_status, center_accessibility_guide, opener(lambda w, g: w.first_steps(), "first steps"), opener(lambda w, g: w.connect_phone(), "phone integration"),
+    "center": [center_favorites, center_app_status, center_accessibility_guide, center_compatibility_guide, opener(lambda w, g: w.first_steps(), "first steps"), opener(lambda w, g: w.connect_phone(), "phone integration"),
                opener(lambda w, g: (w.results.clear(), g.update(can_protect=lambda _: [(k, True) for k in g["PROTECT"]]), w.protect()), "protect"),
                *[opener(lambda w, _g, spec=spec: center_dialog(w, *spec), spec[1] + (" live" if spec[3] else ""))
                  for spec in CENTER_DIALOGS]],
