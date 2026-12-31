@@ -17,6 +17,26 @@ M = SimpleNamespace(**{k: v for k, v in runpy.run_path(str(MODULE_PATH)).items()
 
 
 class DesktopExperienceTests(unittest.TestCase):
+    def test_urdu_search_and_safe_aliases(self):
+        self.assertEqual(M.normalize_setting_query("  كِی  بورڈ "), "کی بورڈ")
+        all_titles = {row[1] for _, _, rows in M.SECTIONS for row in rows}
+        seen = set()
+        for title, aliases in M.URDU_ALIASES.items():
+            self.assertIn(title, all_titles)
+            expected = M.setting_search_result(title)
+            for alias in aliases:
+                normalized = M.normalize_setting_query(alias)
+                self.assertNotIn(normalized, seen)
+                seen.add(normalized)
+                self.assertEqual(M.setting_search_result(alias), expected)
+        self.assertIsNone(M.setting_search_result("اردو کی بورڈ; reboot"))
+        self.assertIsNone(M.setting_search_result("ک" * 201))
+        self.assertIsNone(M.setting_search_result("بیک اپ", live=True)[4])
+        self.assertIsNone(M.setting_search_result("اردو کی بورڈ", available=lambda _: False)[4])
+        rows = M.filter_section_rows("personal", query="اردو کی بورڈ")
+        self.assertEqual([row[1] for _, _, group in rows for row in group], ["Keyboard and languages"])
+        self.assertEqual(M.filter_section_rows("recovery", live=True, query="بیک اپ"), ())
+
     def test_route_allowlist(self):
         self.assertEqual(M.ROUTES, {"--settings": "", "--devices": "network", "--updates": "updates",
                                     "--recovery": "recovery", "--notifications": "apps", "--files": "files"})
