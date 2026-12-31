@@ -234,3 +234,12 @@ available. No new network exception, protocol or privileged operation is added.
 Existing KDE font, scaling, keyboard, locale, shortcut and accessibility controls remain authoritative. The new Center Settings guide opens those controls and the existing Paksa display controls, with local English/Urdu guidance and right-to-left layout inside the guide only. Selecting a guide language never changes system settings or starts a native tool. Fixed Urdu aliases support exact global search and Settings filtering, including Arabic keyboard variants; unavailable and installed-only routes retain existing guards. The guide is not a complete desktop translation or evidence of screen-reader compatibility.
 
 Verification: exercise local alias normalization and route availability, explicit Qt search and guide actions, and both guide languages at every existing layout matrix size. Native Urdu input and locale packages, actual Orca speech/navigation, right-to-left human review, hardware and Secure Boot require separate validation.
+
+
+## Phase 16 — Software compatibility and application migration
+
+Audit: the existing Home/search Windows-app shortcut already linked to Bottles through AppStream; Discover and Flatpak were packaged, the base/optional manifest contained native alternatives, and First Steps already guided backup-first file copying. Neither Wine nor Bottles was in the base/optional manifest. Preserve these existing mechanisms.
+
+The compatibility guide now connects Home, Settings, Search and First Steps to reviewed native alternatives with their limitations, native launchers and Discover search. The fixed Bottles listing is explicitly opened on request; no Windows executable is opened or imported. A bounded local read-only inventory checks PATH and exact Flatpak application IDs only, never executes Wine or Bottles, and cannot establish compatibility. The migration checklist is self-reviewed, not persisted or evidence of successful migration. Existing package/security policy is unchanged.
+
+Verification: source and installed Qt use fixed routes, missing-tool and live-session states, explicit user action, and 12 additional layout measurements for guide and inventory. Real Windows applications/versions, licenses, file formats, macros, plug-ins, actual Flatpak installation, hardware and human migration remain separate validation.
