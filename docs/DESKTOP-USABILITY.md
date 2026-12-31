@@ -159,3 +159,18 @@ validation](RELEASE-CANDIDATE.md). Firmware captures require human visual
 review, and physical, installer, Secure Boot, security, recovery and
 accessibility outcomes must be actually observed. No public release is
 authorized by these checks alone.
+
+## Phase 10: Easier everyday Settings discovery
+
+Center now exposes existing native controls for wallpaper, text size, night light,
+keyboard and typing layouts, mouse, touchpad, region/language, date/time and
+Flatpak app permissions directly in categorized Settings. The full KDE settings
+window is also reachable through Help and assistance. These targets reuse the
+existing Center search catalogue, not new privileged tools. A local, clearable
+Settings filter matches plain words and familiar aliases (for example, trackpad,
+Urdu typing, timezone, background picture). Category and live-session restrictions
+remain in effect; filtering or pressing Enter never launches a tool. Direct
+navigation resets the filter, and a no-match message explains how to recover.
+Native KDE authentication and authorization remain unchanged. Physical device
+behavior, available language packs and actual native module interactions require
+interactive testing on the candidate.
