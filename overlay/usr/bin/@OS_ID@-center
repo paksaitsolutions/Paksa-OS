@@ -674,6 +674,7 @@ class Center(QWidget):
         if command == "home":
             return self.tabs.setCurrentIndex(HOME_TAB)
         if command == "settings":
+            self.settings_query.clear()
             self.settings_filter.setCurrentIndex(self.settings_filter.findData(""))
             return self.tabs.setCurrentIndex(SETTINGS_TAB)
         if command == "apps":
@@ -716,18 +717,24 @@ class Center(QWidget):
         """A single front door for everyday settings, with native tools behind each action."""
         from desktop_experience import SECTIONS
         page = QWidget(); box = QVBoxLayout(page); box.setContentsMargins(24, 20, 24, 16); box.setSpacing(10)
-        box.addWidget(self.heading("Computer settings")); box.addWidget(self.about("Choose a category, or use the search box above. Changes open the appropriate system tool."))
+        box.addWidget(self.heading("Computer settings")); box.addWidget(self.about("Choose a category or filter settings below. Changes open the appropriate system tool."))
+        self.settings_query = QLineEdit(); self.settings_query.setPlaceholderText("Find a setting"); self.settings_query.setAccessibleName("Find a setting"); self.settings_query.setClearButtonEnabled(True); self.settings_query.setMaxLength(200)
+        box.addWidget(self.settings_query)
         self.settings_filter = QComboBox(); self.settings_filter.setAccessibleName("Settings category"); self.settings_filter.addItem("All settings", "")
         for key, name, _rows in SECTIONS: self.settings_filter.addItem(name, key)
         box.addWidget(self.settings_filter)
         self.settings_area = QScrollArea(); self.settings_area.setWidgetResizable(True); self.settings_area.setFrameShape(QFrame.Shape.NoFrame); box.addWidget(self.settings_area, 1)
         self.settings_filter.currentIndexChanged.connect(self.refresh_settings)
+        self.settings_query.textChanged.connect(self.refresh_settings)
         return page  # Populate only when opened, keeping login and startup light.
 
     def refresh_settings(self, *_):
-        from desktop_experience import section_rows, reboot_message
+        from desktop_experience import filter_section_rows, reboot_message
         inner = self.sheet(); box = QVBoxLayout(inner); box.setContentsMargins(0, 4, 0, 8); box.setSpacing(8)
-        for key, name, rows in section_rows(self.settings_filter.currentData(), LIVE):
+        sections = filter_section_rows(self.settings_filter.currentData(), LIVE, self.settings_query.text())
+        if not sections:
+            box.addWidget(self.about("No settings match. Try another word, clear the filter, or choose All settings."))
+        for key, name, rows in sections:
             box.addWidget(self.heading(name))
             if key == "updates": box.addWidget(self.about(reboot_message(os.path.exists("/run/reboot-required"), LIVE)))
             for icon, title, description, action in rows:
@@ -1023,6 +1030,7 @@ class Center(QWidget):
         section = wanted.get("section")
         if isinstance(section, str) and section in SECTION_IDS | {""}:
             self.search.clear(); self.wait.stop(); self.show_hits()
+            self.settings_query.clear()
             self.settings_filter.setCurrentIndex(self.settings_filter.findData(section))
             self.refresh_settings()
             self.tabs.setCurrentIndex(SETTINGS_TAB)
