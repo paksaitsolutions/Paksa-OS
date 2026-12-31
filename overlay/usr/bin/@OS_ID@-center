@@ -78,41 +78,45 @@ def load_application_catalogue(catalogue_path=CATALOGUE_FILE, package_list_path=
 
 
 def application_package_status(package):
-    """Read installed state from dpkg; never install or alter packages."""
+    """Compatibility helper; use the same conservative read-only status parser."""
     if not isinstance(package, str) or not re.fullmatch(r"[a-z0-9][a-z0-9+.-]{0,127}", package):
-        return "Unknown"
-    try:
-        result = subprocess.run(["dpkg-query", "-W", "-f=${db:Status-Status}", "--", package],
-                                capture_output=True, text=True, timeout=5, check=False,
-                                env={**os.environ, "LC_ALL": "C"})
-        return "Installed" if result.returncode == 0 and result.stdout.strip() == "installed" else "Available"
-    except (OSError, subprocess.TimeoutExpired):
         return "Status unavailable"
+    return application_package_statuses([package])[package]
 
 
 def application_package_statuses(packages):
-    """Query the package database once, not once per catalogue card."""
+    """Read local dpkg status; no repository lookup or package mutation."""
     allowed = list(dict.fromkeys(p for p in packages
                                if isinstance(p, str) and re.fullmatch(r"[a-z0-9][a-z0-9+.-]{0,127}", p)))
     if not allowed:
         return {}
+    states = dict.fromkeys(allowed, "Status unavailable")
     try:
         result = subprocess.run(["dpkg-query", "-W", "-f=${Package}\t${db:Status-Status}\n", "--", *allowed],
                                 capture_output=True, text=True, timeout=5, check=False,
-                                env={**os.environ, "LC_ALL": "C"})
+                                env={**os.environ, "LC_ALL": "C"}, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.TimeoutExpired):
-        return dict.fromkeys(allowed, "Status unavailable")
-    # dpkg-query exits 1 when one or more requested packages are not installed.
-    # Other errors cannot be treated as evidence that a package is absent.
-    if result.returncode not in (0, 1) or (result.returncode == 1 and
-            (not result.stderr.strip() or any(not line.startswith("dpkg-query: no packages found matching ")
-                                              for line in result.stderr.splitlines() if line.strip()))):
-        return dict.fromkeys(allowed, "Status unavailable")
-    states = dict.fromkeys(allowed, "Available")
+        return states
+    # Exit 1 can mean named packages are absent, but other errors are not absence.
+    prefix = "dpkg-query: no packages found matching "
+    missing = [line[len(prefix):] for line in result.stderr.splitlines() if line.startswith(prefix)]
+    if result.returncode not in (0, 1) or (result.returncode == 1 and (
+            not missing or any(not line.startswith(prefix) or line[len(prefix):] not in states
+                               for line in result.stderr.splitlines() if line.strip()))):
+        return states
+    if result.returncode == 0 and result.stderr.strip():
+        return states
+    for package in missing:
+        states[package] = "Not installed"
     for line in result.stdout.splitlines():
         package, sep, status = line.partition("\t")
-        if sep and package in states and status == "installed":
-            states[package] = "Installed"
+        if sep and package in states:
+            if status == "installed":
+                states[package] = "Installed"
+            elif status in ("not-installed", "config-files"):
+                states[package] = "Not installed"
+            elif status in ("half-installed", "unpacked", "half-configured", "triggers-awaited", "triggers-pending"):
+                states[package] = "Needs attention"
     return states
 
 
@@ -776,46 +780,79 @@ class Center(QWidget):
             QTimer.singleShot(0, self.refresh_settings)
 
     def applications_page(self):
-        page = QWidget(); box = QVBoxLayout(page); box.setContentsMargins(24, 20, 24, 16); box.setSpacing(10); self.application_entries, self.application_states, self.looking_up = [], {}, None
-        head = QHBoxLayout(); head.addWidget(self.heading("App Store"), 1); self.application_filter = QComboBox(); self.application_filter.addItem("All kinds", ""); self.application_filter.setAccessibleName("Kind of application"); head.addWidget(self.application_filter)
+        page = QWidget(); box = QVBoxLayout(page); box.setContentsMargins(24, 20, 24, 16); box.setSpacing(10)
+        self.application_entries, self.application_states, self.looking_up = [], {}, None
+        self.application_ready = False
+        self.application_error = ""
+        head = QHBoxLayout(); head.addWidget(self.heading("App Store"), 1)
         every = self.second(QPushButton(QIcon.fromTheme("plasmadiscover"), "All apps")); every.setToolTip("Opens Discover, where you can install, update and remove apps"); every.clicked.connect(lambda: self.launch(["plasma-discover"])); head.addWidget(every); box.addLayout(head)
-        box.addWidget(self.about("Browse recommended apps here. Open the full App Store to install, remove or update software."))
-        actions = QHBoxLayout(); self.app_search = QLineEdit(); self.app_search.setPlaceholderText("Search recommended apps"); self.app_search.setAccessibleName("Search recommended apps"); self.app_search.setClearButtonEnabled(True); actions.addWidget(self.app_search, 1)
+        box.addWidget(self.about("Browse recommended apps. Discover handles installation, removal, updates and their progress."))
+        actions = QHBoxLayout(); self.app_search = QLineEdit(); self.app_search.setPlaceholderText("Search recommended apps"); self.app_search.setAccessibleName("Search recommended apps"); self.app_search.setClearButtonEnabled(True); self.app_search.setMaxLength(200); actions.addWidget(self.app_search, 1)
         updates = self.second(QPushButton(QIcon.fromTheme("system-software-update"), "Updates")); updates.clicked.connect(lambda: self.launch(["plasma-discover", "--mode", "update"])); actions.addWidget(updates); box.addLayout(actions)
+        filters = QHBoxLayout()
+        self.application_filter = QComboBox(); self.application_filter.addItem("All kinds", ""); self.application_filter.setAccessibleName("Kind of application"); filters.addWidget(self.application_filter, 1)
+        self.application_status_filter = QComboBox(); self.application_status_filter.setAccessibleName("Installation status")
+        for title in ("All statuses", "Installed", "Not installed", "Needs attention", "Status unavailable"):
+            self.application_status_filter.addItem(title, "" if title == "All statuses" else title)
+        filters.addWidget(self.application_status_filter, 1); box.addLayout(filters)
+        tools = QHBoxLayout()
+        self.application_refresh = self.second(QPushButton("Refresh status")); self.application_refresh.clicked.connect(self.show_applications); tools.addWidget(self.application_refresh)
+        diagnostics = self.second(QPushButton("Software diagnostics")); diagnostics.clicked.connect(lambda: self.launch([f"{OS_ID}-jobs", "--page", "Software Diagnostics"])); tools.addWidget(diagnostics); tools.addStretch(1); box.addLayout(tools)
         self.application_area = QScrollArea(); self.application_area.setWidgetResizable(True); self.application_area.setFrameShape(QFrame.Shape.NoFrame); self.application_area.setObjectName("start"); box.addWidget(self.application_area, 1)
-        self.application_filter.currentIndexChanged.connect(self.filter_applications); self.app_search.textChanged.connect(self.filter_applications); return looks.middle(page, False)
+        self.application_filter.currentIndexChanged.connect(self.filter_applications); self.application_status_filter.currentIndexChanged.connect(self.filter_applications); self.app_search.textChanged.connect(self.filter_applications); return looks.middle(page, False)
 
     def show_applications(self):
-        """Read when the page is opened, so that the window opens faster. What is installed is looked up in the background."""
+        """Refresh local state on entry or request; never change packages."""
         if self.looking_up: return
+        self.application_error = ""
         if not self.application_entries:
             try: self.application_entries = load_application_catalogue()
-            except ValueError as problem: return self.application_area.setWidget(self.sheet(str(problem)))
+            except ValueError as problem:
+                self.application_error = str(problem)
+                self.filter_applications()
+                return
             for category in sorted({entry["category"] for entry in self.application_entries}): self.application_filter.addItem(category.replace("-", " ").capitalize(), category)
-            self.application_area.setWidget(self.sheet("Looking…"))
+        self.application_ready = False
+        self.application_refresh.setEnabled(False)
 
         def known(states):
-            self.looking_up.wait(); self.looking_up = None; states = states or {}
-            if states != self.application_states or not states: self.application_states = states; self.filter_applications()
-        self.looking_up = Task(lambda: application_package_statuses([entry["package_id"] for entry in self.application_entries]), self); self.looking_up.done.connect(known); self.looking_up.start()
+            self.looking_up.wait(); self.looking_up = None
+            self.application_states = states or {}
+            self.application_ready = True
+            self.application_refresh.setEnabled(True)
+            self.filter_applications()
+        self.looking_up = Task(lambda: application_package_statuses([entry["package_id"] for entry in self.application_entries]), self); self.looking_up.done.connect(known)
+        self.filter_applications()
+        self.looking_up.start()
 
     def filter_applications(self, *_):
-        inner = self.sheet(); cards = QVBoxLayout(inner); cards.setContentsMargins(0, 0, 0, 0); cards.setSpacing(8); wanted = self.application_filter.currentData()
+        if self.application_error:
+            return self.application_area.setWidget(self.sheet(self.application_error + " Try Refresh status or open All apps."))
+        if not self.application_ready:
+            return self.application_area.setWidget(self.sheet("Checking local installation status…"))
+        inner = self.sheet(); cards = QVBoxLayout(inner); cards.setContentsMargins(0, 0, 0, 0); cards.setSpacing(8)
+        wanted, status_filter = self.application_filter.currentData(), self.application_status_filter.currentData()
         query = self.app_search.text().strip().casefold(); count = 0
+        cards.addWidget(self.about("Status is from this computer, not a check of repository availability. Refresh after changes in Discover."))
         for entry in self.application_entries:
+            status = self.application_states.get(entry["package_id"], "Status unavailable")
             if wanted and entry["category"] != wanted: continue
+            if status_filter and status != status_filter: continue
             if query and not all(word in " ".join(str(entry.get(k, "")) for k in ("name", "summary", "category", "package_id")).casefold() for word in query.split()): continue
             count += 1
-            here = self.application_states.get(entry["package_id"]) == "Installed"; card = Card(self.launch); card.title.setTextFormat(Qt.TextFormat.PlainText); card.text.setTextFormat(Qt.TextFormat.PlainText)
-            card.show_result("applications-other", entry["name"], entry["summary"] + ("\nInstalled" if here else ""), None if here else "Get", ["plasma-discover", "--search", entry["name"]])
+            card = Card(self.launch); card.title.setTextFormat(Qt.TextFormat.PlainText); card.text.setTextFormat(Qt.TextFormat.PlainText)
+            action = "Manage" if status == "Installed" else "Find" if status == "Not installed" else "Review"
+            note = "\n" + status
+            if status == "Needs attention": note += " — review Software diagnostics before making changes."
+            card.show_result("applications-other", entry["name"], entry["summary"] + note, action, ["plasma-discover", "--search", entry["name"]])
             card.icon.show_icon((entry["package_id"], "applications-other"))
             details = self.second(QPushButton("Details")); details.setAccessibleName("Details: " + entry["name"]); details.clicked.connect(lambda _, entry=entry: self.show_application_details(entry)); card.layout().insertWidget(2, details); cards.addWidget(card)
-        if not count: cards.addWidget(self.about("No recommended apps match. Try another search or open the full App Store."))
+        if not count: cards.addWidget(self.about("No recommended apps match. Clear the filters or open the full App Store."))
         cards.addStretch(1); self.application_area.setWidget(inner)
 
     def show_application_details(self, entry):
         box = QMessageBox(QMessageBox.Icon.NoIcon, entry["name"], entry["name"], QMessageBox.StandardButton.Close, self); box.setTextFormat(Qt.TextFormat.PlainText)
-        box.setInformativeText(f'{entry["summary"]}\n\nMade by: {entry["publisher"]}\nLicence: {entry["license"]}\nComes from: {entry["source"]}\nPackage: {entry["package_id"]} ({entry["architecture"]})\nPermissions: {entry["permissions"]}\nSupport: {entry["support_status"]}\nNow: {self.application_states.get(entry["package_id"], "Unknown")}\n\nThis list describes apps. It is not a security certificate.'); box.exec()
+        box.setInformativeText(f'{entry["summary"]}\n\nMade by: {entry["publisher"]}\nLicence: {entry["license"]}\nComes from: {entry["source"]}\nPackage: {entry["package_id"]} ({entry["architecture"]})\nPermissions: {entry["permissions"]}\nSupport: {entry["support_status"]}\nNow: {self.application_states.get(entry["package_id"], "Status unavailable")}\n\nDiscover shows the available sources and transaction progress. This list is not a security certificate or compatibility guarantee.'); box.exec()
 
     @staticmethod
     def about(text): words = QLabel(text); words.setObjectName("note"); words.setWordWrap(True); return words
