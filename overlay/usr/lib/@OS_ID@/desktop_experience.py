@@ -64,6 +64,7 @@ SECTIONS = (
         ("system-software-update", "Software updates", "Check for updates and install them through Discover.", ("plasma-discover", "--mode", "update")),
         ("system-reboot", "Schedule a restart", "Select a restart time, confirm and cancel or postpone a system-wide restart.", "restart-schedule"),
         ("appointment-new", "Restart reminder", "Set a reminder for a convenient restart; this never restarts automatically.", (f"{OS_ID}-jobs", "--page", "Reminders")),
+        ("speedometer", "Performance and gaming", "Review gaming readiness, thermal readings, graphics, power and existing performance controls.", "gaming-guide"),
         ("battery", "Power and sleep", "Choose what happens when you leave the computer.", ("systemsettings", "kcm_powerdevilprofilesconfig")),
     )),
     ("recovery", "Backup and recovery", (
@@ -116,6 +117,7 @@ FILTER_ALIASES = {
     "Night light": "blue light warm colours",
     "App permissions": "flatpak access privacy camera files",
     "Run Windows apps": "software compatibility application migration wine bottles exe msi native alternatives",
+    "Performance and gaming": "gaming steam games gpu temperature thermal gamemode fps performance optimization",
     "Wi-Fi and networking": "wifi wireless internet ethernet vpn",
     "Recycle bin (Trash)": "deleted files restore trash recycle bin",
     "Software updates": "update upgrade patches",
