@@ -174,3 +174,16 @@ navigation resets the filter, and a no-match message explains how to recover.
 Native KDE authentication and authorization remain unchanged. Physical device
 behavior, available language packs and actual native module interactions require
 interactive testing on the candidate.
+
+### Phase 11 — Favorite settings
+
+Pin individual Center settings with **Pin**, remove them with **Unpin**, and
+open **Favorite settings** from Home or choose **Favorites** in Settings.
+Favorites use the existing category grouping, local filter and native Open
+actions. They are stored per user in Center's existing QSettings preferences,
+not in cloud storage; only exact known setting labels are retained. Unknown
+or malformed entries are ignored. A renamed setting may need to be pinned
+again. Installed-only options remain hidden during a live session; missing
+native tools cannot be opened. Pinning never launches a tool or changes a
+system setting. File Explorer Quick Access and KDE application pins remain
+separate features.
