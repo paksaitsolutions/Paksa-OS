@@ -444,9 +444,16 @@ class ResponsiveLayouts(unittest.TestCase):
                         dialog.resize(width, height)
                         settle()
                         self.assert_readable(dialog)
-                        required = note.heightForWidth(note.width())
+                        # Measure an independent, unconstrained QLabel as well.
+                        # The production label's explicit minimum can influence
+                        # Qt's heightForWidth result and mask a stale constraint.
+                        reference = QLabel(note.text())
+                        reference.setWordWrap(True)
+                        reference.setFont(note.font())
+                        required = reference.heightForWidth(note.width())
                         self.assertGreater(required, 0)
                         self.assertGreaterEqual(note.height(), required)
+                        self.assertEqual(note.heightForWidth(note.width()), required)
                         heights.append(required)
                         widths.append(note.width())
                         self.assertEqual(note.minimumHeight(), required)
