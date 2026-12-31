@@ -26,7 +26,7 @@ class DesktopExperienceTests(unittest.TestCase):
         self.assertIsNone(M.requested_section([]))
 
     def test_categories_and_actions(self):
-        self.assertEqual(len(M.SECTIONS), 8)
+        self.assertEqual(len(M.SECTIONS), 9)
         self.assertEqual(len(M.SECTION_IDS), len(M.SECTIONS))
         titles = set()
         for key, name, actions in M.SECTIONS:
@@ -44,6 +44,21 @@ class DesktopExperienceTests(unittest.TestCase):
                     self.assertNotIn(action[0], {"sudo", "pkexec", "sh", "bash", "reboot", "systemctl"})
         for invalid in ("unknown", "../", None, [], 6):
             self.assertEqual(M.section_rows(invalid), ())
+
+    def test_filter_only_returns_existing_visible_rows(self):
+        def titles(query, section="", live=False):
+            return {row[1] for _, _, rows in M.filter_section_rows(section, live, query) for row in rows}
+        self.assertIn("Keyboard and languages", titles("typing urdu"))
+        self.assertIn("Touchpad", titles("trackpad"))
+        self.assertIn("Night light", titles("blue light"))
+        self.assertIn("Date and time", titles("TIMEZONE"))
+        self.assertIn("Wallpaper", titles("background picture", "desktop"))
+        self.assertEqual(titles("trackpad", "recovery"), set())
+        self.assertNotIn("Schedule a restart", titles("schedule restart", live=True))
+        self.assertEqual(titles("nonsense123"), set())
+        self.assertEqual(titles(""), {row[1] for _, _, rows in M.section_rows() for row in rows})
+        self.assertEqual(M.filter_section_rows(query=None), ())
+        self.assertEqual(M.filter_section_rows(query="x" * 201), ())
 
     def test_live_recovery_and_restart(self):
         installed = [r[1] for _, _, rows in M.section_rows("recovery") for r in rows]
