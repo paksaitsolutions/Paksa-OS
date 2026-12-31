@@ -438,6 +438,54 @@ class WidgetJourneys(unittest.TestCase):
         window.steps_window.close()
         self.native.startDetached.assert_not_called()
 
+    def test_privacy_review_uses_cached_results_and_explicit_routes(self):
+        from PyQt6.QtWidgets import QPushButton
+        w = self.window
+        index = self.env["CHECKS"].index(self.env["check_firewall"])
+        w.results[index] = (self.env["WARN"], "Firewall status unavailable", "fixture", None, None)
+        self.search("Privacy review")
+        self.assertEqual(w.first_hit, "privacy-review")
+        QTest.keyClick(w.search, Qt.Key.Key_Return)
+        dialog = w.privacy_window
+        self.assertIn("Firewall: Firewall status unavailable", w.privacy_status.text())
+        self.assertIn("Guard: Not checked", w.privacy_status.text())
+        self.native.startDetached.assert_not_called()
+        action = next(b for b in dialog.findChildren(QPushButton) if b.accessibleName() == "Open: Application permissions")
+        action.click()
+        self.native.startDetached.assert_called_once_with("systemsettings", ["kcm_app-permissions"])
+        self.native.reset_mock()
+        action = next(b for b in dialog.findChildren(QPushButton) if b.accessibleName() == "Open: Guard events")
+        action.click()
+        self.assertIsNone(w.privacy_window)
+        self.assertEqual(w.tabs.currentIndex(), self.env["ATTACKS_TAB"])
+        self.native.startDetached.assert_not_called()
+
+    def test_guard_partial_feed_never_displays_all_clear(self):
+        from PyQt6.QtWidgets import QLabel
+        w = self.window
+        render = function("show_attacks", self.env)
+        with patch.dict(self.env, {"guard_event_review": lambda: ([], "unavailable")}), patch.object(w, "_probe_status"), patch.object(w, "show_overview"):
+            render(w)
+            self.assertEqual(w.attack_feed_status, "unavailable")
+            labels = w.attacks_area.widget().findChildren(QLabel)
+            self.assertTrue(any("unavailable or incomplete" in label.text() for label in labels))
+            self.assertFalse(any("All quiet" in label.text() for label in labels))
+        self.native.startDetached.assert_not_called()
+
+    def test_privacy_review_missing_native_tool_has_no_action(self):
+        from PyQt6.QtWidgets import QPushButton, QLabel
+        w = self.window
+        self.env["LIVE"] = True
+        self.env["shutil"].which = lambda _: False
+        w.launch("privacy-review")
+        dialog = w.privacy_window
+        self.assertTrue(any("Live media" in label.text() for label in dialog.findChildren(QLabel)))
+        action = next(b for b in dialog.findChildren(QPushButton) if b.accessibleName() == "Unavailable: Application permissions")
+        self.assertFalse(action.isEnabled())
+        action.click()
+        self.native.startDetached.assert_not_called()
+        dialog.close()
+
     def test_gaming_guide_search_and_explicit_routes(self):
         from PyQt6.QtWidgets import QPushButton
         w = self.window

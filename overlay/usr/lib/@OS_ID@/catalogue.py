@@ -15,6 +15,7 @@ def _jobs(page): return [f"{OS_ID}-jobs", "--page", page]
 
 THINGS = [
     # --- Security ---
+    ("security-high", "Privacy review", "privacy review data sharing cloud ai permissions", "Review privacy and existing protection controls without changing settings.", "privacy-review"),
     ("security-high", "Security checks", "secure safe safety protect protection firewall hacked danger status", "Center → Security shows whether the firewall, updates, app protection and Guard are on. “Protect me” turns on what is missing.", "security"),
     ("security-high", "Protect me", "turn on protection firewall guard updates antivirus secure", "Turns on every missing protection with one password.", "protect"),
     ("dialog-warning", "Attacks", "hacker hacked guard alert ransomware intruder attack frozen program events", "Center → Attacks lists what Paksa Guard noticed. Guard freezes a program that behaves like an attack; choose “Stop it” unless you know the program and started it yourself.", "attacks"),

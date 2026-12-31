@@ -56,6 +56,7 @@ SECTIONS = (
     )),
     ("accounts", "Accounts and security", (
         ("system-users", "User accounts", "Manage your login and account settings.", ("systemsettings", "kcm_users")),
+        ("security-high", "Privacy review", "Review local protection findings and privacy controls without changing settings.", "privacy-review"),
         ("security-high", "Security and privacy", "Review protections and supported changes in Paksa Center.", "security"),
         ("dialog-warning", "Security events", "Review Paksa Guard alerts; a detection is not proof of malware.", "attacks"),
         ("preferences-desktop-screensaver", "Screen locking", "Choose when your computer locks.", ("systemsettings", "kcm_screenlocker")),
@@ -116,6 +117,7 @@ FILTER_ALIASES = {
     "Text size": "font letters bigger read",
     "Night light": "blue light warm colours",
     "App permissions": "flatpak access privacy camera files",
+    "Privacy review": "privacy permissions security review data sharing cloud ai camera microphone guard alerts",
     "Run Windows apps": "software compatibility application migration wine bottles exe msi native alternatives",
     "Performance and gaming": "gaming steam games gpu temperature thermal gamemode fps performance optimization",
     "Wi-Fi and networking": "wifi wireless internet ethernet vpn",
