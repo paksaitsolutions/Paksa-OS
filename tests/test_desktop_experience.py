@@ -123,15 +123,32 @@ class DesktopExperienceTests(unittest.TestCase):
             namespace["open_at"](window, {"page": 1})
             window.tabs.setCurrentIndex.assert_called_with(1)
 
+    def test_setup_review_markers_are_bounded_and_routes_allowlisted(self):
+        ids = [task[0] for task in M.SETUP_TASKS]
+        self.assertEqual(len(ids), 8)
+        self.assertEqual(len(set(ids)), len(ids))
+        for key, title, description, route in M.SETUP_TASKS:
+            self.assertTrue(title and description)
+            self.assertTrue(route in M.SECTION_IDS or route in {"file-quick-access", "apps"})
+        raw = '["backup", "migration", "migration", "unknown", 2, ["apps"]]'
+        self.assertEqual(M.setup_reviewed(raw), ("migration", "backup"))
+        for invalid in (None, "null", "{}", "{", "x" * 4097):
+            self.assertEqual(M.setup_reviewed(invalid), ())
+        value = M.set_setup_reviewed(raw, "language", True)
+        self.assertEqual(M.setup_reviewed(value), ("language", "migration", "backup"))
+        self.assertEqual(M.setup_reviewed(M.set_setup_reviewed(value, "migration", False)), ("language", "backup"))
+        self.assertEqual(M.setup_reviewed(M.set_setup_reviewed(value, "unknown", True)), M.setup_reviewed(value))
+        self.assertEqual(M.setup_reviewed(M.set_setup_reviewed(value, "apps", "yes")), M.setup_reviewed(value))
+
     def test_welcome_store_and_settings_connected(self):
         ast.parse(CENTER)
         self.assertIn('self.tabs.addTab(self.settings_page()', CENTER)
         self.assertIn('self.refresh_settings() if page == SETTINGS_TAB', CENTER)
         self.assertIn('self.app_search.textChanged.connect(self.filter_applications)', CENTER)
         self.assertIn('["plasma-discover", "--mode", "update"]', CENTER)
-        self.assertIn('("Connect devices", "network")', CENTER)
-        self.assertIn('("Personalize", "desktop")', CENTER)
-        self.assertIn('("Get apps", None)', CENTER)
+        self.assertIn('for key, title, description, route in SETUP_TASKS', CENTER)
+        self.assertIn('self.open_at({"section": route})', CENTER)
+        self.assertIn('self.launch(route)', CENTER)
 
 
 if __name__ == "__main__":
