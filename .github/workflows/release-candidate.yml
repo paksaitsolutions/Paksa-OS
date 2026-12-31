@@ -2,7 +2,7 @@
 name: Release candidate verification
 on:
   push:
-    branches: [usability/paksa-release-candidate, fix/ai-privacy-layout, usability/everyday-settings]
+    branches: [usability/paksa-release-candidate, fix/ai-privacy-layout, usability/everyday-settings, usability/favorite-settings]
 permissions:
   contents: read
 jobs:
