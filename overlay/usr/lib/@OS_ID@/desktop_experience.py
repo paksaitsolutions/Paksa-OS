@@ -1,6 +1,10 @@
 """Original Paksa settings navigation; no privileged operations or shell commands."""
 
+import json
+
 OS_ID = "@OS_ID@"
+FAVORITES_SECTION = "favorites"
+FAVORITES_KEY = "settings-favorites-v1"
 
 # A fixed action directory. Native KDE tools retain their authentication and policy.
 SECTIONS = (
@@ -113,12 +117,45 @@ FILTER_ALIASES = {
 }
 
 
-def filter_section_rows(section="", live=False, query=""):
+def favorite_titles(raw):
+    """Decode local preferences, accepting only exact known setting labels."""
+    if not isinstance(raw, str) or len(raw) > 16384:
+        return ()
+    try:
+        values = json.loads(raw)
+    except (ValueError, RecursionError):
+        return ()
+    if not isinstance(values, list):
+        return ()
+    known = {row[1] for _, _, rows in SECTIONS for row in rows}
+    return tuple(dict.fromkeys(title for title in values if isinstance(title, str) and title in known))
+
+
+def toggle_favorite(raw, title, live=False):
+    """Return the new serialized preference and whether the title is pinned."""
+    titles = list(favorite_titles(raw))
+    if not any(title == row[1] for _, _, rows in section_rows(live=live) for row in rows):
+        return json.dumps(titles), False
+    pinned = title not in titles
+    if pinned:
+        titles.append(title)
+    else:
+        titles.remove(title)
+    return json.dumps(titles), pinned
+
+
+def filter_section_rows(section="", live=False, query="", favorites=""):
     """Filter visible categories without changing their exact allowlisted actions."""
     if not isinstance(query, str) or len(query) > 200:
         return ()
     words = query.casefold().split()
-    visible = section_rows(section, live)
+    if section == FAVORITES_SECTION:
+        pinned = frozenset(favorite_titles(favorites))
+        visible = tuple((key, name, tuple(row for row in rows if row[1] in pinned))
+                        for key, name, rows in section_rows(live=live))
+        visible = tuple(group for group in visible if group[2])
+    else:
+        visible = section_rows(section, live)
     if not words:
         return visible
     results = []
