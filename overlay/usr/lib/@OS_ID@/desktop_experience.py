@@ -190,6 +190,46 @@ def setting_search_result(text, live=False, available=None):
     return None
 
 
+# First-day guidance routes only to existing settings and applications.
+# Review status is self-reported, never evidence that a system change succeeded.
+SETUP_KEY = "first-steps-reviewed-v1"
+SETUP_TASKS = (
+    ("connect", "Connect to your network and devices", "Review Wi-Fi, Bluetooth, printers and other connected devices.", "network"),
+    ("language", "Language, keyboard and time", "Choose your typing languages, regional formats, time zone and clock.", "personal"),
+    ("appearance", "Personalize your desktop", "Choose wallpaper, appearance, display scaling and accessibility options.", "desktop"),
+    ("migration", "Move files from another computer", "Keep your original files and a verified backup. Copy documents, pictures and other personal files from a separate backup drive into your personal folders using File Explorer. Verify the copies open before removing the drive. Do not format a disk or overwrite files you need. Windows programs and saved credentials are not migrated by copying their folders.", "file-quick-access"),
+    ("apps", "Get your applications", "Find native alternatives for your old apps; use Discover for installation. Check compatibility and licence requirements before relying on an app.", "apps"),
+    ("updates", "Review software updates", "Use Discover to check updates. Save your work before restarting when needed.", "updates"),
+    ("privacy", "Review security and privacy", "Review accounts, screen locking and Paksa security protections. Changes still require your approval.", "accounts"),
+    ("backup", "Set up ongoing backups", "Choose a separate backup drive and test restoring a sample file. Reviewing this step does not mean a backup exists.", "recovery"),
+)
+
+
+def setup_reviewed(raw):
+    """Read only allowlisted self-reported review IDs from local preferences."""
+    if not isinstance(raw, str) or len(raw) > 4096:
+        return ()
+    try:
+        values = json.loads(raw)
+    except (ValueError, RecursionError):
+        return ()
+    if not isinstance(values, list):
+        return ()
+    selected = {value for value in values if isinstance(value, str)}
+    return tuple(key for key, _, _, _ in SETUP_TASKS if key in selected)
+
+
+def set_setup_reviewed(raw, key, reviewed):
+    """Change one known review marker; never run a tool or store user files."""
+    selected = set(setup_reviewed(raw))
+    if isinstance(key, str) and key in {task[0] for task in SETUP_TASKS} and type(reviewed) is bool:
+        if reviewed:
+            selected.add(key)
+        else:
+            selected.discard(key)
+    return json.dumps([task[0] for task in SETUP_TASKS if task[0] in selected])
+
+
 def reboot_message(required, live=False):
     if live:
         return "You are trying Paksa OS in a live session. Install before configuring system updates."
