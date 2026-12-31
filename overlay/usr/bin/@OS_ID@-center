@@ -665,6 +665,8 @@ class Center(QWidget):
             if dialog.target is not None:
                 return self.launch(dialog.target)
             return
+        if command == "compatibility-guide":
+            return self.compatibility_guide()
         if command == "accessibility-guide":
             return self.accessibility_guide()
         if command == "display-controls":
@@ -959,7 +961,7 @@ class Center(QWidget):
             ("evolution", "Email and calendar", ["evolution"]), ("libreoffice-writer", "Write a document", ["libreoffice", "--writer"]), ("libreoffice-calc", "Make a spreadsheet", ["libreoffice", "--calc"]),
             ("application-pdf", "Sign or edit a PDF", [f"{OS_ID}-pdf"]), ("office-calendar", "Daily jobs", [f"{OS_ID}-jobs"]), ("paksa-ai", "Ask Paksa AI", ["/usr/bin/python3", "/usr/lib/paksa-ai/paksa_ai.py"])]),
             ("STAY SAFE", [("lock", "Safe banking", [f"{OS_ID}-safe-banking"]), ("keepassxc", "Store passwords", ["keepassxc"]), ("document-save-all", "Back up my files", [f"{OS_ID}-backup"]), ("configure", "Check and repair", "repair")]),
-            ("SET UP", [("kdeconnect", "Connect your phone", "phone"), ("printer", "Add a printer", ["systemsettings", "kcm_printer_manager"]), ("jockey", "Hardware drivers", ["software-properties-qt", "--open-tab=4"]), ("wine", "Run Windows apps", ["xdg-open", "appstream://com.usebottles.bottles"])])]
+            ("SET UP", [("kdeconnect", "Connect your phone", "phone"), ("printer", "Add a printer", ["systemsettings", "kcm_printer_manager"]), ("jockey", "Hardware drivers", ["software-properties-qt", "--open-tab=4"]), ("wine", "Run Windows apps", "compatibility-guide")])]
         for title, tiles in groups:
             if LIVE: tiles = [t for t in tiles if isinstance(t[2], str) or shutil.which(t[2][0]) and t[0] != "jockey"]  # the others come with the installation
             label = QLabel(title); label.setObjectName("section"); label.setContentsMargins(2, 10, 0, 0); box.addWidget(label); group = QWidget(); group.setLayout(looks.Cards(23 * em, 10, 4)); box.addWidget(group)
@@ -1102,6 +1104,97 @@ class Center(QWidget):
         if phone: phone = (INFO, "Connect your phone, if you like", "Review private-network pairing, optional sharing and permissions. Skip this if you don’t need it.", "Review", "phone")
         return [r for r in (protected if self.results else None, found.get(check_backup), phone, found.get(check_family)) if r]
 
+    def compatibility_guide(self):
+        """Review migration and fixed native routes; no Windows file is executed."""
+        from software_compatibility import ALTERNATIVES, MIGRATION_STEPS, BOTTLES_LISTING, alternative, alternative_actions
+        active = getattr(self, "compatibility_window", None)
+        if active is not None:
+            active.raise_(); active.activateWindow(); return
+        w = self.compatibility_window = QDialog(self)
+        w.setWindowTitle("Software compatibility and migration")
+        w.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        outer = QVBoxLayout(w)
+        inner = self.sheet(); box = QVBoxLayout(inner); box.setContentsMargins(12, 8, 12, 8); box.setSpacing(10)
+        outer.addWidget(self.scrolling(inner), 1)
+        box.addWidget(self.heading("Find the right application"))
+        box.addWidget(self.about("Start with a native application when possible. Alternatives are not identical to Windows programs; test your essential workflows before switching."))
+        if LIVE:
+            box.addWidget(self.about("You are trying Paksa from live media. Software changes here may not be retained after restart."))
+        self.compatibility_choice = choice = QComboBox()
+        choice.setAccessibleName("Windows application or task")
+        for key, familiar, *_ in ALTERNATIVES: choice.addItem(familiar, key)
+        box.addWidget(choice)
+        title = self.heading(""); detail = self.about(""); state = self.about("")
+        box.addWidget(title); box.addWidget(detail); box.addWidget(state)
+        self.compatibility_open = native = QPushButton("Open native app")
+        self.compatibility_find = discover = QPushButton("Find in Discover")
+        box.addWidget(native); box.addWidget(discover)
+
+        def selected():
+            return alternative_actions(choice.currentData(), shutil.which)
+
+        def show_choice(*_):
+            row = alternative(choice.currentData())
+            if row is None:
+                native.setEnabled(False); discover.setEnabled(False); return
+            action, find = selected()
+            title.setText(row[2]); detail.setText(row[5])
+            state.setText("Native launcher found on this computer." if action else "Native launcher not currently found.")
+            native.setAccessibleName("Open: " + row[2]); discover.setAccessibleName("Find in Discover: " + row[2])
+            native.setEnabled(action is not None); discover.setEnabled(find is not None)
+
+        def use_native(index):
+            action = selected()[index]
+            if action is not None: self.launch(list(action))
+        choice.currentIndexChanged.connect(show_choice)
+        native.clicked.connect(lambda _: use_native(0)); discover.clicked.connect(lambda _: use_native(1))
+        show_choice()
+
+        box.addWidget(self.heading("Windows-specific software"))
+        box.addWidget(self.about("Bottles can manage compatible Windows applications, but compatibility varies by version and workload. Windows programs can contain malware. Do not run unknown installers, disable protections or grant unnecessary file access. Windows drivers and kernel-dependent tools are not interchangeable with Linux drivers. Check the publisher, source, permissions and license before installing anything."))
+        self.compatibility_bottles = bottles = QPushButton("Review Bottles in Discover")
+        bottles.setEnabled(bool(shutil.which(BOTTLES_LISTING[0])))
+        bottles.clicked.connect(lambda _: self.launch(list(BOTTLES_LISTING)))
+        box.addWidget(bottles)
+        self.compatibility_status = status = self.about("Local tools not checked. This is not a compatibility test.")
+        box.addWidget(status)
+        self.compatibility_check = check = QPushButton("Check local tools")
+        check.clicked.connect(self.check_compatibility_tools); box.addWidget(check)
+        if getattr(self, "_compatibility_task", None) is not None:
+            status.setText("Checking local tools…"); check.setEnabled(False)
+
+        box.addWidget(self.heading("Before you migrate"))
+        box.addWidget(self.about("Mark these reminders yourself. Marks reset when this guide is closed and do not verify the work."))
+        for step in MIGRATION_STEPS:
+            # Wrapped descriptions stay readable at large font sizes.
+            row = QHBoxLayout(); marker = QCheckBox(); marker.setAccessibleName(step)
+            row.addWidget(marker, 0, Qt.AlignmentFlag.AlignTop); row.addWidget(self.about(step), 1)
+            box.addLayout(row)
+        files = QPushButton("Open File Explorer Quick Access")
+        files.clicked.connect(lambda _: self.launch("file-quick-access")); box.addWidget(files)
+        box.addStretch(1)
+        close = QPushButton("Close"); close.clicked.connect(w.close); outer.addWidget(close)
+        w.finished.connect(lambda *_: setattr(self, "compatibility_window", None))
+        screen = self.screen().availableSize()
+        w.resize(min(700, screen.width() - 32), min(700, screen.height() - 56)); w.show()
+
+    def check_compatibility_tools(self):
+        """Only an explicit request starts the bounded read-only local inventory."""
+        from software_compatibility import runtime_inventory
+        if getattr(self, "_compatibility_task", None) is not None or getattr(self, "compatibility_window", None) is None:
+            return
+        self.compatibility_status.setText("Checking local tools…")
+        self.compatibility_check.setEnabled(False)
+
+        def known(result):
+            task = self._compatibility_task
+            task.wait(); self._compatibility_task = None; task.deleteLater()
+            if getattr(self, "compatibility_window", None) is not None:
+                self.compatibility_status.setText((result or "Local status unavailable") + "\nPresence does not establish application compatibility.")
+                self.compatibility_check.setEnabled(True)
+        self._compatibility_task = Task(runtime_inventory, self)
+        self._compatibility_task.done.connect(known); self._compatibility_task.start()
+
     def accessibility_guide(self):
         """Local bilingual guide; every action opens an existing tool on request."""
         from desktop_experience import ACCESSIBILITY_GUIDE
@@ -1180,7 +1273,7 @@ class Center(QWidget):
 
         def go(route):
             w.close()
-            if route in ("file-quick-access", "apps"):
+            if route in ("file-quick-access", "apps", "compatibility-guide"):
                 self.launch(route)
             else:
                 self.open_at({"section": route})
