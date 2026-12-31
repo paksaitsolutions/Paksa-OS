@@ -72,7 +72,7 @@ THINGS = [
     # --- Devices ---
     ("preferences-system", "Quick controls", "quick toggle radio mute speaker level", "Center → Settings → Network and devices opens direct Wi-Fi and sound controls.", "quick-controls"),
     ("printer", "Add a printer", "printer print queue paper cancel printing", "System Settings → Printers: turn the printer on and choose “Add”. Most printers need no driver.", _settings("kcm_printer_manager")),
-    ("kdeconnect", "Connect your phone", "phone android iphone photos share kde connect sms", "Shares files, photos and notifications with your phone over your own Wi-Fi. Install “KDE Connect” on the phone.", "phone"),
+    ("kdeconnect", "Connect your phone", "phone android iphone photos share kde connect sms", "Review phone permissions and native pairing, then share files, photos and notifications with KDE Connect.", "phone"),
     ("preferences-system-bluetooth", "Bluetooth", "headphones headset mouse pair wireless device", "System Settings → Bluetooth: put the device in pairing mode, then choose “Add”.", _settings("kcm_bluetooth")),
     ("network-wireless", "Wi-Fi and network", "wifi internet network password cable vpn connection ethernet", "Click the network icon at the bottom right to choose a Wi-Fi. System Settings → Wi-Fi & Networking shows passwords and VPN.", _settings("kcm_networkmanagement")),
     ("audio-volume-high", "Sound", "speaker microphone volume audio headphones output input loud", "System Settings → Sound: choose the speakers and microphone, and test them.", _settings("kcm_pulseaudio")),
