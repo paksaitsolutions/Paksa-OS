@@ -131,6 +131,28 @@ def center_favorites(window, _scope):
         window.open_at({"section": ""})
 
 
+def center_app_status(window, scope):
+    """Measure recommended app cards with each status, not just the loading page."""
+    if window.looking_up:
+        window.looking_up.wait()
+        settle()
+    if not window.application_entries:
+        window.application_entries = scope["load_application_catalogue"]()
+    statuses = ("Installed", "Not installed", "Needs attention", "Status unavailable")
+    with patch.object(window, "show_applications", lambda: None):
+        window.tabs.setCurrentIndex(scope["APPLICATIONS_TAB"])
+        window.application_ready = True
+        window.application_error = ""
+        window.application_states = {entry["package_id"]: statuses[i % len(statuses)]
+                                     for i, entry in enumerate(window.application_entries)}
+        window.application_status_filter.setCurrentIndex(0)
+        window.app_search.clear()
+        window.filter_applications()
+        settle()
+        measure(window, "App Store installation statuses")
+        window.tabs.setCurrentIndex(scope["SETTINGS_TAB"])
+
+
 CENTER_DIALOGS = (
     ("control_dialogs", "QuickControls", ("refresh_status",), None),
     ("control_dialogs", "DeviceOverview", (), None),
@@ -152,7 +174,7 @@ AI = ["AssistantMemoryDialog", "KnowledgeLibraryDialog", "ConversationHistoryDia
       "DesktopWorkflowDialog", "TaskChecklistDialog", "SettingsDialog", "SecurityCheckDialog"]
 RULES = {"web": "filter", "allowed": [], "blocked": [], "limit": True, "minutes": 120, "weekend_minutes": 180, "weekend": [5, 6], "start": "07:00", "end": "20:30", "ask_apps": True}
 OPENERS = {
-    "center": [center_favorites, opener(lambda w, g: w.first_steps(), "first steps"),
+    "center": [center_favorites, center_app_status, opener(lambda w, g: w.first_steps(), "first steps"),
                opener(lambda w, g: (w.results.clear(), g.update(can_protect=lambda _: [(k, True) for k in g["PROTECT"]]), w.protect()), "protect"),
                *[opener(lambda w, _g, spec=spec: center_dialog(w, *spec), spec[1] + (" live" if spec[3] else ""))
                  for spec in CENTER_DIALOGS]],
