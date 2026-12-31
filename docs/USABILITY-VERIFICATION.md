@@ -20,15 +20,16 @@ review, hardware compatibility check, or proof of data recovery.
    tool launch, system mutation, cloud provider or recovery operation is
    performed by the journeys. Any suite error, timeout or missing Qt dependency
    fails the build. The existing app-opening smoke tests still run.
-4. **Layout review (advisory)**: the existing offscreen layout checker reviews
+4. **Layout review (required)**: the existing offscreen layout checker reviews
    Center, its original pages and the newer Quick Controls, About this
    computer, Display and accessibility, Restart Schedule, Recovery Center,
    Startup Repair, Offline Recovery, Reset and Rollback, Recovery USB, Quick
    Access and Desktop Guide dialogs. It uses fixed or initial-state fixtures
    for potentially active controls, includes live/installed variants of the
    recovery/file dialogs, and measures the existing six screen/font profiles.
-   Investigate clipped text, squeezed controls, oversized windows, timeouts or
-   openings that fail; an advisory warning is not a passing visual review.
+   Clipped text, squeezed controls, oversized windows, timeouts, missing scans,
+   and openings that fail block the build. Each installed application must report
+   a nonempty scan with zero problems.
 5. **ISO artifact**: verify checksum, the 2 GB size limit, bootable BIOS and
    UEFI El Torito entries, required Casper/EFI/GRUB paths, artifact upload
    and build provenance. This is structural verification, not a boot test.
