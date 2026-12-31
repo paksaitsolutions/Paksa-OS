@@ -100,6 +100,7 @@ THINGS = [
     ("battery", "Power and battery", "battery sleep power saving energy lid shut down standby brightness", "System Settings → Power Management: when the screen turns off and the computer sleeps.", _settings("kcm_powerdevilprofilesconfig")),
     ("speedometer", "Fastest speed", "performance fast speed games boost", "Runs at full speed: more noise and less battery. Center → Speed changes it back.", ["powerprofilesctl", "set", "performance"]),
     ("battery-profile-powersave", "Save power", "battery saver longer quiet", "Uses less power. Center → Speed changes it back.", ["powerprofilesctl", "set", "power-saver"]),
+    ("speedometer", "Performance and gaming", "gaming steam games temperature thermal gamemode fps readiness", "Review gaming readiness and existing graphics, performance and power tools in Center.", "gaming-guide"),
     ("utilities-system-monitor", "Performance", "speed monitor cpu memory startup services", "Daily jobs → Performance shows live use and advice.", _jobs("Performance")),
     ("network-wired", "Network diagnostics", "internet wifi dns gateway test connection", "Daily jobs → Network Diagnostics tests Wi-Fi, router, names and internet, one after the other.", _jobs("Network Diagnostics")),
     ("computer", "Hardware diagnostics", "hardware disk health memory processor device usb", "Daily jobs → Hardware Diagnostics lists the parts of this computer and the health of its disks.", _jobs("Hardware Diagnostics")),
