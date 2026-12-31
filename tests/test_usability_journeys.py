@@ -434,6 +434,7 @@ class ResponsiveLayouts(unittest.TestCase):
                 # Match the installed scanner's application-level font change
                 # and 1.4x resize; also exercise short windows and shrinking back.
                 heights = []
+                widths = []
                 for points, width, height in ((10, 580, 450), (14, 812, 630),
                                                (14, 520, 320), (14, 812, 630),
                                                (10, 580, 450)):
@@ -447,6 +448,8 @@ class ResponsiveLayouts(unittest.TestCase):
                         self.assertGreater(required, 0)
                         self.assertGreaterEqual(note.height(), required)
                         heights.append(required)
+                        widths.append(note.width())
+                        self.assertEqual(note.minimumHeight(), required)
                         self.assertEqual(dialog.size().width(), width)
                         self.assertEqual(dialog.size().height(), height)
                         self.assertFalse(area.isAncestorOf(buttons))
@@ -461,8 +464,10 @@ class ResponsiveLayouts(unittest.TestCase):
                         self.assertGreaterEqual(bottom, 0)
                         area.verticalScrollBar().setValue(0)
                 self.assertGreater(heights[2], heights[1])
-                self.assertEqual(heights[1], heights[3])
-                self.assertEqual(heights[0], heights[4])
+                self.assertEqual(widths[1], widths[3], (widths, heights))
+                self.assertEqual(widths[0], widths[4], (widths, heights))
+                self.assertEqual(heights[1], heights[3], (widths, heights))
+                self.assertEqual(heights[0], heights[4], (widths, heights))
             finally:
                 dialog.close()
 
