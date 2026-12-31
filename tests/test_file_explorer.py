@@ -119,7 +119,8 @@ class NativeIntegrationTests(unittest.TestCase):
         self.assertEqual(catalogue.find("File Explorer Quick Access")[0][4], "file-quick-access")
         self.assertEqual(catalogue.find("Desktop guide")[0][4], "desktop-guide")
         self.assertIn('("folder-favorites", "Quick Access", "file-quick-access")', CENTER)
-        self.assertIn('("Your files", "files")', CENTER)
+        self.assertEqual(next(task[3] for task in desktop_experience.SETUP_TASKS if task[0] == "migration"), "file-quick-access")
+        self.assertIn('self.launch(route)', CENTER)
 
     def test_center_search_and_handoff_resolve_only_allowlisted_folder(self):
         method = next(n for n in ast.walk(ast.parse(CENTER)) if isinstance(n, ast.FunctionDef) and n.name == "launch")
