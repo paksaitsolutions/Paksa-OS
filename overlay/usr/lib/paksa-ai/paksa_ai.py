@@ -1667,17 +1667,26 @@ class SettingsDialog(QDialog):
             self.setSizePolicy(policy)
 
         def sync_height(self):
-            # A scroll area's layout can retain the previous width's height
-            # after a font change or when the vertical scrollbar appears.
-            # Recompute the minimum from the current width, not a fixed pixel
-            # count; the containing form can scroll instead of clipping text.
-            required = self.heightForWidth(self.width())
-            if required >= 0 and self.minimumHeight() != required:
-                self.setMinimumHeight(required)
+            # QLabel.heightForWidth() includes the widget's explicit minimum
+            # height. Measuring with the previous minimum still set creates
+            # a ratchet: narrowing grows the label, but widening cannot
+            # shrink it again. Remove that constraint before measuring the
+            # actual wrapped text, then restore only the new required height.
+            if getattr(self, '_syncing_height', False):
+                return
+            self._syncing_height = True
+            try:
+                self.setMinimumHeight(0)
+                self.setMinimumHeight(max(0, super().heightForWidth(self.width())))
+            finally:
+                self._syncing_height = False
 
         def resizeEvent(self, event):
             super().resizeEvent(event)
-            self.sync_height()
+            # A height-only resize caused by our own constraint does not
+            # change wrapping; avoid repeatedly invalidating the layout.
+            if event.oldSize().width() != event.size().width():
+                self.sync_height()
 
         def showEvent(self, event):
             super().showEvent(event)
