@@ -115,6 +115,22 @@ def center_dialog(window, module, name, suppress=(), live=None):
             view.deleteLater()
 
 
+def center_favorites(window, _scope):
+    """Measure both empty and populated Favorites using isolated scanner preferences."""
+    from desktop_experience import FAVORITES_KEY
+    previous = window.settings.value(FAVORITES_KEY, "", str)
+    try:
+        for raw, title in (("[]", "Empty favorite settings"),
+                           ('["Keyboard and languages", "Display and accessibility", "Secure System Reset and Rollback"]', "Pinned favorite settings")):
+            window.settings.setValue(FAVORITES_KEY, raw)
+            window.open_at({"section": "favorites"})
+            settle()
+            measure(window, title)
+    finally:
+        window.settings.setValue(FAVORITES_KEY, previous)
+        window.open_at({"section": ""})
+
+
 CENTER_DIALOGS = (
     ("control_dialogs", "QuickControls", ("refresh_status",), None),
     ("control_dialogs", "DeviceOverview", (), None),
@@ -136,7 +152,7 @@ AI = ["AssistantMemoryDialog", "KnowledgeLibraryDialog", "ConversationHistoryDia
       "DesktopWorkflowDialog", "TaskChecklistDialog", "SettingsDialog", "SecurityCheckDialog"]
 RULES = {"web": "filter", "allowed": [], "blocked": [], "limit": True, "minutes": 120, "weekend_minutes": 180, "weekend": [5, 6], "start": "07:00", "end": "20:30", "ask_apps": True}
 OPENERS = {
-    "center": [opener(lambda w, g: w.first_steps(), "first steps"),
+    "center": [center_favorites, opener(lambda w, g: w.first_steps(), "first steps"),
                opener(lambda w, g: (w.results.clear(), g.update(can_protect=lambda _: [(k, True) for k in g["PROTECT"]]), w.protect()), "protect"),
                *[opener(lambda w, _g, spec=spec: center_dialog(w, *spec), spec[1] + (" live" if spec[3] else ""))
                  for spec in CENTER_DIALOGS]],

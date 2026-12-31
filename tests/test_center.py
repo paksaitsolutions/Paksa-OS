@@ -74,7 +74,7 @@ class Center(unittest.TestCase):
         self.assertEqual([names[int(n)] for n in places.groups()], ["Applications", "Security", "Speed", "Attacks", "Repair"]); self.assertEqual(names[0], "Home"); self.assertNotRegex(TEXT, r"(setCurrentIndex|setTabIcon)\(\d")
 
     def test_home_page_opens_what_exists(self):
-        home = TEXT[TEXT.index("def welcome_page"):TEXT.index("def show_overview")]; names = re.findall(r'\("[\w-]+", "([A-Z][^"]+)", (?:\[|")', home); self.assertEqual(len(names), 21); self.assertEqual(len(set(names)), 21); self.assertIn("Repair an existing computer", names); self.assertIn("Quick Access", names)
+        home = TEXT[TEXT.index("def welcome_page"):TEXT.index("def show_overview")]; names = re.findall(r'\("[\w-]+", "([A-Z][^"]+)", (?:\[|")', home); self.assertEqual(len(names), 22); self.assertEqual(len(set(names)), 22); self.assertIn("Repair an existing computer", names); self.assertIn("Quick Access", names); self.assertIn("Favorite settings", names)
         launch = TEXT[TEXT.index("def launch(self"):TEXT.index("def connect_phone")]
         for word in re.findall(r'\("[\w-]+", "[^"]+", "([\w-]+)"\)', home): self.assertIn(f'command == "{word}"', launch)
         for own in re.findall(r'f"\{OS_ID\}-([\w-]+)"', home): self.assertTrue((OVERLAY / f"bin/@OS_ID@-{own}").exists(), own)

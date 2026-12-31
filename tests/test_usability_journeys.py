@@ -292,6 +292,61 @@ class WidgetJourneys(unittest.TestCase):
                                                 "Language and region", "Date and time"})
         self.native.startDetached.assert_not_called()
 
+    def test_favorites_pin_reopen_filter_unpin_and_preserve_native_route(self):
+        from PyQt6.QtWidgets import QLabel
+        def cards(window):
+            return {card.title.text(): card for card in
+                    window.settings_area.widget().findChildren(self.env["Card"])}
+        self.window.open_at({"section": "favorites"})
+        self.assertTrue(any("No favorites" in label.text() for label in
+                            self.window.settings_area.widget().findChildren(QLabel)))
+        self.window.open_at({"section": "personal"})
+        touchpad = cards(self.window)["Touchpad"]
+        self.assertEqual(touchpad.pin_button.accessibleName(), "Add to favorites: Touchpad")
+        touchpad.pin_button.setFocus()
+        QTest.keyClick(touchpad.pin_button, Qt.Key.Key_Space)
+        self.assertEqual(touchpad.pin_button.text(), "Unpin")
+        self.assertEqual(touchpad.pin_button.accessibleName(), "Remove from favorites: Touchpad")
+        self.native.startDetached.assert_not_called()
+        self.window.settings.sync()
+        reopened = self.center_class()
+        try:
+            reopened.launch("favorite-settings")
+            self.assertEqual(reopened.settings_filter.currentData(), "favorites")
+            self.assertEqual(set(cards(reopened)), {"Touchpad"})
+            reopened.settings_query.setText("trackpad")
+            self.assertEqual(set(cards(reopened)), {"Touchpad"})
+            reopened.settings_query.setText("wallpaper")
+            self.assertFalse(cards(reopened))
+            reopened.settings_query.clear()
+            cards(reopened)["Touchpad"].button.click()
+            self.native.startDetached.assert_called_once_with("systemsettings", ["kcm_touchpad"])
+            self.native.reset_mock()
+            cards(reopened)["Touchpad"].pin_button.click()
+            self.app.processEvents()
+            self.assertFalse(cards(reopened))
+            self.native.startDetached.assert_not_called()
+            reopened.settings.sync()
+            self.window.settings.sync()
+            self.window.launch("favorite-settings")
+            self.assertFalse(cards(self.window))
+        finally:
+            reopened.wait.stop()
+            reopened.close()
+            reopened.deleteLater()
+
+    def test_favorites_hide_installed_only_and_unavailable_actions(self):
+        self.window.settings.setValue(desktop.FAVORITES_KEY,
+                                      '["Schedule a restart", "Wallpaper", "sh", "Wallpaper"]')
+        self.env["LIVE"] = True
+        self.env["shutil"].which = lambda _: False
+        self.window.launch("favorite-settings")
+        cards = self.window.settings_area.widget().findChildren(self.env["Card"])
+        self.assertEqual([card.title.text() for card in cards], ["Wallpaper"])
+        self.assertTrue(cards[0].button.isHidden())
+        self.assertEqual(cards[0].pin_button.text(), "Unpin")
+        self.native.startDetached.assert_not_called()
+
     def test_actual_search_renders_unavailable_and_enter_does_nothing(self):
         self.env["LIVE"] = True
         self.search("Schedule a restart")

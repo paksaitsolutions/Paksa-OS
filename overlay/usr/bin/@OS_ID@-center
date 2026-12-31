@@ -404,7 +404,7 @@ class Task(QThread):
 
 
 class Card(QFrame):
-    def __init__(self, launch):
+    def __init__(self, launch, with_pin=False):
         super().__init__()
         self.launch, self.command = launch, None
         self.setObjectName("card")
@@ -413,7 +413,12 @@ class Card(QFrame):
         self.button.clicked.connect(lambda: self.launch(self.command))
         words = QVBoxLayout(); words.setSpacing(3); words.addWidget(self.title); words.addWidget(self.text)
         row = QHBoxLayout(self); row.setContentsMargins(14, 10, 14, 10); row.setSpacing(14)
-        row.addWidget(self.icon); row.addLayout(words, 1); row.addWidget(self.button)
+        row.addWidget(self.icon); row.addLayout(words, 1)
+        if with_pin:
+            self.pin_button = QPushButton(); self.pin_button.setObjectName("second")
+            actions = QVBoxLayout(); actions.setSpacing(4); actions.addWidget(self.button); actions.addWidget(self.pin_button); row.addLayout(actions)
+        else:
+            row.addWidget(self.button)
         self.show_result("view-refresh", "Checking…", "", None, None)
 
     def show_result(self, icon, title, text, label, command):
@@ -673,6 +678,8 @@ class Center(QWidget):
             return DeviceOverview(self).exec()
         if command == "home":
             return self.tabs.setCurrentIndex(HOME_TAB)
+        if command == "favorite-settings":
+            return self.open_at({"section": "favorites"})
         if command == "settings":
             self.settings_query.clear()
             self.settings_filter.setCurrentIndex(self.settings_filter.findData(""))
@@ -715,12 +722,13 @@ class Center(QWidget):
 
     def settings_page(self):
         """A single front door for everyday settings, with native tools behind each action."""
-        from desktop_experience import SECTIONS
+        from desktop_experience import SECTIONS, FAVORITES_SECTION
         page = QWidget(); box = QVBoxLayout(page); box.setContentsMargins(24, 20, 24, 16); box.setSpacing(10)
-        box.addWidget(self.heading("Computer settings")); box.addWidget(self.about("Choose a category or filter settings below. Changes open the appropriate system tool."))
+        box.addWidget(self.heading("Computer settings")); box.addWidget(self.about("Choose a category or find a setting. Pin frequently used settings for quick access."))
         self.settings_query = QLineEdit(); self.settings_query.setPlaceholderText("Find a setting"); self.settings_query.setAccessibleName("Find a setting"); self.settings_query.setClearButtonEnabled(True); self.settings_query.setMaxLength(200)
         box.addWidget(self.settings_query)
         self.settings_filter = QComboBox(); self.settings_filter.setAccessibleName("Settings category"); self.settings_filter.addItem("All settings", "")
+        self.settings_filter.addItem("Favorites", FAVORITES_SECTION)
         for key, name, _rows in SECTIONS: self.settings_filter.addItem(name, key)
         box.addWidget(self.settings_filter)
         self.settings_area = QScrollArea(); self.settings_area.setWidgetResizable(True); self.settings_area.setFrameShape(QFrame.Shape.NoFrame); box.addWidget(self.settings_area, 1)
@@ -729,20 +737,43 @@ class Center(QWidget):
         return page  # Populate only when opened, keeping login and startup light.
 
     def refresh_settings(self, *_):
-        from desktop_experience import filter_section_rows, reboot_message
+        from desktop_experience import FAVORITES_KEY, FAVORITES_SECTION, favorite_titles, filter_section_rows, reboot_message
         inner = self.sheet(); box = QVBoxLayout(inner); box.setContentsMargins(0, 4, 0, 8); box.setSpacing(8)
-        sections = filter_section_rows(self.settings_filter.currentData(), LIVE, self.settings_query.text())
+        raw = self.settings.value(FAVORITES_KEY, "", str)
+        pinned = favorite_titles(raw)
+        category = self.settings_filter.currentData()
+        sections = filter_section_rows(category, LIVE, self.settings_query.text(), raw)
         if not sections:
-            box.addWidget(self.about("No settings match. Try another word, clear the filter, or choose All settings."))
+            message = ("No favorites here yet. Choose All settings and use Pin on a setting."
+                       if category == FAVORITES_SECTION and not self.settings_query.text().strip()
+                       else "No settings match. Try another word, clear the filter, or choose All settings.")
+            box.addWidget(self.about(message))
         for key, name, rows in sections:
             box.addWidget(self.heading(name))
             if key == "updates": box.addWidget(self.about(reboot_message(os.path.exists("/run/reboot-required"), LIVE)))
             for icon, title, description, action in rows:
-                card = Card(self.launch); command = list(action) if isinstance(action, tuple) else action
+                card = Card(self.launch, with_pin=True); command = list(action) if isinstance(action, tuple) else action
                 available = isinstance(command, str) or bool(shutil.which(command[0]))
                 card.show_result(icon, title, description if available else description + " This tool is not currently installed.", "Open" if available else None, command if available else None)
+                self.show_setting_pin(card, title, title in pinned)
+                card.pin_button.clicked.connect(lambda _checked, card=card, title=title: self.toggle_setting_pin(card, title))
                 box.addWidget(card)
         box.addStretch(1); self.settings_area.setWidget(inner)
+
+    @staticmethod
+    def show_setting_pin(card, title, pinned):
+        card.pin_button.setText("Unpin" if pinned else "Pin")
+        card.pin_button.setAccessibleName(("Remove from favorites: " if pinned else "Add to favorites: ") + title)
+
+    def toggle_setting_pin(self, card, title):
+        from desktop_experience import FAVORITES_KEY, FAVORITES_SECTION, toggle_favorite
+        raw, pinned = toggle_favorite(self.settings.value(FAVORITES_KEY, "", str), title, LIVE)
+        self.settings.setValue(FAVORITES_KEY, raw)
+        self.show_setting_pin(card, title, pinned)
+        if self.settings_filter.currentData() == FAVORITES_SECTION and not pinned:
+            # Rebuild after the click handler returns; focus remains available by keyboard.
+            self.settings_filter.setFocus()
+            QTimer.singleShot(0, self.refresh_settings)
 
     def applications_page(self):
         page = QWidget(); box = QVBoxLayout(page); box.setContentsMargins(24, 20, 24, 16); box.setSpacing(10); self.application_entries, self.application_states, self.looking_up = [], {}, None
@@ -815,6 +846,7 @@ class Center(QWidget):
             ("system-file-manager", "Open my files", ["dolphin", os.path.expanduser("~")]),
             ("folder-favorites", "Quick Access", "file-quick-access"),
             ("preferences-system", "Computer settings", "settings"),
+            ("folder-favorites", "Favorite settings", "favorite-settings"),
             ("speedometer", "Speed and startup", "speed"),
             ("firefox", "Browse the web", ["firefox"]),
             ("plasmadiscover", "Get apps", "apps")]),
@@ -1026,9 +1058,9 @@ class Center(QWidget):
         self.log.setPlainText("These files could not be moved. Don’t open them:\n\n" + "\n".join(left) if left else "The files are in the Trash. Empty the Trash to delete them for good.")
 
     def open_at(self, wanted):
-        from desktop_experience import SECTION_IDS
+        from desktop_experience import SECTION_IDS, FAVORITES_SECTION
         section = wanted.get("section")
-        if isinstance(section, str) and section in SECTION_IDS | {""}:
+        if isinstance(section, str) and section in SECTION_IDS | {"", FAVORITES_SECTION}:
             self.search.clear(); self.wait.stop(); self.show_hits()
             self.settings_query.clear()
             self.settings_filter.setCurrentIndex(self.settings_filter.findData(section))
