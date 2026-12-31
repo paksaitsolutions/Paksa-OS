@@ -269,9 +269,8 @@ def check_safe_dns():
 
 
 def check_phone():
-    if os.path.exists(PHONE):
-        return INFO, "Phone connection is allowed", "Devices on your local network can ask to pair with this computer. You approve each one.", "Block", ["pkexec", HELPER, "phone-off"]
-    return GOOD, "Phone connection is blocked", "The firewall keeps KDE Connect closed until you want to connect a phone.", "Allow", ["pkexec", HELPER, "phone-on"]
+    from desktop_experience import phone_permission_summary
+    return INFO, "Phone connection permissions", phone_permission_summary(os.path.exists(PHONE), bool(shutil.which("kdeconnect-app"))), "Review", "phone"
 
 
 def check_usb():
@@ -716,13 +715,80 @@ class Center(QWidget):
                 QMessageBox.warning(self, OS_NAME, "This app could not be opened. Try again or use Check and repair.")
 
     def connect_phone(self):
-        def opened(*_):
-            self.refresh(); QProcess.startDetached("kdeconnect-app", [])
-        if os.path.exists(PHONE):
-            return opened()
-        process = QProcess(self)  # opens the firewall for the local network, after asking for the password
-        process.finished.connect(lambda code, _status: opened() if code == 0 else None)
-        process.start("pkexec", [HELPER, "phone-on"])
+        """Opening this guide never grants permission or contacts a device."""
+        active = getattr(self, "phone_window", None)
+        if active is not None:
+            active.raise_(); active.activateWindow(); return
+        w = self.phone_window = QDialog(self); w.setWindowTitle("Phone integration and file sharing"); w.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        outer = QVBoxLayout(w); inner = self.sheet(); box = QVBoxLayout(inner); box.setContentsMargins(12, 8, 12, 8); box.setSpacing(10)
+        outer.addWidget(self.scrolling(inner), 1)
+        box.addWidget(self.heading("Connect your phone"))
+        self.phone_status = self.about(""); box.addWidget(self.phone_status)
+        box.addWidget(self.about("Use a trusted private network. Install KDE Connect on your phone from its official app store, then open it on both devices. Compare the pairing request and approve only a device you recognize."))
+        for title, description in (
+            ("Share files and photos", "Choose the paired device in KDE Connect, select files to send, and review incoming files before opening them."),
+            ("Clipboard and notifications", "Review each device's plugins in KDE Connect and its phone permissions. Turn off clipboard sharing, notification mirroring or other features you do not want. Never copy passwords or private codes to a shared clipboard."),
+            ("Manage or remove a device", "Open KDE Connect to review paired devices, revoke plugins or unpair a device. Revoking Paksa's network permission does not unpair devices."),
+            ("Can't connect?", "Check that both devices are on the same trusted network and awake; guest Wi-Fi may isolate devices. Review phone app permissions, battery restrictions and network settings. Do not disable the firewall to pair.")):
+            box.addWidget(self.heading(title)); box.addWidget(self.about(description))
+        def action(label, callback):
+            button = self.second(QPushButton(label)); button.clicked.connect(callback); box.addWidget(button); return button
+        self.phone_manage = action("Open KDE Connect", lambda: self.launch(["kdeconnect-app"]))
+        self.phone_allow = action("Allow Paksa phone sharing", lambda: self.change_phone_permission(True))
+        self.phone_revoke = action("Revoke Paksa phone sharing", lambda: self.change_phone_permission(False))
+        action("Review firewall settings", lambda: self.launch(["systemsettings", "kcm_firewall"]))
+        action("Network diagnostics", lambda: self.launch([f"{OS_ID}-jobs", "--page", "Network Diagnostics"]))
+        action("Refresh permission status", self.refresh_phone_status)
+        box.addStretch(1)
+        close = self.second(QPushButton("Close")); close.clicked.connect(w.close); outer.addWidget(close, 0, Qt.AlignmentFlag.AlignRight)
+        w.finished.connect(lambda *_: setattr(self, "phone_window", None))
+        self.refresh_phone_status()
+        screen = self.screen().availableSize()
+        w.resize(min(680, screen.width() - 32), min(700, screen.height() - 56)); w.show()
+
+    def refresh_phone_status(self, *_):
+        from desktop_experience import phone_permission_summary
+        if getattr(self, "phone_window", None) is None:
+            return
+        available = bool(shutil.which("kdeconnect-app"))
+        busy = getattr(self, "_phone_process", None) is not None
+        self.phone_status.setText(phone_permission_summary(os.path.exists(PHONE), available) +
+                                  (" Waiting for administrator authorization or completion…" if busy else ""))
+        self.phone_manage.setEnabled(available)
+        self.phone_allow.setEnabled(available and not busy)
+        self.phone_revoke.setEnabled(not busy)
+
+    def change_phone_permission(self, allow):
+        from desktop_experience import phone_permission_action
+        command = phone_permission_action(allow)
+        if command is None or getattr(self, "_phone_process", None) is not None:
+            return
+        if allow and not shutil.which("kdeconnect-app"):
+            return
+        message = ("Allow KDE Connect traffic from private IPv4 network ranges using Paksa's existing firewall rules? "
+                   "Use trusted networks only. Individual device pairing still requires approval." if allow else
+                   "Remove Paksa's KDE Connect firewall rules? This does not unpair devices or verify all firewall rules. "
+                   "Review firewall settings if you need to confirm the actual network restriction.")
+        if QMessageBox.question(self, "Phone sharing permission", message, QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+            return
+        process = self._phone_process = QProcess(self)
+        self.refresh_phone_status()
+
+        def completed(code):
+            if getattr(self, "_phone_process", None) is not process:
+                return
+            self._phone_process = None
+            process.deleteLater()
+            self.refresh_phone_status(); self.refresh()
+            if code == 0 and os.path.exists(PHONE) == allow:
+                QMessageBox.information(self, "Phone sharing permission", "Paksa permission marker updated. Review the firewall and KDE Connect to confirm actual connectivity and device pairing.")
+            else:
+                QMessageBox.warning(self, "Phone sharing permission", "The request was cancelled, failed or could not be confirmed. Review firewall settings before trying again. No device was paired by this guide.")
+
+        process.finished.connect(lambda code, _status: completed(code))
+        process.errorOccurred.connect(lambda error: completed(-1) if error == QProcess.ProcessError.FailedToStart else None)
+        process.start("pkexec", [HELPER, command])
 
     def settings_page(self):
         """A single front door for everyday settings, with native tools behind each action."""
@@ -1031,8 +1097,7 @@ class Center(QWidget):
         found = {check: self.results.get(i) for i, check in enumerate(SECURITY)}; able = can_protect(self.results.values()); bad = [what for what, wrong in able if wrong]
         protected = (WARN if bad else INFO, "Turn on your protections" if bad else "Add more protection", ". ".join(PROTECT[w][0] for w, _ in able) + ".", "Choose", "protect") if able else (GOOD, "Your protections are on", "Firewall, attack detection and updates work by themselves.", None, None)
         phone = found.get(check_phone)
-        if phone and phone[0] == GOOD: phone = (INFO, "Connect your phone, if you like", "Share files, photos and notifications over your own network. Skip this if you don’t need it.", "Connect", "phone")
-        elif phone: phone = (GOOD, "Your phone can connect", "You approve each phone yourself.", "Open", "phone")
+        if phone: phone = (INFO, "Connect your phone, if you like", "Review private-network pairing, optional sharing and permissions. Skip this if you don’t need it.", "Review", "phone")
         return [r for r in (protected if self.results else None, found.get(check_backup), phone, found.get(check_family)) if r]
 
     def first_steps(self):

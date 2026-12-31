@@ -438,6 +438,55 @@ class WidgetJourneys(unittest.TestCase):
         window.steps_window.close()
         self.native.startDetached.assert_not_called()
 
+    def test_phone_guide_requires_explicit_confirmation_and_never_auto_pairs(self):
+        from PyQt6.QtWidgets import QMessageBox
+        window = self.window
+        actual = self.env["os"].path.exists
+        with patch.object(self.env["os"].path, "exists", side_effect=lambda path: False if path == self.env["PHONE"] else actual(path)):
+            self.search("Phone integration and file sharing")
+            QTest.keyClick(window.search, Qt.Key.Key_Return)
+            self.assertIsNotNone(window.phone_window)
+            self.native.assert_not_called()
+            self.native.startDetached.assert_not_called()
+            self.assertIn("No Paksa phone-sharing permission", window.phone_status.text())
+            with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No) as ask:
+                window.phone_allow.click()
+                self.assertEqual(ask.call_args.args[-1], QMessageBox.StandardButton.No)
+                self.native.assert_not_called()
+            window.phone_manage.click()
+            self.native.startDetached.assert_called_once_with("kdeconnect-app", [])
+            self.native.reset_mock()
+            with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+                window.phone_allow.click()
+            process = self.native.return_value
+            process.start.assert_called_once_with("pkexec", [self.env["HELPER"], "phone-on"])
+            self.assertFalse(window.phone_allow.isEnabled())
+            self.assertFalse(window.phone_revoke.isEnabled())
+            self.native.startDetached.assert_not_called()
+            with patch.object(QMessageBox, "warning") as warning:
+                process.finished.connect.call_args.args[0](1, None)
+                warning.assert_called_once()
+            self.assertTrue(window.phone_revoke.isEnabled())
+            self.assertIsNone(window._phone_process)
+            window.phone_window.close()
+
+    def test_phone_guide_missing_native_tool_and_revoke_remain_safe(self):
+        from PyQt6.QtWidgets import QMessageBox
+        window = self.window
+        self.env["shutil"].which = lambda _: False
+        window.launch("phone")
+        self.assertFalse(window.phone_manage.isEnabled())
+        self.assertFalse(window.phone_allow.isEnabled())
+        self.assertTrue(window.phone_revoke.isEnabled())
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+            window.phone_revoke.click()
+        process = self.native.return_value
+        process.start.assert_called_once_with("pkexec", [self.env["HELPER"], "phone-off"])
+        self.native.startDetached.assert_not_called()
+        with patch.object(QMessageBox, "warning"):
+            process.finished.connect.call_args.args[0](1, None)
+        window.phone_window.close()
+
     def test_actual_search_renders_unavailable_and_enter_does_nothing(self):
         self.env["LIVE"] = True
         self.search("Schedule a restart")

@@ -91,3 +91,4 @@ device identifiers. Keep failures open and rerun affected checks after fixes.
 No physical device or interactive VM test is implied by a successful
 automated gate. A public release requires human/integration verification
 appropriate to the claimed hardware, recovery and usability support.
+- Phone integration: on a trusted network with a representative physical phone, verify opening the guide makes no change; cancel and explicitly authorize Allow/Revoke; review actual firewall state, pair/unpair in KDE Connect, transfer disposable files both ways, test clipboard and notifications with non-sensitive data, revoke plugins and verify behavior. Exercise denied authorization, missing native app, offline/isolated network and managed policy. Do not equate a permission marker or VM screenshot with successful pairing.

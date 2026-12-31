@@ -123,6 +123,20 @@ class DesktopExperienceTests(unittest.TestCase):
             namespace["open_at"](window, {"page": 1})
             window.tabs.setCurrentIndex.assert_called_with(1)
 
+    def test_phone_permission_review_is_honest_and_allowlisted(self):
+        for configured in (True, False):
+            for available in (True, False):
+                summary = M.phone_permission_summary(configured, available)
+                self.assertIn("not a check of firewall activity or device pairing", summary)
+                self.assertEqual("not currently available" in summary, not available)
+                self.assertEqual(summary.startswith("No Paksa"), not configured)
+        self.assertEqual(M.phone_permission_action(True), "phone-on")
+        self.assertEqual(M.phone_permission_action(False), "phone-off")
+        for invalid in (0, 1, None, "phone-on", [], {}):
+            self.assertIsNone(M.phone_permission_action(invalid))
+        found = M.filter_section_rows("network", query="android clipboard")
+        self.assertEqual([row[3] for _, _, rows in found for row in rows], ["phone"])
+
     def test_setup_review_markers_are_bounded_and_routes_allowlisted(self):
         ids = [task[0] for task in M.SETUP_TASKS]
         self.assertEqual(len(ids), 8)
