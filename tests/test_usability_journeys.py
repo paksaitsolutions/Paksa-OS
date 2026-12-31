@@ -438,6 +438,51 @@ class WidgetJourneys(unittest.TestCase):
         window.steps_window.close()
         self.native.startDetached.assert_not_called()
 
+    def test_gaming_guide_search_and_explicit_routes(self):
+        from PyQt6.QtWidgets import QPushButton
+        w = self.window
+        self.search("Performance and gaming")
+        self.assertEqual(w.first_hit, "gaming-guide")
+        QTest.keyClick(w.search, Qt.Key.Key_Return)
+        dialog = w.gaming_window
+        self.native.startDetached.assert_not_called()
+        def button(name):
+            return next(b for b in dialog.findChildren(QPushButton) if b.accessibleName() == name)
+        button("Open: Steam").click()
+        self.native.startDetached.assert_called_once_with("plasma-discover", ["--search", "Steam"])
+        self.native.reset_mock()
+        button("Open: Performance monitor").click()
+        self.native.startDetached.assert_called_once_with(OS_ID + "-jobs", ["--page", "Performance"])
+        self.native.reset_mock()
+        dialog.close()
+        self.assertIsNone(w.gaming_window)
+
+    def test_gaming_check_is_explicit_and_missing_tools_are_disabled(self):
+        from PyQt6.QtWidgets import QPushButton, QLabel
+        w = self.window
+        self.env["LIVE"] = True
+        self.env["shutil"].which = lambda _: False
+        w.launch("gaming-guide")
+        dialog = w.gaming_window
+        self.assertTrue(any("Live media" in label.text() for label in dialog.findChildren(QLabel)))
+        steam = next(b for b in dialog.findChildren(QPushButton) if b.accessibleName() == "Unavailable: Steam")
+        self.assertFalse(steam.isEnabled())
+        with patch.dict(self.env, {"Task": Mock()}) as env:
+            task = env["Task"].return_value
+            env["Task"].assert_not_called()
+            w.gaming_check.click()
+            self.assertFalse(w.gaming_check.isEnabled())
+            callback = task.done.connect.call_args.args[0]
+            callback("Thermal sensors: Unavailable")
+            self.assertTrue(w.gaming_check.isEnabled())
+            self.assertIn("Unavailable", w.gaming_status.text())
+            w.gaming_check.click()
+            callback = task.done.connect.call_args.args[0]
+            dialog.close()
+            callback(None)
+            self.assertIsNone(w._gaming_task)
+        self.native.startDetached.assert_not_called()
+
     def test_compatibility_guide_explicit_routes_and_missing_tools(self):
         w = self.window
         self.search("Run Windows apps")
