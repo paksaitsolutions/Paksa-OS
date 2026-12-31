@@ -150,31 +150,37 @@ def read(path):
 
 # Each check returns (icon, title, explanation, button text or None, command or None).
 def check_firewall():
-    on = "ENABLED=yes" in read("/etc/ufw/ufw.conf") and run("systemctl", "is-active", "ufw").strip() == "active"
-    if on:
-        return GOOD, "Firewall is on", "Connections from other devices are blocked unless you allow them.", "Settings", ["systemsettings", "kcm_firewall"]
+    from privacy_review import firewall_state
+    state = firewall_state(read("/etc/ufw/ufw.conf"), run("systemctl", "is-active", "ufw", timeout=5))
+    if state == "active":
+        return GOOD, "Firewall configured and active", "UFW reports an active service and enabled configuration; individual rules are not verified.", "Settings", ["systemsettings", "kcm_firewall"]
+    if state == "unknown":
+        return WARN, "Firewall status unavailable", "The configuration or service status could not be confirmed. Review firewall settings.", "Settings", ["systemsettings", "kcm_firewall"]
     return WARN, "Firewall is off", "Other devices on your network may be able to reach this computer.", "Turn on", ["pkexec", HELPER, "firewall-on"]
 
 
+def guard_event_review():
+    from privacy_review import parse_guard_events
+    return parse_guard_events(read(EVENTS))
+
+
 def guard_events():
-    """What Guard noticed for this person, newest first."""
-    try:
-        events = json.loads(read(EVENTS))
-        if not isinstance(events, list): return []
-        return [e for e in reversed(events) if isinstance(e, dict) and all(k in e for k in ("id", "time", "level", "title", "text", "frozen", "decided"))
-                and type(e["id"]) is int and type(e["time"]) is int and e["time"] >= 0
-                and isinstance(e["title"], str) and isinstance(e["text"], str) and isinstance(e["frozen"], list)
-                and e["level"] in ("critical", "warning", "notice") and e["decided"] in (None, "stop", "continue")]
-    except (OSError, ValueError): return []
+    return guard_event_review()[0]
 
 
 def check_guard():
-    if run("systemctl", "is-active", f"{OS_ID}-guard.service").strip() != "active":
-        return WARN, "Attack detection is off", "Nothing is watching for ransomware or break-ins.", "Turn on", ["pkexec", HELPER, "guard-on"]
-    if any(e["frozen"] and not e["decided"] for e in guard_events()):
-        return WARN, "A program was frozen", "It behaved like an attack. Decide what to do with it on the Attacks page.", "Show", "attacks"
-    where = "Your company is told about them too." if "sent to your company" in read(POLICY) or os.path.exists(CONSOLE) else "Nothing leaves this computer."
-    return GOOD, "Attack detection is on", "Watches for ransomware, break-ins and changes that attackers make. " + where, "Show events", "attacks"
+    from privacy_review import service_state
+    state = service_state(run("systemctl", "is-active", f"{OS_ID}-guard.service", timeout=5))
+    if state == "unknown":
+        return WARN, "Attack detection status unavailable", "The Guard service state could not be confirmed.", "Show events", "attacks"
+    if state == "inactive":
+        return WARN, "Attack detection is off", "The local Guard service is not active.", "Turn on", ["pkexec", HELPER, "guard-on"]
+    events, status = guard_event_review()
+    if any(e["frozen"] and not e["decided"] for e in events):
+        return WARN, "A program was frozen", "Investigate the event on the Attacks page before deciding what to do.", "Show", "attacks"
+    if status != "complete":
+        return INFO, "Attack detection active; event feed not confirmed", "The local service is active, but the event feed is missing, unreadable or incomplete.", "Show events", "attacks"
+    return GOOD, "Attack detection is active", "Guard watches selected attack indicators. Managed devices may forward events to configured destinations; an absence of alerts does not prove safety.", "Show events", "attacks"
 
 
 def check_company():
@@ -232,16 +238,23 @@ def check_encryption():
 
 
 def check_secure_boot():
+    from privacy_review import secure_boot_state
     var = glob.glob("/sys/firmware/efi/efivars/SecureBoot-*")
-    if not os.path.isdir("/sys/firmware/efi"):
-        return INFO, "Secure Boot is not available", "This computer starts in BIOS mode, which does not support it.", None, None
-    try:
-        on = bool(var) and open(var[0], "rb").read()[-1] == 1
-    except OSError:
-        on = False
-    if on:
-        return GOOD, "Secure Boot is on", "Only trusted software can run while the computer starts.", None, None
-    return WARN, "Secure Boot is off", "You can turn it on in your computer’s firmware (UEFI) settings.", None, None
+    data = None
+    if len(var) == 1:
+        try:
+            with open(var[0], "rb") as stream:
+                data = stream.read(6)
+        except OSError:
+            pass
+    state = secure_boot_state(os.path.isdir("/sys/firmware/efi"), data)
+    if state == "not-uefi":
+        return INFO, "Secure Boot not reported", "This session does not expose UEFI firmware information.", None, None
+    if state == "unknown":
+        return WARN, "Secure Boot status unavailable", "UEFI is present, but the SecureBoot variable could not be read reliably.", None, None
+    if state == "active":
+        return GOOD, "Secure Boot is reported on", "Firmware reports Secure Boot enabled; this does not verify every boot-chain policy.", None, None
+    return WARN, "Secure Boot is off", "Review your computer’s UEFI settings with the manufacturer’s instructions.", None, None
 
 
 def check_boot_menu():
@@ -252,17 +265,21 @@ def check_boot_menu():
 
 
 def check_isolation():
-    # The kernel can support it without any rules being loaded, so check both.
-    if read("/sys/module/apparmor/parameters/enabled").strip() == "Y" and run("systemctl", "is-active", "apparmor").strip() == "active":
-        return GOOD, "App protection is on", "AppArmor limits what key apps and services can reach if they are attacked.", None, None
-    if read("/sys/module/apparmor/parameters/enabled").strip() == "Y":
-        return WARN, "App protection is off", "AppArmor is not running, so an attacked app can reach more than it should.", "Turn on", ["pkexec", HELPER, "app-protection-on"]
-    return WARN, "App protection is off", "AppArmor was switched off for the start of this computer. Ask someone who knows about startup settings.", None, None
+    from privacy_review import service_state
+    kernel = read("/sys/module/apparmor/parameters/enabled").strip()
+    state = service_state(run("systemctl", "is-active", "apparmor", timeout=5))
+    if kernel == "Y" and state == "active":
+        return GOOD, "AppArmor kernel support and service active", "AppArmor reports enabled and active; this does not verify every application profile.", None, None
+    if kernel == "Y" and state == "inactive":
+        return WARN, "App protection service is inactive", "AppArmor is supported but the service reports inactive.", "Turn on", ["pkexec", HELPER, "app-protection-on"]
+    if kernel == "N":
+        return WARN, "AppArmor kernel support is disabled", "Review startup settings with an administrator.", None, None
+    return WARN, "App protection status unavailable", "AppArmor kernel or service status could not be confirmed.", None, None
 
 
 def check_safe_dns():
     if os.path.exists(f"/etc/systemd/resolved.conf.d/50-{OS_ID}-safe-dns.conf"):
-        return GOOD, "Dangerous site blocking is on", "Quad9 blocks known harmful sites in every app. If a hotel or café sign-in page won’t open, turn this off for a moment.", "Turn off", ["pkexec", HELPER, "safe-dns-off"]
+        return INFO, "Dangerous site blocking configured", "The Quad9 configuration is present. Effective DNS and coverage are not verified; the provider sees DNS queries.", "Turn off", ["pkexec", HELPER, "safe-dns-off"]
     if os.path.exists(LOGIN):  # the company's own names are only known to its own servers
         return INFO, "Site names are looked up by your company", "Company accounts need the company’s own service for this.", None, None
     return INFO, "Block dangerous sites", "Use Quad9, a free non-profit service, to look up site names over an encrypted connection and block known harmful ones in every app.", "Turn on", ["pkexec", HELPER, "safe-dns-on"]
@@ -440,7 +457,7 @@ class Center(QWidget):
         super().__init__()
         self.settings = QSettings(OS_ID, "center"); self.welcome_new = False
         self.checker = self.scan = self.steps_window = None; self.step_cards, self.looked = [], 0
-        self._status_probes = {}; self.offline = None; self.attacks_seen = (0, 0)
+        self._status_probes = {}; self.offline = None; self.attacks_seen = (0, 0); self.attack_feed_status = "unavailable"
         self.setWindowTitle(f"{OS_NAME} Center"); self.resize(QSize(1060, 720).boundedTo(QApplication.primaryScreen().availableSize() - QSize(0, 40)))
         self.tabs = looks.Pages(QIcon(f"/usr/share/{OS_ID}/logo.svg"), OS_NAME)
         self.tabs.addTab(self.welcome_page(), QIcon.fromTheme("go-home"), "Home")
@@ -665,6 +682,8 @@ class Center(QWidget):
             if dialog.target is not None:
                 return self.launch(dialog.target)
             return
+        if command == "privacy-review":
+            return self.privacy_guide()
         if command == "gaming-guide":
             return self.gaming_guide()
         if command == "compatibility-guide":
@@ -975,7 +994,11 @@ class Center(QWidget):
 
     def show_overview(self):
         """The three cards on the home page. Security has the large card above them."""
-        serious, events = self.attacks_seen; self.overview["attacks"].say(WARN if serious else GOOD, f"{serious} event{'s' if serious > 1 else ''} to look at" if serious else "No signs of an attack")
+        serious, events = self.attacks_seen
+        if self.attack_feed_status != "complete":
+            self.overview["attacks"].say(WARN if serious else INFO, f"{serious} events; feed incomplete" if serious else "Event feed not confirmed")
+        else:
+            self.overview["attacks"].say(WARN if serious else INFO, f"{serious} event{'s' if serious > 1 else ''} to look at" if serious else "No serious events recorded")
         slow = [r[1] for i, r in sorted(self.results.items()) if i >= len(SECURITY) and r[0] == WARN]
         if self.looked: self.overview["speed"].say(WARN if slow else GOOD, slow[0] if slow else "No immediate issues found")
         backup = self.results.get(CHECKS.index(check_backup))
@@ -989,6 +1012,8 @@ class Center(QWidget):
         if checks is SECURITY:
             self.shield = self.second(QPushButton(QIcon.fromTheme("security-high"), "Protect me"), "main"); self.shield.clicked.connect(self.protect); self.shield.hide(); head.addWidget(self.shield)
         head.addWidget(again); box.addLayout(head); box.addWidget(self.about("What protects this computer, and what you can add." if checks is SECURITY else "What makes this computer fast or slow."))
+        if checks is SECURITY:
+            review = QPushButton("Privacy review"); review.clicked.connect(lambda: self.launch("privacy-review")); box.addWidget(review)
         inner = self.sheet(); cards = QVBoxLayout(inner); cards.setContentsMargins(0, 0, 0, 0)
         for _ in checks:
             card = Card(self.launch); self.cards.append(card); cards.addWidget(card)
@@ -1008,8 +1033,11 @@ class Center(QWidget):
         self.show_attacks(); return looks.middle(page, False)
 
     def show_attacks(self, *_):
-        events = guard_events(); inner = self.sheet(); cards = QVBoxLayout(inner); cards.setContentsMargins(0, 0, 0, 0)
-        self.attacks_title.setText("Recent events" if events else "No signs of an attack")
+        events, self.attack_feed_status = guard_event_review()
+        inner = self.sheet(); cards = QVBoxLayout(inner); cards.setContentsMargins(0, 0, 0, 0)
+        self.attacks_title.setText("Recent events" if events else "No recorded events")
+        if self.attack_feed_status != "complete":
+            cards.addWidget(self.about("The local event feed is unavailable or incomplete. This does not establish that no attacks occurred."))
         serious = sum(1 for e in events if e["level"] != "notice"); self.attacks_seen = serious, len(events)
         if self.tabs.count() > ATTACKS_TAB: self.tabs.count_at(ATTACKS_TAB, serious, "to look at"); self.show_overview()
         self.network.setEnabled(False)
@@ -1020,13 +1048,14 @@ class Center(QWidget):
             decided = {"stop": " You closed it.", "continue": " You let it continue."}.get(e["decided"], "")
             if decided: e = {**e, "text": e["text"].partition(" It is frozen. ")[0]}  # nothing is left to choose
             waiting = e["frozen"] and not e["decided"]
+            card.title.setTextFormat(Qt.TextFormat.PlainText); card.text.setTextFormat(Qt.TextFormat.PlainText)
             card.show_result(icon, e["title"], f"{e['text']}{decided}\n{when}", "Stop it" if waiting else None, ["pkexec", HELPER, "guard-stop", str(e["id"])])
             card.text.setTextFormat(Qt.TextFormat.PlainText)
             if waiting:
                 more = self.second(QPushButton("Let it continue")); more.clicked.connect(lambda _, n=e["id"]: self.let_continue(n)); card.layout().addWidget(more)
             cards.addWidget(card)
         if not events:
-            card = Card(self.launch); card.show_result(GOOD, "All quiet", "Events appear here when something looks like an attack.", None, None); cards.addWidget(card)
+            card = Card(self.launch); card.show_result(INFO, "No events to display", "Guard covers selected indicators only. No recorded events are not proof of safety.", None, None); cards.addWidget(card)
         cards.addStretch(1); self.attacks_area.setWidget(inner)
 
     def let_continue(self, number):
@@ -1083,10 +1112,11 @@ class Center(QWidget):
 
     def show_summary(self):
         for n, summary in zip(self.warnings, self.summaries):
-            summary.setText("No problems found" if not n else f"{n} item{'s need' if n > 1 else ' needs'} attention")
+            summary.setText("No warnings from completed checks" if not n else f"{n} item{'s need' if n > 1 else ' needs'} attention")
         for place, n in zip((SECURITY_TAB, SPEED_TAB), self.warnings): self.tabs.count_at(place, n)
         self.looked = time.monotonic(); self.show_overview(); self.show_steps()
         if self.search.text().strip(): self.show_hits()
+        if getattr(self, "privacy_window", None) is not None: self.update_privacy_review()
         if self.welcome_new and not LIVE and not self.settings.value("first_steps", False, bool): self.first_steps()
         self.welcome_new = False
         cards = self.cards[0].parentWidget().layout()  # what needs attention comes first
@@ -1095,16 +1125,63 @@ class Center(QWidget):
         names = [r[1] for i, r in sorted(self.results.items()) if r[0] == WARN and i < len(SECURITY)]
         if LIVE: return  # there it offers the installation
         if wrong: self.status.show_result(WARN, f"{wrong} item{'s need' if wrong > 1 else ' needs'} attention", ". ".join(names) + ".", *(("Protect me", "protect") if any(bad for _, bad in able) else ("Show", "security")))
-        elif able: self.status.show_result(GOOD, "Your protections are on", f"You can add {len(able)} more protection{'s' if len(able) > 1 else ''}.", "Show me", "protect")
-        else: self.status.show_result(GOOD, "Your protections are on", "Everything that this computer can turn on is on.", "Details", "security")
+        elif able: self.status.show_result(INFO, "Review available protections", f"You can add {len(able)} more protection{'s' if len(able) > 1 else ''}.", "Show me", "protect")
+        else: self.status.show_result(INFO, "No warnings from completed checks", "Review protection details; this is not a guarantee of security.", "Details", "security")
 
     def steps(self):
         """What a new computer needs: [(name, result of a check)], in the order to do them."""
         found = {check: self.results.get(i) for i, check in enumerate(SECURITY)}; able = can_protect(self.results.values()); bad = [what for what, wrong in able if wrong]
-        protected = (WARN if bad else INFO, "Turn on your protections" if bad else "Add more protection", ". ".join(PROTECT[w][0] for w, _ in able) + ".", "Choose", "protect") if able else (GOOD, "Your protections are on", "Firewall, attack detection and updates work by themselves.", None, None)
+        protected = (WARN if bad else INFO, "Turn on your protections" if bad else "Add more protection", ". ".join(PROTECT[w][0] for w, _ in able) + ".", "Choose", "protect") if able else (INFO, "Review protection details", "No additional protection action is currently offered. This is not a security guarantee.", "Details", "security")
         phone = found.get(check_phone)
         if phone: phone = (INFO, "Connect your phone, if you like", "Review private-network pairing, optional sharing and permissions. Skip this if you don’t need it.", "Review", "phone")
         return [r for r in (protected if self.results else None, found.get(check_backup), phone, found.get(check_family)) if r]
+
+    def privacy_guide(self):
+        """Read existing local results and offer fixed review routes, never changes."""
+        from privacy_review import ROUTES
+        active = getattr(self, "privacy_window", None)
+        if active is not None:
+            active.raise_(); active.activateWindow(); return
+        w = self.privacy_window = QDialog(self)
+        w.setWindowTitle("Privacy review")
+        w.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        outer = QVBoxLayout(w)
+        inner = self.sheet(); box = QVBoxLayout(inner); box.setContentsMargins(12, 8, 12, 8); box.setSpacing(10)
+        outer.addWidget(self.scrolling(inner), 1)
+        box.addWidget(self.heading("Review security and privacy"))
+        box.addWidget(self.about("Read the latest Center results and review your choices. Opening this guide changes nothing. These are limited local checks, not a security certification."))
+        if LIVE:
+            box.addWidget(self.about("Live media is not the installed system; some checks do not apply."))
+        self.privacy_status = self.about("")
+        self.privacy_status.setTextFormat(Qt.TextFormat.PlainText); box.addWidget(self.privacy_status)
+        self.update_privacy_review()
+        box.addWidget(self.heading("Choose what to review"))
+
+        def go(action):
+            if isinstance(action, str):
+                w.close()
+            self.launch(list(action) if isinstance(action, tuple) else action)
+
+        for title, detail, action in ROUTES:
+            box.addWidget(self.heading(title)); box.addWidget(self.about(detail))
+            available = isinstance(action, str) or bool(shutil.which(action[0]))
+            button = QPushButton("Open" if available else "Unavailable")
+            button.setEnabled(available); button.setAccessibleName(button.text() + ": " + title)
+            button.clicked.connect(lambda _checked=False, action=action: go(action)); box.addWidget(button)
+        box.addStretch(1)
+        close = QPushButton("Close"); close.clicked.connect(w.close); outer.addWidget(close)
+        w.finished.connect(lambda *_: setattr(self, "privacy_window", None))
+        screen = self.screen().availableSize()
+        w.resize(min(700, screen.width() - 32), min(700, screen.height() - 56)); w.show()
+
+    def update_privacy_review(self):
+        lines = ["Latest available Center results (not a fresh scan):"]
+        for label, check in (("Guard", check_guard), ("Firewall", check_firewall),
+                             ("Updates", check_updates), ("AppArmor", check_isolation),
+                             ("Secure Boot", check_secure_boot), ("DNS", check_safe_dns)):
+            result = self.results.get(CHECKS.index(check)) if check in CHECKS else None
+            lines.append(label + ": " + (result[1] if result else "Not checked"))
+        self.privacy_status.setText("\n".join(lines))
 
     def gaming_guide(self):
         """Read-only gaming readiness and existing native controls."""
