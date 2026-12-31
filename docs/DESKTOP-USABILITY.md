@@ -212,3 +212,18 @@ Migration guidance uses verified backups and the existing File Explorer, keeping
 originals intact. No file copying, partition mounting, credential import,
 Windows executable migration, data erasure or new privileged mechanism is
 performed by this guide. The installer and existing setup marker are unchanged.
+
+### Phase 14 — Phone integration and file sharing
+
+Center's Home, Settings → Network and devices and global search now open the
+same review screen rather than immediately requesting a firewall change.
+KDE Connect continues to handle pairing, file transfer, device management,
+clipboard and notification plugins. The guide explains trusted-network pairing,
+plugin permissions, incoming files and safe troubleshooting; no phone is
+contacted, paired or unpaired, and no files are transferred by the guide.
+Explicit Allow/Revoke actions use the existing administrator-authorized helper
+with a default-No confirmation and completion feedback. The marker only
+records Paksa's permission request; it does not prove active firewall rules,
+reachability or pairing. Revocation does not remove pairing and other rules
+may still be present. Native firewall settings and network diagnostics remain
+available. No new network exception, protocol or privileged operation is added.
