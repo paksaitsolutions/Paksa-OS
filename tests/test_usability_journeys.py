@@ -398,6 +398,46 @@ class WidgetJourneys(unittest.TestCase):
         self.assertTrue(any("Refresh status" in label.text() for label in window.application_area.widget().findChildren(QLabel)))
         self.native.startDetached.assert_not_called()
 
+    def test_first_steps_reviews_resume_and_navigation_never_marks_complete(self):
+        from PyQt6.QtWidgets import QCheckBox, QLabel, QPushButton
+        window = self.window
+        window.first_steps()
+        self.app.processEvents()
+        dialog = window.steps_window
+        def check_for(title):
+            return next(c for c in window.steps_window.findChildren(QCheckBox)
+                        if c.accessibleName() == "Reviewed: " + title)
+        def button_for(title):
+            return next(b for b in window.steps_window.findChildren(QPushButton)
+                        if b.accessibleName() == "Open: " + title)
+        def progress_is(text):
+            self.assertTrue(any(label.text() == text for label in window.steps_window.findChildren(QLabel)))
+        progress_is("0 of 8 steps reviewed")
+        check = check_for("Language, keyboard and time")
+        check.setFocus()
+        QTest.keyClick(check, Qt.Key.Key_Space)
+        progress_is("1 of 8 steps reviewed")
+        self.assertEqual(desktop.setup_reviewed(window.settings.value(desktop.SETUP_KEY, "", str)), ("language",))
+        self.native.startDetached.assert_not_called()
+        dialog.close()
+        self.app.processEvents()
+        window.first_steps()
+        self.assertTrue(check_for("Language, keyboard and time").isChecked())
+        button_for("Language, keyboard and time").click()
+        self.assertEqual(window.settings_filter.currentData(), "personal")
+        self.assertIsNone(window.steps_window)
+        window.first_steps()
+        self.assertFalse(check_for("Move files from another computer").isChecked())
+        with patch.object(window, "file_explorer") as explorer:
+            button_for("Move files from another computer").click()
+            explorer.assert_called_once_with()
+        window.first_steps()
+        self.assertFalse(check_for("Move files from another computer").isChecked())
+        check_for("Language, keyboard and time").click()
+        progress_is("0 of 8 steps reviewed")
+        window.steps_window.close()
+        self.native.startDetached.assert_not_called()
+
     def test_actual_search_renders_unavailable_and_enter_does_nothing(self):
         self.env["LIVE"] = True
         self.search("Schedule a restart")

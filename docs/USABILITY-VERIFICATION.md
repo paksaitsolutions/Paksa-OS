@@ -69,7 +69,7 @@ unmanaged from authorized organization-managed test installations.
 
 | Journey | Acceptance criteria | Environment |
 | --- | --- | --- |
-| Boot, login and first use | Live desktop reaches Plasma, install a disposable disk, boot installed system, create a test account, first steps and Center open, repeat login | BIOS and UEFI VMs; Secure Boot separately on supported equipment |
+| Boot, login and first use | Live desktop reaches Plasma, install a disposable disk, boot installed system, create a test account, first steps and Center open, review/unreview checklist items and reopen after relogin, verify migration guidance with disposable backed-up sample data, repeat login | BIOS and UEFI VMs; Secure Boot separately on supported equipment |
 | Desktop and Explorer | Launcher and pinned native apps work, taskbar and window snapping, tabs/split view, Places, previews, Trash restore; relocated/localized folder opens correct URL; missing tool/folder is understandable | Live and installed; both themes |
 | Settings, search and notifications | Each category/desktop action, exact label and ordinary query reach expected place; pin/unpin with keyboard and pointer, reopen Favorites after relogin, verify separate accounts and live restrictions; no unintended action when Enter/cancel; Do Not Disturb and native settings remain usable | Live and installed; keyboard only as well as pointer |
 | Apps, updates, restart | Discover loads, review install/remove/update on test app; restart reminder does not schedule a restart; schedule/cancel a test VM restart with explicit consent; unavailable/offline states clear | Installed VM; connected and offline |

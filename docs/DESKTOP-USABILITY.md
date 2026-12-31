@@ -199,3 +199,16 @@ package operations remain in the native tools. Software diagnostics opens the
 existing read-only diagnostic page to investigate interrupted or broken installations.
 The catalogue still describes only the allowlisted recommended applications; it is
 not a complete installed-app inventory or security certification.
+
+### Phase 13 — Resumable first steps and migration guidance
+
+The existing installed-session First steps window includes eight optional
+review items with direct routes to device, language, appearance, file, app,
+update, privacy and backup tools. Marking a step Reviewed is entirely manual and
+saved per user; it is not a claim of successful configuration. Opening a tool
+does not change the review marker. The separate protection and backup cards
+continue to reflect the actual results received from existing diagnostics.
+Migration guidance uses verified backups and the existing File Explorer, keeping
+originals intact. No file copying, partition mounting, credential import,
+Windows executable migration, data erasure or new privileged mechanism is
+performed by this guide. The installer and existing setup marker are unchanged.
