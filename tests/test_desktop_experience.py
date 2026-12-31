@@ -163,7 +163,7 @@ class DesktopExperienceTests(unittest.TestCase):
         self.assertEqual(len(set(ids)), len(ids))
         for key, title, description, route in M.SETUP_TASKS:
             self.assertTrue(title and description)
-            self.assertTrue(route in M.SECTION_IDS or route in {"file-quick-access", "apps"})
+            self.assertTrue(route in M.SECTION_IDS or route in {"file-quick-access", "apps", "compatibility-guide"})
         raw = '["backup", "migration", "migration", "unknown", 2, ["apps"]]'
         self.assertEqual(M.setup_reviewed(raw), ("migration", "backup"))
         for invalid in (None, "null", "{}", "{", "x" * 4097):
