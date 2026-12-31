@@ -61,6 +61,18 @@ class JourneyContracts(unittest.TestCase):
                     self.assertEqual(found(None, "  " + title.upper().replace(" ", "  ") + "  "),
                                      [(icon, title, description, "Open", command_for(action))])
 
+    def test_personal_settings_use_existing_catalogue_actions(self):
+        entries = {row[1]: row[4] for row in catalogue.THINGS}
+        expected = ("Wallpaper", "Text size", "Night light", "Keyboard and languages", "Mouse",
+                    "Touchpad", "Language and region", "Date and time", "App permissions")
+        routes = {row[1]: command_for(row[3]) for row in settings_rows()}
+        for title in expected:
+            with self.subTest(title=title):
+                self.assertEqual(routes[title], entries[title])
+                self.assertEqual(exact_finder()(None, title)[0][4], routes[title])
+        self.assertEqual(routes["All system settings"], ["systemsettings"])
+        self.assertEqual(len(desktop.SECTIONS), 9)
+
     def test_restart_reminder_is_not_restart_scheduler(self):
         found = exact_finder()
         self.assertEqual(found(None, "Restart reminder")[0][4], [OS_ID + "-jobs", "--page", "Reminders"])
@@ -252,6 +264,33 @@ class WidgetJourneys(unittest.TestCase):
         self.search("Restart reminder")
         QTest.keyClick(self.window.search, Qt.Key.Key_Return)
         self.native.startDetached.assert_called_once_with(*expected)
+
+    def test_settings_filter_and_category_are_safe_and_reversible(self):
+        from PyQt6.QtWidgets import QLabel
+        self.window.open_at({"section": ""})
+        query = self.window.settings_query
+        def visible_cards():
+            return {card.title.text(): card for card in
+                    self.window.settings_area.widget().findChildren(self.env["Card"])}
+        query.setText("trackpad")
+        self.app.processEvents()
+        self.assertEqual(set(visible_cards()), {"Touchpad"})
+        self.native.startDetached.assert_not_called()
+        QTest.keyClick(query, Qt.Key.Key_Return)
+        self.native.startDetached.assert_not_called()
+        visible_cards()["Touchpad"].button.click()
+        self.native.startDetached.assert_called_once_with("systemsettings", ["kcm_touchpad"])
+        self.native.reset_mock()
+        self.window.settings_filter.setCurrentIndex(self.window.settings_filter.findData("recovery"))
+        self.app.processEvents()
+        self.assertFalse(visible_cards())
+        self.assertTrue(any("No settings match" in label.text() for label in
+                            self.window.settings_area.widget().findChildren(QLabel)))
+        self.window.open_at({"section": "personal"})
+        self.assertEqual(query.text(), "")
+        self.assertEqual(set(visible_cards()), {"Keyboard and languages", "Mouse", "Touchpad",
+                                                "Language and region", "Date and time"})
+        self.native.startDetached.assert_not_called()
 
     def test_actual_search_renders_unavailable_and_enter_does_nothing(self):
         self.env["LIVE"] = True
