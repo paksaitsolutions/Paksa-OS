@@ -347,6 +347,57 @@ class WidgetJourneys(unittest.TestCase):
         self.assertEqual(cards[0].pin_button.text(), "Unpin")
         self.native.startDetached.assert_not_called()
 
+    def test_app_store_status_filters_management_and_diagnostics(self):
+        from PyQt6.QtWidgets import QPushButton, QLabel
+        window = self.window
+        window.application_entries = [
+            dict(package_id="fixture-one", name="Photo editor", summary="Edit images", category="graphics"),
+            dict(package_id="fixture-two", name="Video editor", summary="Edit videos", category="graphics"),
+            dict(package_id="fixture-three", name="Map reader", summary="View maps", category="education"),
+            dict(package_id="fixture-four", name="Music player", summary="Play audio", category="audio"),
+        ]
+        window.application_states = {"fixture-one": "Installed", "fixture-two": "Not installed", "fixture-three": "Needs attention"}
+        window.application_ready = True
+        window.application_filter.addItem("Graphics", "graphics")
+        window.application_filter.addItem("Education", "education")
+        window.tabs.setCurrentIndex(self.env["APPLICATIONS_TAB"])
+        window.filter_applications()
+        def cards():
+            return {card.title.text(): card for card in window.application_area.widget().findChildren(self.env["Card"])}
+        self.assertEqual({title: card.button.text() for title, card in cards().items()},
+                         {"Photo editor": "Manage", "Video editor": "Find", "Map reader": "Review", "Music player": "Review"})
+        self.assertIn("Status unavailable", cards()["Music player"].text.text())
+        category = window.application_filter
+        category.setCurrentIndex(category.findData("graphics"))
+        self.assertEqual(set(cards()), {"Photo editor", "Video editor"})
+        category.setCurrentIndex(0)
+        status = window.application_status_filter
+        status.setCurrentIndex(status.findData("Installed"))
+        self.assertEqual(set(cards()), {"Photo editor"})
+        window.app_search.setText("video")
+        self.assertFalse(cards())
+        window.app_search.clear()
+        cards()["Photo editor"].button.click()
+        self.native.startDetached.assert_called_once_with("plasma-discover", ["--search", "Photo editor"])
+        self.native.reset_mock()
+        status.setCurrentIndex(status.findData("Needs attention"))
+        self.assertIn("Software diagnostics", cards()["Map reader"].text.text())
+        diagnostic = next(b for b in window.findChildren(QPushButton) if b.text() == "Software diagnostics")
+        diagnostic.click()
+        self.native.startDetached.assert_called_once_with(OS_ID + "-jobs", ["--page", "Software Diagnostics"])
+        self.native.reset_mock()
+        self.center_class.show_applications.reset_mock()
+        window.application_refresh.click()
+        self.center_class.show_applications.assert_called_once()
+        window.application_ready = False
+        window.filter_applications()
+        self.assertFalse(cards())
+        self.assertTrue(any("Checking local" in label.text() for label in window.application_area.widget().findChildren(QLabel)))
+        window.application_error = "Catalogue unavailable."
+        window.filter_applications()
+        self.assertTrue(any("Refresh status" in label.text() for label in window.application_area.widget().findChildren(QLabel)))
+        self.native.startDetached.assert_not_called()
+
     def test_actual_search_renders_unavailable_and_enter_does_nothing(self):
         self.env["LIVE"] = True
         self.search("Schedule a restart")

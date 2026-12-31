@@ -52,7 +52,7 @@ class Responsiveness(unittest.TestCase):
         query = namespace["application_package_statuses"]
         result = subprocess.CompletedProcess([], 1, "firefox\tinstalled\n", "dpkg-query: no packages found matching other\n")
         with patch.object(subprocess, "run", return_value=result) as run:
-            self.assertEqual(query(["firefox", "other", "firefox", "--bad"]), {"firefox": "Installed", "other": "Available"})
+            self.assertEqual(query(["firefox", "other", "firefox", "--bad"]), {"firefox": "Installed", "other": "Not installed"})
         self.assertEqual(run.call_count, 1)
         self.assertEqual(run.call_args.args[0][-3:], ["--", "firefox", "other"])
         self.assertEqual(run.call_args.kwargs["timeout"], 5)

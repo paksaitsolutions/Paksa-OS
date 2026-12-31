@@ -24,7 +24,7 @@ class ApplicationCatalogue(unittest.TestCase):
         self.catalogue.write_text((Path(__file__).resolve().parents[1] / "config/optional-applications.json").read_text())
         self.packages.write_text((Path(__file__).resolve().parents[1] / "config/optional-applications.list").read_text())
         self.addCleanup(self.catalogue.unlink); self.addCleanup(self.packages.unlink)
-        self.module = {"os": os, "json": json, "re": re, "subprocess": type("Subprocess", (), {"TimeoutExpired": subprocess.TimeoutExpired})(),
+        self.module = {"os": os, "json": json, "re": re, "subprocess": type("Subprocess", (), {"TimeoutExpired": subprocess.TimeoutExpired, "DEVNULL": subprocess.DEVNULL})(),
                        "CATALOGUE_FILE": str(self.catalogue), "OPTIONAL_PACKAGES_FILE": str(self.packages),
                        "CATALOGUE_FIELDS": set("id name summary category package_id delivery source publisher license architecture permissions support_status".split())}
         start = TEXT.index("def load_application_catalogue")
@@ -51,11 +51,38 @@ class ApplicationCatalogue(unittest.TestCase):
 
     def test_package_status_is_read_only_and_validates_identifier(self):
         calls = []
-        self.module["subprocess"].run = lambda args, **kwargs: calls.append(args) or type("R", (), {"returncode": 0, "stdout": "installed"})()
+        self.module["subprocess"].run = lambda args, **kwargs: calls.append(args) or type("R", (), {"returncode": 0, "stdout": "gimp\tinstalled\n", "stderr": ""})()
         self.assertEqual(self.module["application_package_status"]("gimp"), "Installed")
-        self.assertEqual(calls[0][:3], ["dpkg-query", "-W", "-f=${db:Status-Status}"])
-        self.assertEqual(self.module["application_package_status"]("gimp;id"), "Unknown")
+        self.assertEqual(calls[0][:3], ["dpkg-query", "-W", "-f=${Package}\t${db:Status-Status}\n"])
+        self.assertEqual(self.module["application_package_status"]("gimp;id"), "Status unavailable")
         self.assertEqual(len(calls), 1)
+
+    def test_batch_status_distinguishes_absence_partial_and_unknown(self):
+        calls = []
+        result = type("R", (), {"returncode": 1,
+            "stdout": "gimp\tinstalled\ninkscape\tconfig-files\nkdenlive\thalf-configured\n",
+            "stderr": "dpkg-query: no packages found matching blender\n"})()
+        self.module["subprocess"].run = lambda args, **kwargs: calls.append((args, kwargs)) or result
+        states = self.module["application_package_statuses"](["gimp", "inkscape", "kdenlive", "blender", "missing", "gimp", "x;id"])
+        self.assertEqual(states, {"gimp": "Installed", "inkscape": "Not installed",
+                                  "kdenlive": "Needs attention", "blender": "Not installed",
+                                  "missing": "Status unavailable"})
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][0][3:], ["--", "gimp", "inkscape", "kdenlive", "blender", "missing"])
+        self.assertEqual(calls[0][1]["stdin"], subprocess.DEVNULL)
+        result.stderr += "permission denied\n"
+        self.assertEqual(set(self.module["application_package_statuses"](["gimp", "blender"]).values()),
+                         {"Status unavailable"})
+        result.returncode, result.stderr = 0, ""
+        self.assertEqual(self.module["application_package_statuses"](["missing"]), {"missing": "Status unavailable"})
+
+    def test_batch_status_timeout_and_invalid_identifiers_are_safe(self):
+        def timeout(*_args, **_kwargs):
+            raise subprocess.TimeoutExpired("dpkg-query", 5)
+        self.module["subprocess"].run = timeout
+        self.assertEqual(self.module["application_package_statuses"](["gimp"]), {"gimp": "Status unavailable"})
+        self.assertEqual(self.module["application_package_statuses"](["--help", "x;id", None]), {})
+
 
 class Center(unittest.TestCase):
     def test_offers_only_what_protects(self):
@@ -83,7 +110,7 @@ class Center(unittest.TestCase):
         summary = TEXT[TEXT.index("def show_summary"):TEXT.index("def steps(")]; self.assertLess(summary.index("if LIVE: return"), summary.index("self.status.show_result(")); self.assertIn('"Install", ["sudo", "-E", "calamares"]', TEXT); self.assertIn('"Guided Offline Recovery", "offline-recovery"', TEXT)
 
     def test_catalogue_is_read_when_the_page_is_opened(self):
-        page = TEXT[TEXT.index("def applications_page"):TEXT.index("def show_applications")]; self.assertNotIn("load_application_catalogue", page); self.assertIn("self.show_applications() if page == APPLICATIONS_TAB", TEXT); self.assertEqual(TEXT.count("application_package_statuses("), 2)  # its definition, and once in the background
+        page = TEXT[TEXT.index("def applications_page"):TEXT.index("def show_applications")]; self.assertNotIn("load_application_catalogue", page); self.assertIn("self.show_applications() if page == APPLICATIONS_TAB", TEXT); self.assertEqual(TEXT.count("application_package_statuses("), 3)  # definition, compatibility wrapper, background refresh
         self.assertNotRegex(TEXT[TEXT.index("def filter_applications"):TEXT.index("def about")], r"apt|pkexec|HELPER")  # it only opens Discover
 
     def test_a_page_from_the_side_closes_the_search(self): self.assertIn("self.tabs.chosen.connect(self.search.clear)", TEXT)
