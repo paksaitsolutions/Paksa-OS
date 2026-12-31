@@ -1657,6 +1657,47 @@ class TaskChecklistDialog(QDialog):
 
 
 class SettingsDialog(QDialog):
+    class WrappingLabel(QLabel):
+        """Keep wrapped instructions readable at their actual allocated width."""
+        def __init__(self, text):
+            super().__init__(text)
+            self.setWordWrap(True)
+            policy = QSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+            policy.setHeightForWidth(True)
+            self.setSizePolicy(policy)
+
+        def sync_height(self):
+            # QLabel.heightForWidth() includes the widget's explicit minimum
+            # height. Measuring with the previous minimum still set creates
+            # a ratchet: narrowing grows the label, but widening cannot
+            # shrink it again. Remove that constraint before measuring the
+            # actual wrapped text, then restore only the new required height.
+            if getattr(self, '_syncing_height', False):
+                return
+            self._syncing_height = True
+            try:
+                self.setMinimumHeight(0)
+                self.setMinimumHeight(max(0, super().heightForWidth(self.width())))
+            finally:
+                self._syncing_height = False
+
+        def resizeEvent(self, event):
+            super().resizeEvent(event)
+            # A height-only resize caused by our own constraint does not
+            # change wrapping; avoid repeatedly invalidating the layout.
+            if event.oldSize().width() != event.size().width():
+                self.sync_height()
+
+        def showEvent(self, event):
+            super().showEvent(event)
+            self.sync_height()
+
+        def changeEvent(self, event):
+            super().changeEvent(event)
+            if event.type() in (QEvent.Type.FontChange, QEvent.Type.StyleChange,
+                                QEvent.Type.ApplicationFontChange):
+                self.sync_height()
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle('Paksa AI settings')
@@ -1676,8 +1717,7 @@ class SettingsDialog(QDialog):
         self.local_model.setCurrentText(settings.value('local_model', 'qwen2.5:7b'))
         self.refresh_models_button = QPushButton('Find local models')
         self.refresh_models_button.clicked.connect(self.refresh_local_models)
-        self.recommendation = QLabel('Suggested starting point for this computer: ' + recommend_local_model())
-        self.recommendation.setWordWrap(True)
+        self.recommendation = self.WrappingLabel('Suggested starting point for this computer: ' + recommend_local_model())
         self.api_key = QLineEdit()
         self.api_key.setEchoMode(QLineEdit.EchoMode.Password)
         self.api_key.setPlaceholderText('Optional: your personal OpenAI API key')
@@ -1686,26 +1726,28 @@ class SettingsDialog(QDialog):
         except Exception:
             self.api_key.setPlaceholderText('Unlock your desktop keyring before saving a key')
         form = QFormLayout()
+        form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
         form.addRow('AI provider', self.provider)
         form.addRow('OpenAI cloud model', self.model)
         form.addRow('Personal API key', self.api_key)
         form.addRow('Local Ollama model', self.local_model)
-        note = QLabel(
+        note = self.WrappingLabel(
             'The private AI needs no account and sends nothing anywhere: install it with the button at the top right. '
             'Cloud requests use your eligible ChatGPT sign-in or personal OpenAI API key. '
             'Local mode connects only to Ollama at 127.0.0.1:11434; it does not send prompts to OpenAI. '
             'Ollama and a model must be installed separately. Paksa AI does not download models or expose a remote Ollama URL.'
         )
-        note.setWordWrap(True)
+        note.setObjectName('aiPrivacyDescription')
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
-        # Give long controls and wrapping instructions their full preferred
-        # height; scroll the form on short screens while Save/Cancel stay visible.
-        for label in (self.recommendation, note):
-            label.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
+        # Scroll the form on short screens while Save/Cancel stay visible.
         area = QScrollArea()
         area.setWidgetResizable(True)
+        # Reserve the scrollbar gutter even when the form fits. With wrapped
+        # labels, an as-needed scrollbar can create two self-consistent
+        # layouts at the same window width after a narrow-to-wide resize.
+        area.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
         area.setFrameShape(QFrame.Shape.NoFrame)
         content = QWidget()
         body = QVBoxLayout(content)
