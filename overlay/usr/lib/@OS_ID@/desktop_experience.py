@@ -1,6 +1,7 @@
 """Original Paksa settings navigation; no privileged operations or shell commands."""
 
 import json
+import unicodedata
 
 OS_ID = "@OS_ID@"
 FAVORITES_SECTION = "favorites"
@@ -14,6 +15,7 @@ SECTIONS = (
         ("preferences-desktop-theme-global", "Appearance", "Choose a full desktop theme, including layout and other settings.", ("systemsettings", "kcm_lookandfeel")),
         ("preferences-desktop-display", "Display and scaling", "Arrange screens and adjust resolution and scale.", ("systemsettings", "kcm_kscreen")),
         ("preferences-desktop-keyboard-shortcuts", "Keyboard shortcuts", "Review or customize familiar shortcuts.", ("systemsettings", "kcm_keys")),
+        ("preferences-desktop-accessibility", "Accessibility and language guide", "Find reading, typing and accessibility options in English or Urdu.", "accessibility-guide"),
         ("preferences-desktop-accessibility", "Accessibility", "Make the computer easier to see and operate.", ("systemsettings", "kcm_access")),
         ("preferences-desktop-wallpaper", "Wallpaper", "Choose your desktop background picture.", ("systemsettings", "kcm_wallpaper")),
         ("preferences-desktop-font", "Text size", "Make letters larger or choose a font. For everything on screen, use Display and scaling.", ("systemsettings", "kcm_fonts")),
@@ -119,6 +121,64 @@ FILTER_ALIASES = {
 }
 
 
+# Fixed local aliases, never generated commands or a translation service.
+URDU_ALIASES = {
+    "Keyboard and languages": ("کی بورڈ", "اردو کی بورڈ", "کی بورڈ اور زبانیں"),
+    "Language and region": ("زبان اور علاقہ", "زبان"),
+    "Text size": ("متن کا سائز", "لکھائی کا سائز"),
+    "Display and scaling": ("اسکرین کا سائز", "ڈسپلے"),
+    "Accessibility": ("رسائی", "آسان رسائی"),
+    "Accessibility and language guide": ("رسائی اور زبان کی رہنمائی",),
+    "Wallpaper": ("پس منظر", "وال پیپر"),
+    "Night light": ("رات کی روشنی",),
+    "Wi-Fi and networking": ("وائی فائی", "انٹرنیٹ"),
+    "File Explorer": ("فائلیں", "فائل ایکسپلورر"),
+    "Software updates": ("اپ ڈیٹس", "سافٹ ویئر اپ ڈیٹس"),
+    "Back up personal files": ("بیک اپ",),
+    "Phone integration and file sharing": ("فون", "فائل شیئرنگ"),
+}
+
+def normalize_setting_query(text):
+    """Accept Arabic/Urdu keyboard variants and optional Arabic vowel marks."""
+    text = unicodedata.normalize("NFKC", text).casefold()
+    text = text.translate(str.maketrans({"ك": "ک", "ي": "ی", "ى": "ی", "ـ": ""}))
+    return " ".join("".join(ch for ch in text if not (
+        "\u0600" <= ch <= "\u06ff" and unicodedata.category(ch) == "Mn")).split())
+
+
+# English title, Urdu title, English instruction, Urdu instruction, fixed route.
+ACCESSIBILITY_GUIDE = (
+    ("Text size", "متن کا سائز",
+     "Choose a larger font for easier reading.",
+     "آسانی سے پڑھنے کے لیے بڑا فونٹ منتخب کریں۔",
+     ("systemsettings", "kcm_fonts")),
+    ("Display and scaling", "اسکرین کا سائز",
+     "Make the whole desktop larger or adjust your screen resolution.",
+     "پورے ڈیسک ٹاپ کا سائز بڑھائیں یا اسکرین کی ریزولوشن تبدیل کریں۔",
+     ("systemsettings", "kcm_kscreen")),
+    ("Accessibility", "آسان رسائی",
+     "Review keyboard assistance, visual alerts and other accessibility options.",
+     "کی بورڈ کی مدد، بصری انتباہات اور رسائی کے دیگر اختیارات دیکھیں۔",
+     ("systemsettings", "kcm_access")),
+    ("Screen reader and colors", "اسکرین ریڈر اور رنگ",
+     "Open Paksa display controls to review colors, screen-reader setup and supported brightness.",
+     "رنگ، اسکرین ریڈر کی ترتیب اور دستیاب روشنی کے اختیارات کے لیے پاکسا ڈسپلے کنٹرول کھولیں۔",
+     "display-controls"),
+    ("Keyboard and languages", "کی بورڈ اور زبانیں",
+     "In Keyboard layouts, add Urdu if available and choose a shortcut to switch layouts.",
+     "کی بورڈ لے آؤٹ میں اردو دستیاب ہو تو شامل کریں اور زبان بدلنے کا شارٹ کٹ منتخب کریں۔",
+     ("systemsettings", "kcm_keyboard")),
+    ("Language and region", "زبان اور علاقہ",
+     "Review available display languages and regional formats. Not every app is translated.",
+     "دستیاب زبانیں اور علاقائی فارمیٹ دیکھیں۔ ہر ایپ کا ترجمہ دستیاب نہیں ہے۔",
+     ("systemsettings", "kcm_regionandlang")),
+    ("Keyboard shortcuts", "کی بورڈ شارٹ کٹس",
+     "Find or customize keyboard shortcuts without needing a mouse.",
+     "ماؤس کے بغیر کام کرنے کے لیے کی بورڈ شارٹ کٹس دیکھیں یا تبدیل کریں۔",
+     ("systemsettings", "kcm_keys")),
+)
+
+
 def favorite_titles(raw):
     """Decode local preferences, accepting only exact known setting labels."""
     if not isinstance(raw, str) or len(raw) > 16384:
@@ -150,7 +210,7 @@ def filter_section_rows(section="", live=False, query="", favorites=""):
     """Filter visible categories without changing their exact allowlisted actions."""
     if not isinstance(query, str) or len(query) > 200:
         return ()
-    words = query.casefold().split()
+    words = normalize_setting_query(query).split()
     if section == FAVORITES_SECTION:
         pinned = frozenset(favorite_titles(favorites))
         visible = tuple((key, name, tuple(row for row in rows if row[1] in pinned))
@@ -163,7 +223,7 @@ def filter_section_rows(section="", live=False, query="", favorites=""):
     results = []
     for key, name, rows in visible:
         matched = tuple(row for row in rows if all(
-            word in " ".join((name, row[1], row[2], FILTER_ALIASES.get(row[1], ""))).casefold()
+            word in normalize_setting_query(" ".join((name, row[1], row[2], FILTER_ALIASES.get(row[1], ""), *URDU_ALIASES.get(row[1], ()))))
             for word in words))
         if matched:
             results.append((key, name, matched))
@@ -178,10 +238,10 @@ def setting_search_result(text, live=False, available=None):
     """
     if not isinstance(text, str) or len(text) > 200:
         return None
-    query = " ".join(text.casefold().split())
+    query = normalize_setting_query(text)
     for key, _name, actions in SECTIONS:
         for icon, title, description, action in actions:
-            if query != " ".join(title.casefold().split()):
+            if not query or query not in {normalize_setting_query(label) for label in (title, *URDU_ALIASES.get(title, ()))}:
                 continue
             if not any(row[1] == title for row in section_rows(key, live)[0][2]):
                 return icon, title, description + " This setting is available after installation.", None, None

@@ -227,3 +227,10 @@ records Paksa's permission request; it does not prove active firewall rules,
 reachability or pairing. Revocation does not remove pairing and other rules
 may still be present. Native firewall settings and network diagnostics remain
 available. No new network exception, protocol or privileged operation is added.
+
+
+## Phase 15 — accessibility and Urdu discovery
+
+Existing KDE font, scaling, keyboard, locale, shortcut and accessibility controls remain authoritative. The new Center Settings guide opens those controls and the existing Paksa display controls, with local English/Urdu guidance and right-to-left layout inside the guide only. Selecting a guide language never changes system settings or starts a native tool. Fixed Urdu aliases support exact global search and Settings filtering, including Arabic keyboard variants; unavailable and installed-only routes retain existing guards. The guide is not a complete desktop translation or evidence of screen-reader compatibility.
+
+Verification: exercise local alias normalization and route availability, explicit Qt search and guide actions, and both guide languages at every existing layout matrix size. Native Urdu input and locale packages, actual Orca speech/navigation, right-to-left human review, hardware and Secure Boot require separate validation.

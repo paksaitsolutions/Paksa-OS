@@ -153,6 +153,19 @@ def center_app_status(window, scope):
         window.tabs.setCurrentIndex(scope["SETTINGS_TAB"])
 
 
+def center_accessibility_guide(window, _scope):
+    window.accessibility_guide()
+    dialog = window.accessibility_window
+    try:
+        settle()
+        measure(dialog, "Accessibility guide English")
+        window.guide_language.setCurrentIndex(1)
+        settle()
+        measure(dialog, "Accessibility guide Urdu")
+    finally:
+        dialog.close()
+
+
 CENTER_DIALOGS = (
     ("control_dialogs", "QuickControls", ("refresh_status",), None),
     ("control_dialogs", "DeviceOverview", (), None),
@@ -174,7 +187,7 @@ AI = ["AssistantMemoryDialog", "KnowledgeLibraryDialog", "ConversationHistoryDia
       "DesktopWorkflowDialog", "TaskChecklistDialog", "SettingsDialog", "SecurityCheckDialog"]
 RULES = {"web": "filter", "allowed": [], "blocked": [], "limit": True, "minutes": 120, "weekend_minutes": 180, "weekend": [5, 6], "start": "07:00", "end": "20:30", "ask_apps": True}
 OPENERS = {
-    "center": [center_favorites, center_app_status, opener(lambda w, g: w.first_steps(), "first steps"), opener(lambda w, g: w.connect_phone(), "phone integration"),
+    "center": [center_favorites, center_app_status, center_accessibility_guide, opener(lambda w, g: w.first_steps(), "first steps"), opener(lambda w, g: w.connect_phone(), "phone integration"),
                opener(lambda w, g: (w.results.clear(), g.update(can_protect=lambda _: [(k, True) for k in g["PROTECT"]]), w.protect()), "protect"),
                *[opener(lambda w, _g, spec=spec: center_dialog(w, *spec), spec[1] + (" live" if spec[3] else ""))
                  for spec in CENTER_DIALOGS]],

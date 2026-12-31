@@ -438,6 +438,41 @@ class WidgetJourneys(unittest.TestCase):
         window.steps_window.close()
         self.native.startDetached.assert_not_called()
 
+    def test_urdu_search_opens_only_explicit_native_destination(self):
+        self.search("اردو کی بورڈ")
+        self.native.startDetached.assert_not_called()
+        self.assertEqual(self.window.first_hit, ["systemsettings", "kcm_keyboard"])
+        QTest.keyClick(self.window.search, Qt.Key.Key_Return)
+        self.native.startDetached.assert_called_once_with("systemsettings", ["kcm_keyboard"])
+        self.native.reset_mock()
+        self.window.open_at({"section": "personal"})
+        self.window.settings_query.setText("اردو کی بورڈ")
+        cards = self.window.settings_area.widget().findChildren(self.env["Card"])
+        self.assertEqual([card.title.text() for card in cards], ["Keyboard and languages"])
+        self.native.startDetached.assert_not_called()
+
+    def test_accessibility_guide_language_switch_and_explicit_route(self):
+        from PyQt6.QtWidgets import QPushButton
+        w = self.window
+        self.search("رسائی اور زبان کی رہنمائی")
+        QTest.keyClick(w.search, Qt.Key.Key_Return)
+        dialog = w.accessibility_window
+        self.assertIsNotNone(dialog)
+        self.assertEqual(w.guide_body.layoutDirection(), Qt.LayoutDirection.LeftToRight)
+        w.guide_language.setCurrentIndex(1)
+        self.assertEqual(w.guide_body.layoutDirection(), Qt.LayoutDirection.RightToLeft)
+        self.native.startDetached.assert_not_called()
+        action = next(b for b in dialog.findChildren(QPushButton)
+                      if b.accessibleName() == "کھولیں: کی بورڈ اور زبانیں")
+        action.click()
+        self.native.startDetached.assert_called_once_with("systemsettings", ["kcm_keyboard"])
+        self.native.reset_mock()
+        w.guide_language.setCurrentIndex(0)
+        self.assertEqual(w.guide_body.layoutDirection(), Qt.LayoutDirection.LeftToRight)
+        self.native.startDetached.assert_not_called()
+        dialog.close()
+        self.assertIsNone(w.accessibility_window)
+
     def test_phone_guide_requires_explicit_confirmation_and_never_auto_pairs(self):
         from PyQt6.QtWidgets import QMessageBox
         window = self.window

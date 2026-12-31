@@ -493,7 +493,7 @@ class Center(QWidget):
 
     # ---------- One search for every setting and tool ----------
     def search_line(self):
-        self.search = QLineEdit(); self.search.setPlaceholderText("Search every setting and tool: printer, dark mode, backup…"); self.search.setClearButtonEnabled(True); self.search.setAccessibleName("Search every setting and tool")
+        self.search = QLineEdit(); self.search.setMaxLength(200); self.search.setPlaceholderText("Search every setting and tool: printer, dark mode, backup…"); self.search.setClearButtonEnabled(True); self.search.setAccessibleName("Search every setting and tool")
         self.search.addAction(QIcon.fromTheme("search"), QLineEdit.ActionPosition.LeadingPosition); self.search.setObjectName("search"); self.others = None
         self.hits = QScrollArea(); self.hits.setWidgetResizable(True); self.hits.setFrameShape(QFrame.Shape.NoFrame); self.hits.setObjectName("start"); self.hits.setAlignment(Qt.AlignmentFlag.AlignHCenter); self.hits.hide(); self.first_hit = self.shown_hits = None
         self.wait = QTimer(self); self.wait.setSingleShot(True); self.wait.setInterval(120); self.wait.timeout.connect(self.show_hits)
@@ -532,7 +532,7 @@ class Center(QWidget):
         rows = self.found(text) if text else []
         if not text or (text, rows) == self.shown_hits: self.first_hit = rows[0][4] if rows else None; return  # a refresh must not scroll the list back
         self.shown_hits = text, rows; inner = self.sheet(); cards = QVBoxLayout(inner); cards.setContentsMargins(24, 18, 24, 16); cards.setSpacing(8)
-        if not rows: cards.addWidget(QLabel("Nothing found. Try another word, or ask Paksa AI."))
+        if not rows: cards.addWidget(self.about("Nothing found. Try another word, or ask Paksa AI."))
         for row in rows + [("paksa-ai", "Ask Paksa AI", f"“{text[:80]}”", "Ask", ["/usr/bin/python3", "/usr/lib/paksa-ai/paksa_ai.py", "--ask", text])]:
             card = Card(self.open_hit); card.text.setTextFormat(Qt.TextFormat.PlainText); card.title.setTextFormat(Qt.TextFormat.PlainText); card.show_result(*row); cards.addWidget(card)
         cards.addStretch(1); inner.setMaximumWidth(960); self.hits.setWidget(inner); self.first_hit = rows[0][4] if rows else None
@@ -665,6 +665,8 @@ class Center(QWidget):
             if dialog.target is not None:
                 return self.launch(dialog.target)
             return
+        if command == "accessibility-guide":
+            return self.accessibility_guide()
         if command == "display-controls":
             from display_dialogs import DisplayControls
             return DisplayControls(self).exec()
@@ -1099,6 +1101,57 @@ class Center(QWidget):
         phone = found.get(check_phone)
         if phone: phone = (INFO, "Connect your phone, if you like", "Review private-network pairing, optional sharing and permissions. Skip this if you don’t need it.", "Review", "phone")
         return [r for r in (protected if self.results else None, found.get(check_backup), phone, found.get(check_family)) if r]
+
+    def accessibility_guide(self):
+        """Local bilingual guide; every action opens an existing tool on request."""
+        from desktop_experience import ACCESSIBILITY_GUIDE
+        active = getattr(self, "accessibility_window", None)
+        if active is not None:
+            active.raise_(); active.activateWindow(); return
+        w = self.accessibility_window = QDialog(self)
+        w.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        outer = QVBoxLayout(w)
+        self.guide_language = language = QComboBox()
+        language.addItems(["English", "اردو"])
+        language.setAccessibleName("Guide language / رہنمائی کی زبان")
+        outer.addWidget(language)
+        inner = self.sheet(); self.guide_body = inner
+        box = QVBoxLayout(inner); box.setContentsMargins(12, 8, 12, 8); box.setSpacing(10)
+        outer.addWidget(self.scrolling(inner), 1)
+        heading = self.heading(""); box.addWidget(heading)
+        note = self.about(""); box.addWidget(note)
+        items = []
+        for en, ur, desc_en, desc_ur, action in ACCESSIBILITY_GUIDE:
+            title = self.heading(""); detail = self.about("")
+            button = QPushButton(); button.setObjectName("second")
+            target = list(action) if isinstance(action, tuple) else action
+            button.clicked.connect(lambda _checked=False, target=target: self.launch(target))
+            box.addWidget(title); box.addWidget(detail); box.addWidget(button)
+            items.append((en, ur, desc_en, desc_ur, title, detail, button, target))
+        box.addStretch(1)
+        close = QPushButton("Close"); close.clicked.connect(w.close)
+        outer.addWidget(close)
+
+        def translate(index):
+            urdu = index == 1
+            w.setWindowTitle("رسائی اور زبان کی رہنمائی" if urdu else "Accessibility and language guide")
+            inner.setLayoutDirection(Qt.LayoutDirection.RightToLeft if urdu else Qt.LayoutDirection.LeftToRight)
+            heading.setText(w.windowTitle())
+            note.setText("یہ رہنمائی صرف اس ونڈو کی زبان بدلتی ہے۔ ترتیبات خود بخود تبدیل نہیں ہوتیں۔" if urdu else
+                         "This guide changes only its own language. Settings are not changed automatically.")
+            close.setText("بند کریں" if urdu else "Close")
+            for en, ur, de, du, title, detail, button, target in items:
+                title.setText(ur if urdu else en)
+                detail.setText(du if urdu else de)
+                available = not isinstance(target, list) or bool(shutil.which(target[0]))
+                button.setEnabled(available)
+                button.setText(("کھولیں" if urdu else "Open") if available else ("دستیاب نہیں" if urdu else "Unavailable"))
+                button.setAccessibleName(button.text() + ": " + title.text())
+        language.currentIndexChanged.connect(translate)
+        translate(0)
+        w.finished.connect(lambda *_: setattr(self, "accessibility_window", None))
+        screen = self.screen().availableSize()
+        w.resize(min(680, screen.width() - 32), min(700, screen.height() - 56)); w.show()
 
     def first_steps(self):
         """A resumable, optional review checklist alongside existing security checks."""
