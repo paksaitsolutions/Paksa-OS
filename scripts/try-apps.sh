@@ -31,22 +31,29 @@ if install -m644 /root/test_usability_journeys.py "$home/"; then
 else
   echo "Usability journey suite is missing"; bad=1
 fi
-# Cut-off text and windows larger than the screen are only reported: a few pixels must not stop a build.
+# Installed UI layout is a build gate: clipping, missing scans, crashes and timeouts must fail.
 layout() { # name program
   local limit=110 code
   [ "$1" != center ] || limit=240
-  timeout -k 5 "$limit" runuser -u nobody -- env HOME="$home" XDG_RUNTIME_DIR="$home" XDG_CURRENT_DESKTOP=KDE LC_ALL=C.UTF-8 dbus-run-session -- python3 "$home/check-layouts.py" "$1" "$2" 2>&1 </dev/null |
-    sed -n 's/^LAYOUT:/::warning::Layout:/p; /layouts looked at/p; /^[A-Za-z]*Error/p'
-  code=${PIPESTATUS[0]}
-  [ "$code" = 0 ] || echo "::warning::Layout review for $1 exited $code; inspect its reported issues (not a runtime usability pass)."
+  local report="$logs/layout-$1"
+  timeout -k 5 "$limit" runuser -u nobody -- env HOME="$home" XDG_RUNTIME_DIR="$home" XDG_CURRENT_DESKTOP=KDE LC_ALL=C.UTF-8 dbus-run-session -- python3 "$home/check-layouts.py" "$1" "$2" >"$report" 2>&1 </dev/null
+  code=$?
+  sed -n 's/^LAYOUT:/::warning::Layout:/p; /layouts looked at/p; /^[A-Za-z]*Error/p' "$report"
+  if [ "$code" != 0 ] || ! grep -Eq "^$1: [1-9][0-9]* layouts looked at, 0 problems$" "$report" || grep -q '^LAYOUT:' "$report"; then
+    echo "::error::Layout verification failed for $1 (exit $code; require a nonempty scan with zero problems)."
+    touch "$logs/layout-failed"
+  fi
 }
-if [ -e /root/check-layouts.py ]; then
-  install -m644 /root/check-layouts.py "$home/"; n2=0
+if install -m644 /root/check-layouts.py "$home/"; then
+  n2=0
   for p in /usr/lib/paksa-ai/paksa_ai.py /usr/bin/"$1"-{center,jobs,family,safe-banking,console,company-login,pdf,backup} /usr/libexec/"$1"-{boot-menu,new-password}; do
     name=$(basename "$p" .py); name=${name#"$1"-}; [ "$name" != paksa_ai ] || name=ai
     layout "$name" "$p" & n2=$((n2 + 1)); [ $((n2 % 4)) != 0 ] || wait
   done
   wait
+  [ ! -e "$logs/layout-failed" ] || bad=1
+else
+  echo "::error::Installed layout scanner is missing or could not be copied"; bad=1
 fi
 [ $n -ge 8 ] || { echo "Only $n apps were found"; bad=1; }
 rm -r "${home:?}" "${logs:?}"; exit $bad
