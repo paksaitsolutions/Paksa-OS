@@ -187,3 +187,15 @@ again. Installed-only options remain hidden during a live session; missing
 native tools cannot be opened. Pinning never launches a tool or changes a
 system setting. File Explorer Quick Access and KDE application pins remain
 separate features.
+
+### Phase 12 — Application status and native management
+
+Center differentiates installed, not installed, needs attention, and unavailable
+local package state. These are read-only dpkg results, not repository availability
+or compatibility claims. Filter by status, category, and keyword, or Refresh status
+after changing software in Discover. Manage, Find, and Review open Discover's
+native search; transaction confirmation, progress, errors, permissions and
+package operations remain in the native tools. Software diagnostics opens the
+existing read-only diagnostic page to investigate interrupted or broken installations.
+The catalogue still describes only the allowlisted recommended applications; it is
+not a complete installed-app inventory or security certification.
