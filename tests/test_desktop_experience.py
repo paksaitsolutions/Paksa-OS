@@ -1,6 +1,7 @@
 """Regression contracts for the original Paksa desktop experience."""
 import ast
 import configparser
+import json
 import pathlib
 import runpy
 import sys
@@ -59,6 +60,28 @@ class DesktopExperienceTests(unittest.TestCase):
         self.assertEqual(titles(""), {row[1] for _, _, rows in M.section_rows() for row in rows})
         self.assertEqual(M.filter_section_rows(query=None), ())
         self.assertEqual(M.filter_section_rows(query="x" * 201), ())
+
+    def test_favorites_accept_only_known_titles_and_keep_live_restrictions(self):
+        raw = json.dumps(["Wallpaper", "Wallpaper", "Schedule a restart", "unknown", ["sh"], 3])
+        self.assertEqual(M.favorite_titles(raw), ("Wallpaper", "Schedule a restart"))
+        for malformed in ("", "{", "null", '"Wallpaper"', "x" * 16385, None):
+            self.assertEqual(M.favorite_titles(malformed), ())
+        def titles(live=False, query=""):
+            return {r[1] for _, _, rows in M.filter_section_rows("favorites", live, query, raw) for r in rows}
+        self.assertEqual(titles(), {"Wallpaper", "Schedule a restart"})
+        self.assertEqual(titles(True), {"Wallpaper"})
+        self.assertEqual(titles(query="background picture"), {"Wallpaper"})
+        self.assertEqual(titles(query="trackpad"), set())
+        updated, pinned = M.toggle_favorite(raw, "Wallpaper")
+        self.assertFalse(pinned)
+        self.assertEqual(M.favorite_titles(updated), ("Schedule a restart",))
+        updated, pinned = M.toggle_favorite(updated, "Touchpad")
+        self.assertTrue(pinned)
+        self.assertEqual(M.favorite_titles(updated), ("Schedule a restart", "Touchpad"))
+        for title in ("unknown", "Back up personal files", "Schedule a restart"):
+            unchanged, pinned = M.toggle_favorite(updated, title, live=True)
+            self.assertFalse(pinned)
+            self.assertEqual(M.favorite_titles(unchanged), M.favorite_titles(updated))
 
     def test_live_recovery_and_restart(self):
         installed = [r[1] for _, _, rows in M.section_rows("recovery") for r in rows]
