@@ -193,6 +193,19 @@ def center_gaming_guide(window, _scope):
         dialog.close()
 
 
+def center_privacy_guide(window, _scope):
+    window.privacy_guide()
+    dialog = window.privacy_window
+    try:
+        settle()
+        measure(dialog, "Privacy review")
+        window.privacy_status.setText("Latest available Center results (not a fresh scan):\nGuard: Attack detection active; event feed not confirmed\nFirewall: Firewall status unavailable\nUpdates: Restart to finish updating\nAppArmor: AppArmor kernel support and service active\nSecure Boot: Secure Boot status unavailable\nDNS: Dangerous site blocking configured")
+        settle()
+        measure(dialog, "Privacy review findings")
+    finally:
+        dialog.close()
+
+
 CENTER_DIALOGS = (
     ("control_dialogs", "QuickControls", ("refresh_status",), None),
     ("control_dialogs", "DeviceOverview", (), None),
@@ -214,7 +227,7 @@ AI = ["AssistantMemoryDialog", "KnowledgeLibraryDialog", "ConversationHistoryDia
       "DesktopWorkflowDialog", "TaskChecklistDialog", "SettingsDialog", "SecurityCheckDialog"]
 RULES = {"web": "filter", "allowed": [], "blocked": [], "limit": True, "minutes": 120, "weekend_minutes": 180, "weekend": [5, 6], "start": "07:00", "end": "20:30", "ask_apps": True}
 OPENERS = {
-    "center": [center_favorites, center_app_status, center_accessibility_guide, center_compatibility_guide, center_gaming_guide, opener(lambda w, g: w.first_steps(), "first steps"), opener(lambda w, g: w.connect_phone(), "phone integration"),
+    "center": [center_favorites, center_app_status, center_accessibility_guide, center_compatibility_guide, center_gaming_guide, center_privacy_guide, opener(lambda w, g: w.first_steps(), "first steps"), opener(lambda w, g: w.connect_phone(), "phone integration"),
                opener(lambda w, g: (w.results.clear(), g.update(can_protect=lambda _: [(k, True) for k in g["PROTECT"]]), w.protect()), "protect"),
                *[opener(lambda w, _g, spec=spec: center_dialog(w, *spec), spec[1] + (" live" if spec[3] else ""))
                  for spec in CENTER_DIALOGS]],
