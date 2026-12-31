@@ -35,6 +35,7 @@ SECTIONS = (
     ("network", "Network and devices", (
         ("preferences-system", "Quick controls", "Turn Wi-Fi on or off, change speaker volume or mute audio directly in Paksa Center.", "quick-controls"),
         ("computer", "About this computer", "View your device model, processor, memory and storage without changing anything.", "device-overview"),
+        ("kdeconnect", "Phone integration and file sharing", "Review phone pairing, file sharing, notification and clipboard permissions with KDE Connect.", "phone"),
         ("network-wireless", "Wi-Fi and networking", "Connect to a network or configure VPN connections.", ("systemsettings", "kcm_networkmanagement")),
         ("preferences-system-bluetooth", "Bluetooth", "Pair and manage wireless accessories.", ("systemsettings", "kcm_bluetooth")),
         ("printer", "Printers and scanners", "Find devices and review guided fixes in Device Doctor.", (f"{OS_ID}-jobs", "--page", "Device Doctor")),
@@ -114,6 +115,7 @@ FILTER_ALIASES = {
     "Wi-Fi and networking": "wifi wireless internet ethernet vpn",
     "Recycle bin (Trash)": "deleted files restore trash recycle bin",
     "Software updates": "update upgrade patches",
+    "Phone integration and file sharing": "android iphone mobile phone kde connect send receive photos clipboard notification pairing",
 }
 
 
@@ -228,6 +230,20 @@ def set_setup_reviewed(raw, key, reviewed):
         else:
             selected.discard(key)
     return json.dumps([task[0] for task in SETUP_TASKS if task[0] in selected])
+
+
+def phone_permission_summary(configured, available):
+    """A marker records Paksa's requested permission, not firewall or pairing state."""
+    status = ("Paksa phone-sharing permission is recorded." if configured else
+              "No Paksa phone-sharing permission is recorded.")
+    if not available:
+        status += " KDE Connect is not currently available."
+    return status + " This is not a check of firewall activity or device pairing."
+
+
+def phone_permission_action(allow):
+    """Only the two existing administrator-authorized helper actions."""
+    return {True: "phone-on", False: "phone-off"}.get(allow) if type(allow) is bool else None
 
 
 def reboot_message(required, live=False):
