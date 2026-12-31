@@ -665,6 +665,8 @@ class Center(QWidget):
             if dialog.target is not None:
                 return self.launch(dialog.target)
             return
+        if command == "gaming-guide":
+            return self.gaming_guide()
         if command == "compatibility-guide":
             return self.compatibility_guide()
         if command == "accessibility-guide":
@@ -1103,6 +1105,59 @@ class Center(QWidget):
         phone = found.get(check_phone)
         if phone: phone = (INFO, "Connect your phone, if you like", "Review private-network pairing, optional sharing and permissions. Skip this if you don’t need it.", "Review", "phone")
         return [r for r in (protected if self.results else None, found.get(check_backup), phone, found.get(check_family)) if r]
+
+    def gaming_guide(self):
+        """Read-only gaming readiness and existing native controls."""
+        from gaming_readiness import ACTIONS
+        active = getattr(self, "gaming_window", None)
+        if active is not None:
+            active.raise_(); active.activateWindow(); return
+        w = self.gaming_window = QDialog(self)
+        w.setWindowTitle("Performance and gaming")
+        w.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        outer = QVBoxLayout(w)
+        inner = self.sheet(); box = QVBoxLayout(inner); box.setContentsMargins(12, 8, 12, 8); box.setSpacing(10)
+        outer.addWidget(self.scrolling(inner), 1)
+        box.addWidget(self.heading("Prepare your computer for games and heavy work"))
+        box.addWidget(self.about("Paksa already includes performance controls and GameMode. Review this computer's readings before deciding what to change. No automatic speed changes, overclocking, game launches or driver installation."))
+        if LIVE:
+            box.addWidget(self.about("Live media uses temporary storage and drivers; it is not an installed-system performance benchmark."))
+        self.gaming_status = status = self.about("Local readiness not checked.")
+        status.setTextFormat(Qt.TextFormat.PlainText); box.addWidget(status)
+        self.gaming_check = check = QPushButton("Check local readiness")
+        check.clicked.connect(self.check_gaming_readiness); box.addWidget(check)
+        if getattr(self, "_gaming_task", None) is not None:
+            status.setText("Checking local readiness…"); check.setEnabled(False)
+        box.addWidget(self.about("Sensor locations and normal ranges vary by device. Missing sensors, a bound GPU driver or an available launcher alone do not prove temperature safety, game compatibility or frame rate. Save your work and review cooling, updates and power before heavy workloads."))
+        box.addWidget(self.heading("Choose what to review"))
+        for title, detail, action in ACTIONS:
+            box.addWidget(self.heading(title)); box.addWidget(self.about(detail))
+            button = QPushButton("Open" if isinstance(action, str) or shutil.which(action[0]) else "Unavailable")
+            button.setEnabled(isinstance(action, str) or bool(shutil.which(action[0])))
+            button.setAccessibleName(button.text() + ": " + title)
+            button.clicked.connect(lambda _checked=False, action=action: self.launch(list(action) if isinstance(action, tuple) else action))
+            box.addWidget(button)
+        box.addStretch(1)
+        close = QPushButton("Close"); close.clicked.connect(w.close); outer.addWidget(close)
+        w.finished.connect(lambda *_: setattr(self, "gaming_window", None))
+        screen = self.screen().availableSize()
+        w.resize(min(700, screen.width() - 32), min(700, screen.height() - 56)); w.show()
+
+    def check_gaming_readiness(self):
+        from gaming_readiness import readiness_report
+        if getattr(self, "_gaming_task", None) is not None or getattr(self, "gaming_window", None) is None:
+            return
+        self.gaming_status.setText("Checking local readiness…")
+        self.gaming_check.setEnabled(False)
+
+        def known(result):
+            task = self._gaming_task
+            task.wait(); self._gaming_task = None; task.deleteLater()
+            if getattr(self, "gaming_window", None) is not None:
+                self.gaming_status.setText(result or "Local readiness unavailable.")
+                self.gaming_check.setEnabled(True)
+        self._gaming_task = Task(readiness_report, self)
+        self._gaming_task.done.connect(known); self._gaming_task.start()
 
     def compatibility_guide(self):
         """Review migration and fixed native routes; no Windows file is executed."""
