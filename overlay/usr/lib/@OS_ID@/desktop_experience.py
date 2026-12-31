@@ -11,6 +11,16 @@ SECTIONS = (
         ("preferences-desktop-display", "Display and scaling", "Arrange screens and adjust resolution and scale.", ("systemsettings", "kcm_kscreen")),
         ("preferences-desktop-keyboard-shortcuts", "Keyboard shortcuts", "Review or customize familiar shortcuts.", ("systemsettings", "kcm_keys")),
         ("preferences-desktop-accessibility", "Accessibility", "Make the computer easier to see and operate.", ("systemsettings", "kcm_access")),
+        ("preferences-desktop-wallpaper", "Wallpaper", "Choose your desktop background picture.", ("systemsettings", "kcm_wallpaper")),
+        ("preferences-desktop-font", "Text size", "Make letters larger or choose a font. For everything on screen, use Display and scaling.", ("systemsettings", "kcm_fonts")),
+        ("redshift-status-on", "Night light", "Choose warmer screen colours in the evening.", ("systemsettings", "kcm_nightlight")),
+    )),
+    ("personal", "Language, time and input", (
+        ("input-keyboard", "Keyboard and languages", "Choose typing layouts (including Urdu), repeat speed and keyboard options.", ("systemsettings", "kcm_keyboard")),
+        ("input-mouse", "Mouse", "Change pointer speed, scrolling direction and left-handed use.", ("systemsettings", "kcm_mouse")),
+        ("input-touchpad", "Touchpad", "Configure tapping, pointer speed and scrolling on laptops.", ("systemsettings", "kcm_touchpad")),
+        ("preferences-desktop-locale", "Language and region", "Choose your display language and regional date, number and currency formats.", ("systemsettings", "kcm_regionandlang")),
+        ("preferences-system-time", "Date and time", "Review the clock, time zone and automatic time settings.", ("systemsettings", "kcm_clock")),
     )),
     ("files", "Files and storage", (
         ("folder-favorites", "File Explorer Quick Access", "Open your configured personal folders and existing file tools.", "file-quick-access"),
@@ -32,6 +42,7 @@ SECTIONS = (
     ("apps", "Apps and notifications", (
         ("plasmadiscover", "App Store", "Find, install and remove software using Discover.", ("plasma-discover",)),
         ("preferences-desktop-default-applications", "Default apps", "Choose which applications open your files and links.", ("systemsettings", "kcm_componentchooser")),
+        ("preferences-desktop", "App permissions", "Review the capabilities granted to Flatpak apps; other application types use their existing protections.", ("systemsettings", "kcm_app-permissions")),
         ("preferences-desktop-notification", "Notifications", "Choose how apps notify you and configure quiet periods.", ("systemsettings", "kcm_notifications")),
         ("system-run", "Startup apps", "Choose which apps start when you sign in.", ("systemsettings", "kcm_autostart")),
     )),
@@ -60,6 +71,7 @@ SECTIONS = (
     ("assistance", "Help and assistance", (
         ("paksa-ai", "Ask Paksa AI", "Local help works without cloud sign-in; supported changes require approval.", ("/usr/bin/python3", "/usr/lib/paksa-ai/paksa_ai.py")),
         ("office-calendar", "Daily Jobs", "Configure optional chores, reminders and automations.", (f"{OS_ID}-jobs",)),
+        ("preferences-system", "All system settings", "Open the full KDE System Settings for advanced options.", ("systemsettings",)),
         ("go-home", "Welcome", "Return to your computer overview and first steps.", "home"),
     )),
 )
@@ -81,6 +93,42 @@ def section_rows(section="", live=False):
     return tuple((key, name, tuple(row for row in rows if not (
         live and (row[3] in ((f"{OS_ID}-backup",), ("timeshift-launcher",), "restart-schedule")))))
         for key, name, rows in SECTIONS if not section or key == section)
+
+
+# A small, fixed synonym vocabulary helps beginners find familiar concepts.
+# It selects existing rows only; no user text is ever part of a command.
+FILTER_ALIASES = {
+    "Keyboard and languages": "keyboard layout typing urdu arabic hindi input switch",
+    "Touchpad": "trackpad tap gesture laptop scrolling",
+    "Mouse": "cursor pointer speed left handed scroll",
+    "Language and region": "locale translation english urdu currency country number format",
+    "Date and time": "clock timezone time zone calendar",
+    "Wallpaper": "background image picture",
+    "Text size": "font letters bigger read",
+    "Night light": "blue light warm colours",
+    "App permissions": "flatpak access privacy camera files",
+    "Wi-Fi and networking": "wifi wireless internet ethernet vpn",
+    "Recycle bin (Trash)": "deleted files restore trash recycle bin",
+    "Software updates": "update upgrade patches",
+}
+
+
+def filter_section_rows(section="", live=False, query=""):
+    """Filter visible categories without changing their exact allowlisted actions."""
+    if not isinstance(query, str) or len(query) > 200:
+        return ()
+    words = query.casefold().split()
+    visible = section_rows(section, live)
+    if not words:
+        return visible
+    results = []
+    for key, name, rows in visible:
+        matched = tuple(row for row in rows if all(
+            word in " ".join((name, row[1], row[2], FILTER_ALIASES.get(row[1], ""))).casefold()
+            for word in words))
+        if matched:
+            results.append((key, name, matched))
+    return tuple(results)
 
 
 def setting_search_result(text, live=False, available=None):
