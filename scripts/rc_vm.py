@@ -203,6 +203,8 @@ def collect_boot(candidate_path, iso, firmware, acceleration, times, evidence, q
               **identity(data), "firmware": firmware, "accelerator": acceleration,
               "secure_boot_verified": False, "started_at_utc": now(),
               "network": "disabled", "virtual_disks": 0,
+              "capture_schedule_seconds": list(times), "memory_mib": 4096, "vcpus": 2,
+              "machine": "pc", "display_adapter": "virtio",
               "status": "capture_failed", "desktop_boot_result": "requires_visual_review",
               "frames": [], "qmp_events": [], "note": "Screenshots are evidence for a human reviewer; QEMU running is not proof of a successful live desktop."}
     process = monitor = None
