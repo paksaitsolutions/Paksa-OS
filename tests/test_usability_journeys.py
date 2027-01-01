@@ -486,6 +486,47 @@ class WidgetJourneys(unittest.TestCase):
         self.native.startDetached.assert_not_called()
         dialog.close()
 
+    def test_storage_guide_search_and_explicit_routes(self):
+        from PyQt6.QtWidgets import QPushButton
+        w = self.window
+        self.search("Storage and backup")
+        self.assertEqual(w.first_hit, "storage-review")
+        QTest.keyClick(w.search, Qt.Key.Key_Return)
+        dialog = w.storage_window
+        self.native.startDetached.assert_not_called()
+        button = next(b for b in dialog.findChildren(QPushButton)
+                      if b.accessibleName() == "Open: Find large files and duplicates")
+        button.click()
+        self.native.startDetached.assert_called_once_with(OS_ID + "-jobs", ["--page", "Storage Analyzer"])
+        dialog.close()
+        self.assertIsNone(w.storage_window)
+
+    def test_storage_check_is_explicit_and_live_disables_backup(self):
+        from PyQt6.QtWidgets import QPushButton
+        w = self.window
+        self.env["LIVE"] = True
+        w.launch("storage-review")
+        dialog = w.storage_window
+        for title in ("Back up personal files", "System restore points"):
+            button = next(b for b in dialog.findChildren(QPushButton)
+                          if b.accessibleName() == "After installation: " + title)
+            self.assertFalse(button.isEnabled())
+        with patch.dict(self.env, {"Task": Mock()}) as env:
+            task = env["Task"].return_value
+            env["Task"].assert_not_called()
+            w.storage_check.click()
+            self.assertFalse(w.storage_check.isEnabled())
+            callback = task.done.connect.call_args.args[0]
+            callback("System filesystem: Unavailable")
+            self.assertTrue(w.storage_check.isEnabled())
+            self.assertIn("Unavailable", w.storage_status.text())
+            w.storage_check.click()
+            callback = task.done.connect.call_args.args[0]
+            dialog.close()
+            callback(None)
+            self.assertIsNone(w._storage_task)
+        self.native.startDetached.assert_not_called()
+
     def test_printing_guide_search_and_explicit_routes(self):
         w = self.window
         self.search("Printing and scanning")
