@@ -1,16 +1,14 @@
-# Reusable build and boot verification; called only by the versioned ISO workflow.
-name: ISO build and verification
+# Single ISO version sequence; prior Build ISO runs 1–27 predate this sequence.
+name: Build ISO
 on:
-  workflow_call:
+  push:
+    branches: [main, usability/system-health]
+  workflow_dispatch:
     inputs:
-      build_number:
-        description: Run number of the single version-allocating workflow
-        required: true
-        type: number
-    outputs:
-      version:
-        description: The exact ISO version used by the build and boot jobs
-        value: ${{ jobs.iso.outputs.version }}
+      release:
+        description: Publish an explicitly requested release from main (otherwise artifacts only)
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -27,10 +25,8 @@ jobs:
       - uses: actions/checkout@v7
       - name: Allocate immutable ISO version for this run
         id: version
-        env:
-          BUILD_NUMBER: ${{ inputs.build_number }}
         run: |
-          version=$(python3 scripts/iso_version.py "$BUILD_NUMBER")
+          version=$(python3 scripts/iso_version.py "$((GITHUB_RUN_NUMBER - 27))")
           printf 'PAKSA_BUILD_VERSION=%s\n' "$version" >> "$GITHUB_ENV"
           printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
           printf 'Building Paksa OS %s\n' "$version"
@@ -94,3 +90,25 @@ jobs:
           path: output/boot-${{ matrix.firmware }}/
           if-no-files-found: warn
           compression-level: 6
+  release:
+    needs: [iso, boot-capture]
+    if: github.event_name == 'workflow_dispatch' && inputs.release && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: iso
+          path: iso
+      - name: Publish explicitly requested version
+        env:
+          PAKSA_BUILD_VERSION: ${{ needs.iso.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          source config/os.conf
+          test "$OS_VERSION" = "$PAKSA_BUILD_VERSION"
+          test -f "iso/$OS_ID-$OS_VERSION-amd64.iso"
+          scripts/release.sh iso "v$OS_VERSION" "$GITHUB_SHA"
