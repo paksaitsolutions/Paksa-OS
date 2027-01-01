@@ -60,6 +60,7 @@ SECTIONS = (
         ("system-run", "Startup apps", "Choose which apps start when you sign in.", ("systemsettings", "kcm_autostart")),
     )),
     ("accounts", "Accounts and security", (
+        ("system-users", "Accounts and identity overview", "Review local sign-in readiness and choose existing account, screen lock, Family and company login controls.", "identity-review"),
         ("system-users", "User accounts", "Manage your login and account settings.", ("systemsettings", "kcm_users")),
         ("security-high", "Privacy review", "Review local protection findings and privacy controls without changing settings.", "privacy-review"),
         ("security-high", "Security and privacy", "Review protections and supported changes in Paksa Center.", "security"),

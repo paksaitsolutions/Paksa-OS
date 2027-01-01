@@ -646,6 +646,47 @@ class WidgetJourneys(unittest.TestCase):
         w.checker = None
         self.native.startDetached.assert_not_called()
 
+    def test_identity_guide_search_and_explicit_routes(self):
+        from PyQt6.QtWidgets import QPushButton
+        w = self.window
+        self.search("Accounts and identity overview")
+        self.assertEqual(w.first_hit, "identity-review")
+        QTest.keyClick(w.search, Qt.Key.Key_Return)
+        dialog = w.identity_window
+        self.native.startDetached.assert_not_called()
+        button = next(b for b in dialog.findChildren(QPushButton)
+                      if b.accessibleName() == "Open: Manage local accounts")
+        button.click()
+        self.native.startDetached.assert_called_once_with("systemsettings", ["kcm_users"])
+        dialog.close()
+        self.assertIsNone(w.identity_window)
+
+    def test_identity_check_is_explicit_and_live_disables_account_mutations(self):
+        from PyQt6.QtWidgets import QPushButton
+        w = self.window
+        self.env["LIVE"] = True
+        w.launch("identity-review")
+        dialog = w.identity_window
+        for title in ("Manage local accounts", "Set up screen locking", "Use a work account", "Manage family accounts"):
+            button = next(b for b in dialog.findChildren(QPushButton)
+                          if b.accessibleName() == "After installation: " + title)
+            self.assertFalse(button.isEnabled())
+        with patch.dict(self.env, {"Task": Mock()}) as env:
+            task = env["Task"].return_value
+            env["Task"].assert_not_called()
+            w.identity_check.click()
+            self.assertFalse(w.identity_check.isEnabled())
+            callback = task.done.connect.call_args.args[0]
+            callback("Managed policy record: Unavailable")
+            self.assertTrue(w.identity_check.isEnabled())
+            self.assertIn("Unavailable", w.identity_status.text())
+            w.identity_check.click()
+            callback = task.done.connect.call_args.args[0]
+            dialog.close()
+            callback(None)
+            self.assertIsNone(w._identity_task)
+        self.native.startDetached.assert_not_called()
+
     def test_maintenance_guide_search_and_explicit_routes(self):
         from PyQt6.QtWidgets import QPushButton
         w = self.window

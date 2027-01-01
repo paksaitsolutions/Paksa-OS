@@ -28,6 +28,7 @@ THINGS = [
     ("camera-web", "Turn the camera off", "webcam camera privacy spy block", "Blocks the usual USB camera driver for every app. Turn it on again in Center → Security.", ["pkexec", HELPER, "camera-off"]),
     ("camera-web", "Turn the camera on", "webcam camera allow", "Allows the camera again.", ["pkexec", HELPER, "camera-on"]),
     ("keepassxc", "Store passwords", "password manager keepassxc keepass login vault", "KeePassXC keeps passwords in one encrypted file with one main password. Keep a copy of the file.", ["keepassxc"]),
+    ("system-users", "Accounts and identity overview", "identity user account overview sign in local administrator work family", "Review local identity status and open existing account controls without changing settings.", "identity-review"),
     ("system-users", "Family", "children child kids parental control screen time limit websites", "Sets screen time and allowed websites for a child's own account.", [f"{OS_ID}-family"]),
     ("preferences-desktop-user-password", "Change my password", "login account user users add person picture", "System Settings → Users: change your password or picture, or add a person.", _settings("kcm_users")),
     ("preferences-desktop-screensaver", "Screen lock", "lock screen timeout minutes automatically away", "System Settings → Screen Locking: after how many minutes the screen locks. Windows key + L locks it at once.", _settings("kcm_screenlocker")),
