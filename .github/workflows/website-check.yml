@@ -3,8 +3,7 @@ on:
   pull_request:
     paths:
       - 'scripts/build-site.py'
-      - 'scripts/site-home.html'
-      - 'scripts/site-premium.css'
+      - 'website/**'
       - 'wiki-pages/**'
       - 'docs/images/**'
       - '.github/workflows/website-check.yml'
@@ -26,47 +25,39 @@ jobs:
       - name: Validate generated website
         run: |
           python3 - <<'PY'
-          from pathlib import Path
+          import json
           from html.parser import HTMLParser
-          import re
+          from pathlib import Path
 
           output = Path("site")
-          pages = list(output.glob("*.html"))
-          assert len(pages) >= 19, f"Expected at least 19 pages; found {len(pages)}"
-          for filename in ("index.html", "Getting-Started.html", "Download-and-Verify.html", "Paksa-AI.html"):
-              assert (output / filename).is_file(), f"Missing {filename}"
-          for filename in ("style.css", "premium.css", "images/desktop.png", "images/logo.svg"):
-              assert (output / filename).is_file(), f"Missing {filename}"
-          homepage = (output / "index.html").read_text()
-          assert 'class="hero"' in homepage
-          assert 'id="features"' in homepage
-          assert 'class="home"' in homepage
-          assert 'href="Download-and-Verify"' in homepage
-          assert 'href="premium.css"' in homepage
-          assert "early development" in homepage.lower()
-
-          class Links(HTMLParser):
-              def __init__(self):
-                  super().__init__()
-                  self.links = []
+          class Page(HTMLParser):
+              def __init__(self, file):
+                  super().__init__(); self.ids, self.links, self.files, self.h1 = set(), [], [], 0
+                  self.feed(file.read_text())
               def handle_starttag(self, tag, attrs):
-                  if tag == "a":
-                      url = dict(attrs).get("href", "")
-                      if url:
-                          self.links.append(url)
-          for page in pages:
-              parser = Links()
-              parser.feed(page.read_text())
-              for link in parser.links:
-                  if link.startswith(("https://", "http://", "mailto:", "#")):
-                      continue
-                  target = link.split("#", 1)[0].split("?", 1)[0]
-                  if not target:
-                      continue
-                  if target == "./":
-                      target = "index.html"
-                  elif not Path(target).suffix:
-                      target += ".html"
-                  assert (output / target).is_file(), f"{page.name}: missing local link {link}"
-          print(f"Validated {len(pages)} generated HTML pages, assets and internal navigation.")
+                  a = dict(attrs)
+                  assert "style" not in a and not any(n.startswith("on") for n in a), f"<{tag}> has an inline style or script, which the page forbids"
+                  if "id" in a: assert a["id"] not in self.ids, f"the id {a['id']} is there twice"; self.ids.add(a["id"])
+                  if tag == "a": self.links.append(a.get("href", ""))
+                  if tag in ("img", "script") and "src" in a: self.files.append(a["src"])
+                  if tag == "link" and a.get("rel") in ("stylesheet", "icon", "preload"): self.files.append(a["href"])
+                  if tag == "img": assert "alt" in a and "width" in a, f"{a['src']} has no description or size"
+                  self.h1 += tag == "h1"
+          moved = [f for f in output.glob("*.html") if 'http-equiv="refresh"' in f.read_text()]
+          pages = {f.stem: Page(f) for f in output.glob("*.html") if f not in moved}
+          assert len(pages) >= 28, f"Expected at least 28 pages; found {len(pages)}"
+          for name, page in pages.items():
+              assert page.h1 == 1, f"{name}: {page.h1} main headings"
+              for file in page.files:
+                  if name != "404": assert (output / file).is_file(), f"{name}: {file} is missing, or comes from another website"
+              for link in page.links:
+                  if link.startswith(("https://", "mailto:")): continue
+                  target, _, part = link.partition("#"); target = "index" if target == "./" else target or name
+                  assert target in pages, f"{name}: missing page {link}"
+                  assert not part or part in pages[target].ids, f"{name}: missing part {link}"
+          home = (output / "index.html").read_text()
+          for text in ('class="hero"', 'id="features"', 'href="Download-and-Verify"', "early development"): assert text in home, text
+          for entry in json.loads((output / "search.json").read_text()):
+              target, _, part = entry["u"].partition("#"); assert not part or part in pages[target].ids, entry["u"]
+          print(f"Checked {len(pages)} pages with their links, pictures and search.")
           PY

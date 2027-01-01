@@ -2,15 +2,15 @@
 
 This checklist takes about an hour. Print it, tick what works, and write down what doesn't. One tested computer tells us more than many tests in a virtual machine.
 
-> **Use a spare, authorized computer.** Installing can erase the entire disk. Verify an independent backup first and disconnect unrelated drives. The live-session steps below are intended to be non-destructive, but live mode can access storage; do not mount, unlock, partition or write to production disks.
+> **Use a spare computer that you may test with.** Installing can erase the whole disk. Make a backup first, and disconnect other drives. The steps before the installation don't change the disk, as long as you don't open or change the drives yourself.
 
 ## 1. Start from the USB stick
 
-You need a spare stick of 4 GB or more. See [Download and Verify](Download-and-Verify). Write down the exact release/candidate commit and verified ISO SHA-256. Check the build provenance as well as the checksum.
+You need a spare stick of 4 GB or more. See [Download and Verify](Download-and-Verify). Write down the name of the release and the fingerprint (SHA-256) of the ISO.
 
 | ☐ | Do this | It works if |
 |---|---|---|
-| ☐ | On supported UEFI hardware, leave **Secure Boot on** and start from the stick. Record BIOS/UEFI and the actual Secure Boot state. | The start menu appears without an error; a BIOS or ordinary UEFI boot is not a Secure Boot test |
+| ☐ | Leave **Secure Boot on** and start from the stick. Write down whether the computer uses BIOS or UEFI, and whether Secure Boot is really on. | The start menu appears without an error |
 | ☐ | Choose **Try or install Paksa OS** | The desktop appears. If not, try **safe graphics** and write that down |
 
 ## 2. Try the hardware before installing
@@ -24,7 +24,7 @@ You need a spare stick of 4 GB or more. See [Download and Verify](Download-and-V
 | ☐ | Try the camera and microphone, if there are any | You see and hear yourself |
 | ☐ | Connect a second screen, if you have one | A picture appears on it |
 
-Also check display scaling, return to the desktop after sleep, and the existing Device Manager's driver/firmware inventory. Do not flash firmware or change drivers simply to test inventory. Record missing peripherals as not applicable, not as passed. Stop here if Wi-Fi, the screen or the keyboard doesn't work.
+If you don't have a device, write “not tested”. Stop here if Wi-Fi, the screen or the keyboard doesn't work.
 
 ## 3. Install
 
@@ -59,4 +59,4 @@ Also check display scaling, return to the desktop after sleep, and the existing 
 
 [Report your result](https://github.com/paksaitsolutions/Paksa-OS/issues/new?template=computer-test.yml), also when everything worked. Include the brand and model of the computer, and the file name or date of the release.
 
-Reports are public. Record which checks passed, failed, were blocked or were not run. Include the ISO SHA-256 and exact candidate commit, firmware and live/installed test mode. Leave out names, passwords, serial numbers, Wi-Fi names, private paths and raw diagnostic logs. See [candidate validation and private evidence guidance](https://github.com/paksaitsolutions/Paksa-OS/blob/main/docs/RELEASE-CANDIDATE.md). If you found a way to break into the system, don't report it there: follow the [security policy](https://github.com/paksaitsolutions/Paksa-OS/blob/main/SECURITY.md).
+Say for each step whether it worked, failed or was not tested. Reports are public: leave out names, passwords, serial numbers, Wi-Fi names, private paths and raw logs. Maintainers find more in [RELEASE-CANDIDATE.md](https://github.com/paksaitsolutions/Paksa-OS/blob/main/docs/RELEASE-CANDIDATE.md). If you found a way to break into the system, don't report it there: follow the [security policy](https://github.com/paksaitsolutions/Paksa-OS/blob/main/SECURITY.md).

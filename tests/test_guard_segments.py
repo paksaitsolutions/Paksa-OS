@@ -34,6 +34,20 @@ class Segments(unittest.TestCase):
 
     def status(self): return json.loads((self.state / "log-integrity.json").read_text())
 
+    def test_everyone_gets_a_list_even_when_nothing_happened(self):
+        """Otherwise the Center can't tell "nothing happened" from "can't be read"."""
+        people = [types.SimpleNamespace(pw_uid=os.getuid(), pw_gid=os.getgid(), pw_dir="/")]
+        self.g["people"] = lambda: people
+        mine = self.state / f"users/{os.getuid()}.json"
+        self.log.newcomers()
+        self.assertEqual(json.loads(mine.read_text()), [])
+        self.add(1); self.assertEqual(len(json.loads(mine.read_text())), 1)
+        before = mine.stat().st_ino
+        self.log.newcomers()
+        self.assertEqual(mine.stat().st_ino, before)  # written once, not every 20 seconds
+        mine.unlink(); self.log.newcomers()
+        self.assertEqual(len(json.loads(mine.read_text())), 1)
+
     def test_status_after_rotation(self):
         self.add(6)
         self.assertEqual(self.g["check_log"](), 0)

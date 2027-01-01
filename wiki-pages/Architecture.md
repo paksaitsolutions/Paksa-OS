@@ -1,6 +1,6 @@
 # Architecture
 
-Paksa OS is assembled from an Ubuntu base, curated package manifest, Paksa filesystem overlay, two Paksa Debian packages and a bootable live ISO.
+How Paksa OS is put together: an Ubuntu base, a list of packages, our own files on top, two Debian packages and a bootable ISO. For developers and reviewers.
 
 ## Build flow
 
@@ -43,7 +43,7 @@ config/os.conf + config/packages.list (on the ISO) + config/download.list (downl
 | Boot | GRUB, shim and signed EFI components |
 | Filesystem image | SquashFS with zstd compression |
 | ISO creation | xorriso |
-| Paksa AI | Python 3, PyQt6, OpenAI Responses and Realtime APIs |
+| Paksa AI | Python 3, PyQt6; on the computer llama.cpp, whisper.cpp and ONNX Runtime; optionally OpenAI |
 | Local credential storage | Python Keyring and desktop secret service |
 | Paksa Guard | Python service using Linux process, fanotify/inotify, procfs and journal signals |
 | Daily Jobs | Python/PyQt6 user-session service and local state |
@@ -60,7 +60,10 @@ docs/               Integration/maintainer guides and screenshots
 overlay/            Files installed into the target root filesystem
 packaging/          Debian package lifecycle and theme generation
 scripts/            Bootstrap, package, customization, ISO and publishing
-wiki-pages/         Markdown source for the documentation website
+services/           Optional log collector for companies
+tests/              Automated tests
+website/            Design, home page and search of this website
+wiki-pages/         The guides on this website, as Markdown
 README.md           Project overview and developer entry point
 ```
 
@@ -96,7 +99,8 @@ Daily Jobs runs as a user-session service. User preferences are stored under XDG
 The native assistant combines:
 - PyQt6 user interface and local allowlisted OS handlers.
 - OpenAI Responses API over HTTPS for cloud text and supported attachments.
-- Realtime API over WebSocket for live voice.
+- A private AI (llama.cpp) and a private voice (whisper.cpp, ONNX Runtime), locked in without a network.
+- Realtime API over WebSocket for the optional online voice.
 - PKCE OAuth and JWKS-backed ID-token verification for ChatGPT sign-in.
 - Python Keyring for tokens and API keys.
 - Local extraction of bounded document context before cloud submission.

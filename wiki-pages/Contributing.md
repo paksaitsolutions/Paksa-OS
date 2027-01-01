@@ -1,6 +1,10 @@
 # Contributing
 
-Paksa OS welcomes reproducible bug reports, documentation improvements, design proposals and code contributions.
+Everyone can help: test on your computer, report a problem, improve a text or a translation, design or write code.
+
+## Test on your computer
+
+The most useful help right now. Follow the [checklist](Test-on-a-Real-Computer), and tell us what worked and what didn't. You don't need to know how to program.
 
 ## Report a bug
 
@@ -36,7 +40,7 @@ Changes to Paksa Guard, policy enforcement, privilege helpers, file operations, 
 
 ## Documentation
 
-Update the relevant `wiki-pages/*.md` page and README when behavior or user-facing claims change. The project website is built from `wiki-pages/` by `scripts/build-site.py`. Run `scripts/check.sh` to validate internal links when the Markdown dependency is available.
+Update the relevant `wiki-pages/*.md` page and README when behavior or user-facing claims change. The guides are in `wiki-pages/`, and the home page and design in `website/`. `scripts/build-site.py FOLDER` builds the website. Run `scripts/check.sh` to validate internal links when the Markdown dependency is available.
 
 Use `@OS_NAME@` and `@OS_ID@` placeholders in overlay files so downstream builds can customize the distribution.
 

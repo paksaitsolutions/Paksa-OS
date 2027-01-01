@@ -1,63 +1,53 @@
 # Install and First Boot
 
-## Prepare installation media
+Installing takes a USB stick and, on most computers, less than an hour. You choose the disk, and nothing is erased before you confirm.
 
-1. [Download the ISO](Download-and-Verify) and check it.
-2. Verify its checksum and GitHub provenance.
-3. Use [balenaEtcher](https://etcher.balena.io) or [Rufus](https://rufus.ie) to write the ISO to a USB drive.
-4. Confirm the target USB device. Writing the image erases the selected drive.
-5. Safely eject the USB drive when writing completes.
+> **Back up first.** Installing can erase the whole disk. Keep a copy of your files on another drive, and disconnect that drive before you start.
 
-## Boot the live environment
+## 1. Start from the USB stick
 
-1. Connect the USB drive.
-2. Open the computer's one-time boot menu.
-3. Select the USB device.
-4. Choose **Try or install Paksa OS**.
-5. If graphics initialization fails, reboot and choose **safe graphics**.
+1. [Download Paksa OS](Download-and-Verify) and write it to a USB stick.
+2. Connect the stick and restart the computer. Open its boot menu, often with F12, F10, F9 or Esc, and choose the stick.
+3. Choose **Try or install Paksa OS**. If the screen stays black, restart and choose **safe graphics**.
 
-The live session is intended for evaluation without installing to the internal disk. Do not start the installer until you are ready to make disk changes.
+Try Wi-Fi, sound, screen and touchpad now. If something important doesn't work, don't install yet.
 
-## Install with Calamares
+## 2. Install
 
-Connect to the internet first, if you can. The installer then also downloads mail, media and other apps. Without internet they come after the first start.
+Connect to the internet first, if you can. Then the installer also downloads mail, media and other apps. Without internet they come after the first start.
 
-1. Open **Install Paksa OS** from the live desktop.
-2. Select language, locale and keyboard options.
-3. Create the user account and review the machine identity settings.
-4. Carefully inspect the storage and partitioning choices.
-5. Review the bootloader target and installation summary.
-6. Confirm only when the target disk and planned changes are correct.
-7. Complete installation and reboot as instructed.
+1. Open **Install Paksa OS** on the desktop.
+2. Choose the language, place and keyboard.
+3. Choose the disk. You can use the whole disk or, if there is room, install next to another system. **Look twice at the name and size of the disk.**
+4. Choose **Encrypt system** and a password, especially on a laptop. Then nobody can read your files if it is lost or stolen. Nobody can recover that password either, so write it down and keep it somewhere safe.
+5. Create your account. The password needs at least 12 characters, and easy ones are refused. A short sentence is easy to remember.
+6. Read the summary, and confirm only if it is right.
+7. Restart when it is done, and remove the stick.
 
-**Warning:** partitioning and installation can destroy existing data. Maintain a verified backup before proceeding.
+## 3. The first login
 
-The live installer package is designed for the live session and is removed after installation. Persistent desktop integration is provided by `paksa-desktop`.
+The window **First steps** opens by itself:
 
-## Encryption
+- **Protect me** switches on the protections that are still off, with one password.
+- **Backup:** choose a USB drive and a password, and write the password down. Then try **Get files back** once.
+- Your phone, and accounts for children, if you like.
 
-The project README describes full-disk encryption as an installer option. The actual option depends on the Calamares configuration and detected disk layout. Confirm the choices displayed by the exact ISO; do not assume every machine exposes the same options.
+Then connect to Wi-Fi, test sound and Bluetooth, and let the updates install. Until the background download is done, the Center shows **Some apps are not here yet**.
 
-## First login checklist
+## Log in with a fingerprint
 
-- Open Paksa OS Center. The **First steps** window helps with protections, a backup, a phone and accounts for children. Then review Security, Speed and Attacks.
-- Confirm firewall, AppArmor and automatic update status.
-- Connect to Wi-Fi or Ethernet and test audio, Bluetooth and display.
-- Open Daily Jobs and enable only the chores you want.
-- Open Paksa AI and test local commands before configuring cloud access.
-- Open **Backup**, choose a USB drive and a password, and write the password down. Then try **Get files back** once.
-- Install available updates from trusted repositories.
-
-## Fingerprint authentication
-
-Fingerprint sign-in is disabled by default. Register a fingerprint in **System Settings → Users**, then enable the PAM integration:
+This is off until you turn it on, and needs a supported reader. Register your finger in **System Settings → Users**, and then run:
 
 ```bash
 sudo pam-auth-update --enable fprintd
 ```
 
-A supported sensor and driver are required. Keep a password-based recovery method available.
+Your password keeps working.
 
-## Company-managed computers
+## Keep Windows
 
-If the computer is managed by an organization, the administrator may configure a policy file under `/etc/paksa/policy.conf`. It can enforce supported device, camera, screen-lock, website and cloud-AI restrictions and optionally forward system events. Review the organization's policy before using the device.
+Installing next to Windows is possible if there is enough free space. In Windows, turn off **fast startup** and, if you use it, save the BitLocker recovery key first. Changing partitions is always a risk, so a backup matters even more here. We have not tested this on many computers yet.
+
+## Computers of a company
+
+An administrator can set rules for USB sticks, camera, websites and more, and connect the computer to the company's console. See [Company Controls](Company-Controls). The Center shows that the company looks after the computer.

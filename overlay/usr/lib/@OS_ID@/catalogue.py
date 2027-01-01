@@ -58,7 +58,7 @@ THINGS = [
     ("evolution", "Email and calendar", "mail outlook evolution contacts exchange gmail", "Evolution handles mail, calendar and contacts, also for Microsoft 365 and Google accounts.", ["evolution"]),
     ("scanner", "Scan a document", "scanner paper scan skanlite", "Skanlite scans paper. Make the result searchable with PDF tools.", ["skanlite"]),
     ("paksa-ai", "Ask Paksa AI", "assistant ai chat question help explain", "Paksa AI answers questions, checks the computer and sets up automations. It asks before it changes anything.", AI),
-    ("audio-input-microphone", "Speak to type", "dictate dictation voice typing speech to text microphone write letter hands free", "Press Meta+H in any app and say what you want to write. Understood on this computer.", ["/usr/bin/python3", "/usr/lib/paksa-ai/dictate.py"]),
+    ("audio-input-microphone", "Speak to type", "dictate dictation voice typing speech to text microphone write letter hands free", "Press Windows key + H in any app and say what you want to write. Understood on this computer.", ["/usr/bin/python3", "/usr/lib/paksa-ai/dictate.py"]),
     ("audio-input-microphone", "Talk with Paksa AI", "voice speak speech microphone dictate dictation read aloud talk listen hands free", "Speak instead of typing, and hear the answers. Understood on this computer, nothing you say leaves it. Paksa AI → Voice.", [*AI, "--talk"]),
     ("paksa-ai", "Private AI", "local ai offline model chatgpt without account private llm", "An AI that runs on this computer, without an account; nothing you type leaves it. Paksa AI → “Choose an AI” installs it.", [*AI, "--private-ai"]),
     # --- Apps ---
@@ -113,7 +113,7 @@ THINGS = [
     ("system-users", "Company login", "active directory domain join microsoft work account freeipa", "Joins this computer to a company domain, so that people log in with their work account.", [f"{OS_ID}-company-login"]),
 ]
 
-def others(folders=("/usr/share/applications", "/var/lib/flatpak/exports/share/applications"), language=os.environ.get("LANG", "")[:2]):
+def others(folders=("/usr/local/share/applications", "/usr/share/applications", "/var/lib/flatpak/exports/share/applications"), language=os.environ.get("LANG", "")[:2]):
     """The apps and settings pages that are installed but have no entry above, from their menu files."""
     known = {t[4][1] for t in THINGS if isinstance(t[4], list) and t[4][0] == "systemsettings"} | {t[4][0] for t in THINGS if isinstance(t[4], list)}
     known |= {f"{OS_ID}-center", "org.kde.ConfigurePrinter", "system-config-printer"}
@@ -128,10 +128,11 @@ def others(folders=("/usr/share/applications", "/var/lib/flatpak/exports/share/a
             for line in text.partition("[Desktop Entry]")[2].partition("\n[")[0].splitlines():
                 key, is_one, value = line.partition("=")
                 if is_one: entry[key.strip()] = value.strip()
+            seen.add(name)  # also if it is hidden: then it hides the one of the same name in a later folder, as in the menu
             say = lambda key: entry.get(f"{key}[{language}]") or entry.get(key, "")
             if entry.get("Type") != "Application" or not say("Name") or entry.get("Hidden") == "true" or not page and (entry.get("NoDisplay") == "true" or entry.get("Exec", "").split(" ")[0].rpartition("/")[2] in known): continue
             if entry.get("OnlyShowIn") and "KDE" not in entry["OnlyShowIn"].split(";"): continue
-            seen.add(name); found.append((say("Icon") or "applications-other", say("Name"), f"{say('GenericName')} {say('Keywords')} {entry['Name']}", say("Comment"), ["systemsettings", name] if page else ["gio", "launch", path]))
+            found.append((say("Icon") or "applications-other", say("Name"), f"{say('GenericName')} {say('Keywords')} {entry['Name']}", say("Comment"), ["systemsettings", name] if page else ["gio", "launch", path]))
     return found
 
 

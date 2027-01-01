@@ -1,58 +1,43 @@
 # System Requirements
 
-The repository README publishes the following baseline. These are project guidance values, not a guarantee that every device or workload will perform well.
+Paksa OS runs on most 64-bit PCs and laptops with an Intel or AMD processor, also on older ones.
 
-| Resource | Minimum | Recommended for evaluation |
-|---|---:|---:|
+| | Minimum | Recommended |
+|---|---|---|
 | Processor | 64-bit Intel or AMD | 4 cores |
-| Memory | 2 GB RAM | 4 GB or more |
-| Storage | 20 GB | 40 GB or more |
-| Firmware | BIOS or UEFI | UEFI |
+| Memory | 2 GB | 4 GB or more |
+| Disk | 20 GB | 40 GB or more |
+| Firmware | BIOS or UEFI | UEFI, with Secure Boot |
+| USB stick for installing | 4 GB | 4 GB |
+
+These values are guidance, and not a promise for every device. It doesn't run on computers with an ARM processor, such as newer Macs.
 
 ## Old and small computers
 
-Older and smaller computers get a lighter desktop by themselves: with up to 4 GB of memory or two processor cores, see-through blur is off and animations are shorter. You can change both in System Settings. On every computer, unused memory is compressed instead of written to a slow disk, the desktop keeps its own share of memory and goes first when the processor is busy, updates work quietly in the background, and if memory really runs out, one app is closed instead of the whole computer hanging. With 2 GB, open only a few apps and browser tabs at a time.
+They get a lighter desktop by themselves: with up to 4 GB of memory or two processor cores, see-through blur is off and animations are shorter. You can change both in System Settings. On every computer:
 
-## More demanding work
+- unused memory is compressed instead of written to a slow disk;
+- the desktop keeps its own share of memory and goes first when the processor is busy;
+- updates work quietly in the background;
+- if memory really runs out, one app is closed instead of the whole computer hanging.
 
-For video editing, use at least 8 GB RAM. More memory is recommended for multitasking, virtual machines, large documents and AI-assisted workflows.
+With 2 GB, open only a few apps and browser tabs at a time.
 
-## Virtual machine profile
+## More for some tasks
 
-The repository's `run-vm.sh` helper uses QEMU with:
+| Task | Memory | Free disk space |
+|---|---|---|
+| Private AI, Light | 6 GB | 1.3 GB |
+| Private AI, Standard | 8 GB, better 12 GB | 2.7 GB |
+| Private AI, Strong | 16 GB and a fast processor | 5.7 GB |
+| Editing video | 8 GB or more | depends on your videos |
 
-- 4 GB RAM and 4 virtual CPUs.
-- A 40 GB QCOW2 virtual disk.
-- Virtio display and disk.
-- User-mode networking.
-- OVMF UEFI firmware.
-- The ISO produced in the repository's `output/` directory.
+## Will my hardware work?
 
-Install QEMU and OVMF on a supported Linux host, build the ISO, and run:
+Common Intel, AMD and NVIDIA graphics, Wi-Fi, Bluetooth, printers and scanners are supported by Ubuntu, which Paksa OS is built on. Some devices need an extra driver: **Center → Hardware drivers** shows them. Fingerprint login needs a supported reader and is off until you turn it on.
 
-```bash
-./run-vm.sh
-```
+The only way to be sure is to [try it from a USB stick](Test-on-a-Real-Computer) before you install.
 
-The helper expects `/usr/share/ovmf/OVMF.fd`. Adjust the script if your host distribution stores OVMF elsewhere.
+## Virtual machine
 
-## Hardware compatibility
-
-- The ISO targets amd64.
-- The package manifest includes common Intel/AMD firmware and drivers, but hardware support depends on the exact device and firmware.
-- Test Wi-Fi, Bluetooth, audio, graphics acceleration, suspend/resume, printers, scanners, cameras and external displays in the live session.
-- Secure Boot support is included in the boot chain; actual behavior depends on firmware settings and platform key enrollment.
-- Fingerprint sign-in is disabled by default and requires a compatible reader.
-- Wayland provides desktop isolation benefits, but screen-capture and legacy application behavior can vary by session.
-
-## Paksa Guard and system overhead
-
-Paksa Guard is a resident service that inspects selected process, filesystem, journal and system-configuration signals. Daily Jobs runs in the user's session only when configured work is due. Paksa AI cloud features are on-demand. Actual CPU, memory and disk overhead should be measured on target hardware; do not infer production sizing from a VM alone.
-
-## Before installation
-
-1. Verify the ISO checksum and provenance.
-2. Confirm the target disk and boot mode.
-3. Test all critical hardware in the live session.
-4. Back up the computer.
-5. Confirm encryption and partition options on the exact installer build.
+Use 4 GB of memory, 4 virtual processors, a 40 GB disk and UEFI firmware. If you build Paksa OS yourself on Linux, `./run-vm.sh` starts the result in QEMU with these settings.

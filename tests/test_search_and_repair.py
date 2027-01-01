@@ -42,6 +42,13 @@ class Search(unittest.TestCase):
                                  "How do I cook rice?": None, "How do I write a letter to my landlord about the broken heating?": None, "What is a printer?": None, "Where is Paris?": None, "How are you?": None, "How does a car engine work?": None, "How do I learn English?": None, "How do I": None}.items():
             found = C.shown_first(question); self.assertEqual(found and found[1], wanted, question)
 
+    def test_hidden_menu_entry_hides_the_one_of_the_same_name(self):
+        """Ubuntu's "Additional Drivers" needs a program that a Plasma desktop doesn't have; /usr/local/share hides it."""
+        with tempfile.TemporaryDirectory() as ours, tempfile.TemporaryDirectory() as ubuntus:
+            entry = "[Desktop Entry]\nType=Application\nName=Additional Drivers\nExec=lxqt-sudo drivers\n"
+            Path(ubuntus, "drivers.desktop").write_text(entry); Path(ours, "drivers.desktop").write_text(entry + "NoDisplay=true\n")
+            self.assertEqual(len(C.others((ubuntus,), "en")), 1); self.assertEqual(C.others((ours, ubuntus), "en"), [])
+
     def test_other_apps_and_settings(self):
         with tempfile.TemporaryDirectory() as d:
             put = lambda name, text: Path(d, name + ".desktop").write_text("[Desktop Entry]\nType=Application\n" + text)

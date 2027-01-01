@@ -1,6 +1,6 @@
 # Build from Source
 
-This guide describes the current repository build. The ISO build uses Ubuntu tooling, privileged mount/chroot operations and an internet connection.
+Build the whole system yourself from readable scripts and package lists. You need an Ubuntu computer, administrator rights and the internet.
 
 ## Host requirements
 
@@ -90,7 +90,7 @@ The helper expects `/usr/share/ovmf/OVMF.fd` and creates a 40 GB virtual disk if
 - **Validate Paksa AI:** validates/compiles the assistant source when relevant files change.
 - **Build ISO:** manually triggered; builds the ISO, creates build provenance and, on `main`, puts the ISO on the Releases page. GitHub does not accept files of 2 GB or more.
 - **Publish updates:** builds the desktop package, then uses a protected environment to sign and publish the APT repository.
-- **Website:** builds the documentation from `wiki-pages/` and deploys it to GitHub Pages.
+- **Website:** builds this website from `wiki-pages/` and `website/` and deploys it to GitHub Pages.
 
 ## Release discipline
 

@@ -179,7 +179,7 @@ def check_guard():
     if any(e["frozen"] and not e["decided"] for e in events):
         return WARN, "A program was frozen", "Investigate the event on the Attacks page before deciding what to do.", "Show", "attacks"
     if status != "complete":
-        return INFO, "Attack detection active; event feed not confirmed", "The local service is active, but the event feed is missing, unreadable or incomplete.", "Show events", "attacks"
+        return INFO, "Attack detection is active, but its events can't be read", "Guard is running. Its list of events is missing, damaged or incomplete, so look again in a minute.", "Show events", "attacks"
     return GOOD, "Attack detection is active", "Guard watches selected attack indicators. Managed devices may forward events to configured destinations; an absence of alerts does not prove safety.", "Show events", "attacks"
 
 
@@ -996,7 +996,7 @@ class Center(QWidget):
         """The three cards on the home page. Security has the large card above them."""
         serious, events = self.attacks_seen
         if self.attack_feed_status != "complete":
-            self.overview["attacks"].say(WARN if serious else INFO, f"{serious} events; feed incomplete" if serious else "Event feed not confirmed")
+            self.overview["attacks"].say(WARN if serious else INFO, f"{serious} events; the list is incomplete" if serious else "The list of events can't be read yet")
         else:
             self.overview["attacks"].say(WARN if serious else INFO, f"{serious} event{'s' if serious > 1 else ''} to look at" if serious else "No serious events recorded")
         slow = [r[1] for i, r in sorted(self.results.items()) if i >= len(SECURITY) and r[0] == WARN]
@@ -1037,7 +1037,7 @@ class Center(QWidget):
         inner = self.sheet(); cards = QVBoxLayout(inner); cards.setContentsMargins(0, 0, 0, 0)
         self.attacks_title.setText("Recent events" if events else "No recorded events")
         if self.attack_feed_status != "complete":
-            cards.addWidget(self.about("The local event feed is unavailable or incomplete. This does not establish that no attacks occurred."))
+            cards.addWidget(self.about("The list of events is missing or incomplete, so there may be events that you don't see here. Look again in a minute."))
         serious = sum(1 for e in events if e["level"] != "notice"); self.attacks_seen = serious, len(events)
         if self.tabs.count() > ATTACKS_TAB: self.tabs.count_at(ATTACKS_TAB, serious, "to look at"); self.show_overview()
         self.network.setEnabled(False)

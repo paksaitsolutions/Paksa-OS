@@ -6,10 +6,10 @@ import shlex
 import shutil
 
 
-_DEFAULT_DIRS = (
-    "/usr/share/applications",
-    "/usr/local/share/applications",
+_DEFAULT_DIRS = (  # as the menu does it: an entry hides those of the same name in the folders after it
     os.path.expanduser("~/.local/share/applications"),
+    "/usr/local/share/applications",
+    "/usr/share/applications",
 )
 
 
@@ -43,9 +43,9 @@ def collect_launcher_health(directories=None):
             if not re.fullmatch(r"[A-Za-z0-9_.+-]{1,180}\.desktop", filename):
                 continue
             path = os.path.join(directory, filename)
-            if path in seen:
+            if filename in seen:
                 continue
-            seen.add(path)
+            seen.add(filename)
             try:
                 if os.path.islink(path) or not os.path.isfile(path) or os.path.getsize(path) > 32768:
                     continue

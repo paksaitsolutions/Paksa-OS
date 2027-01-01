@@ -1,6 +1,6 @@
 # Customization
 
-Paksa OS separates distribution identity, package selection, artwork and target-system files so a downstream build can be customized without rewriting every component.
+Make your own edition: your name, colours, wallpaper, apps and rules, for a company, a school or a region. Name, apps, artwork and system files are kept apart, so you change only what you need.
 
 ## Operating-system identity
 

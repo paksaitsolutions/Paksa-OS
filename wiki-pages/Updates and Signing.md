@@ -1,28 +1,37 @@
 # Updates and Signing
 
-Paksa OS has an optional signed APT repository for the persistent `paksa-desktop` package. It is deliberately scoped so the Paksa repository cannot replace arbitrary Ubuntu or Mozilla packages.
+Updates install quietly in the background. Every package is signed, and your computer refuses one that isn't.
 
-The maintainer runbook is [docs/UPDATES.md](https://github.com/paksaitsolutions/Paksa-OS/blob/main/docs/UPDATES.md).
+## Where updates come from
 
-## What the update channel publishes
+| What | From | Signed by |
+|---|---|---|
+| The system and most apps | Ubuntu | Ubuntu |
+| Firefox | Mozilla | Mozilla |
+| The parts made for Paksa OS | This website | The Paksa OS update key |
 
-- The channel publishes `paksa-desktop`.
-- `paksa-installer` is for the live session and removes itself after installation.
-- Ubuntu packages continue to use Ubuntu repositories.
-- Firefox continues to use Mozilla's configured signed source.
-- APT preferences pin the Paksa source to the Paksa desktop package.
+Our source may only update the package `paksa-desktop`. It can't replace anything from Ubuntu or Mozilla, even if someone took it over.
 
-The client update source is included only when `config/update-key.asc` exists at package-build time.
+## Update now
 
-## Signing model
+Security updates install by themselves. For everything else, open **Discover → Updates**, or run:
 
-The maintainer holds the private GPG key. The repository contains only the public key. The installed package uses the public key to verify signed APT Release metadata.
+```bash
+sudo apt update
+sudo apt upgrade
+```
 
-The publishing workflow builds the package in one job and signs/publishes it in a separate protected `updates` environment. The workflow checks that the private key matches the committed public key and requires environment approval when configured.
+Some updates need a restart. The Center tells you, and lets you choose a time.
 
-## One-time setup
+## If an update causes trouble
 
-Follow the complete [update runbook](https://github.com/paksaitsolutions/Paksa-OS/blob/main/docs/UPDATES.md). In summary:
+Open **Center → Repair**, which can finish an interrupted update. With **Timeshift** you can go back to an earlier state of the system. Set it up before you need it.
+
+## For maintainers
+
+The full runbook is [docs/UPDATES.md](https://github.com/paksaitsolutions/Paksa-OS/blob/main/docs/UPDATES.md). In short:
+
+### Set up once
 
 1. Run `scripts/make-update-key.sh` on a trusted maintainer machine.
 2. Keep `$HOME/paksa-update-key/private-key.asc` offline and secret.
@@ -34,7 +43,7 @@ Follow the complete [update runbook](https://github.com/paksaitsolutions/Paksa-O
 
 Never commit, paste into issues or upload the private key to a public location.
 
-## Publish an update
+### Publish an update
 
 1. Test the source change and build the package.
 2. Push the intended commit to `main`.
@@ -43,20 +52,13 @@ Never commit, paste into issues or upload the private key to a public location.
 5. Approve the protected environment job.
 6. Verify the Pages deployment and package index.
 
-Installed computers discover updates through APT. To check and install manually:
+The package is built in one job, and signed in another one that waits for approval. That job also checks that the private key belongs to the public key in the repository.
 
-```bash
-sudo apt update
-sudo apt upgrade
-```
-
-Review the packages before confirming.
-
-## Rollback
+### Go back
 
 Clients do not automatically downgrade. Revert the source change and publish a newer package version containing the correction. Test this package before release.
 
-## Key compromise or loss
+### If the key is stolen or lost
 
 If the private key is compromised, remove the GitHub secret and stop publication immediately. Notify users. Existing devices trust the key they were built with, so recovery requires a manually installed package that establishes trust in a replacement key.
 

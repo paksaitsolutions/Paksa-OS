@@ -468,7 +468,7 @@ class WidgetJourneys(unittest.TestCase):
             render(w)
             self.assertEqual(w.attack_feed_status, "unavailable")
             labels = w.attacks_area.widget().findChildren(QLabel)
-            self.assertTrue(any("unavailable or incomplete" in label.text() for label in labels))
+            self.assertTrue(any("missing or incomplete" in label.text() for label in labels))
             self.assertFalse(any("All quiet" in label.text() for label in labels))
         self.native.startDetached.assert_not_called()
 

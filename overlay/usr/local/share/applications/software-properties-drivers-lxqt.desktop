@@ -1,0 +1,7 @@
+[Desktop Entry]
+# Hides Ubuntu's menu entry of this name: it needs lxqt-sudo, which a Plasma desktop doesn't have.
+# The Center opens the same window under "Hardware drivers".
+Type=Application
+Name=Additional Drivers
+Exec=software-properties-qt --open-tab=4
+NoDisplay=true

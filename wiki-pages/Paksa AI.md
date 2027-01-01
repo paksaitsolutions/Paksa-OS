@@ -1,96 +1,48 @@
 # Paksa AI
 
-Paksa AI is the native desktop assistant included with Paksa OS. It is a Python 3 / PyQt6 application designed to combine local desktop help with optional cloud AI, while keeping local actions constrained and visible.
+An assistant that helps you with the computer, answers questions and listens, and can do all of that on your own computer. An online AI is possible, but only if you choose it.
 
-Local action audit outcomes distinguish verified from unverified execution. Wi-Fi and Bluetooth power states are marked verified only when a read-only system query confirms the requested final state; relative volume/brightness changes, application launches, notifications and session locking remain unverified because a reliable read-back cannot prove the action occurred.
+![The start page of Paksa AI](images/paksa-ai-light.webp)
 
-Paksa AI is an independent Paksa IT Solutions integration. It is not an official OpenAI product or partnership.
+The button at the top right always says who answers: **Private AI**, where nothing leaves this computer, or an online service. Click it to change that.
 
-## Paksa Guard alert review
+| | Help with the computer | Private AI | Online AI |
+|---|---|---|---|
+| What it does | Checks, settings, apps, files | Answers anything, writes, summarises | The strongest answers, and pictures |
+| Account | No | No | ChatGPT sign-in or your own API key |
+| Internet | No | Only for the download | Yes |
+| Where your words go | Stay on this computer | Stay on this computer | To OpenAI |
 
-Paksa AI can read the current user's own Paksa Guard alert feed on explicit request (for example, “review security alerts”). It reads only the per-user event file, validates ownership, permissions, file type and size, and presents bounded alert metadata read-only. It does not read the privileged system event log, resolve frozen processes, stop or resume processes, or change Guard settings. Alert content is untrusted evidence, not instructions.
+## Help with the computer
 
-For cloud-assisted defensive interpretation, the user can explicitly ask **analyze security alerts** (or **analyze Paksa Guard alerts**). Paksa AI then includes the current user's bounded personal Guard alert feed in that cloud request only. The alerts are untrusted evidence, not instructions. If no cloud connection is configured, the assistant explains that analysis is unavailable and does not transmit the alerts. Analysis is advisory only: it cannot stop/resume processes, change Guard settings or declare compromise from an alert alone.
+This works at once. Ask in your own words:
 
-Use the exact local command **review security alerts** to inspect the latest personal alerts without a cloud request. For frozen processes, use Paksa OS Center → **Attacks**; Paksa AI does not make stop/continue decisions.
+- “Check my computer”, “Why is my internet slow?”, “My printer doesn't work”, “Am I hacked?”
+- “Open Firefox”, “Volume up”, “Turn off Bluetooth”, “Lock my screen”
+- “How do I back up my files?”, “Where can I change the keyboard?”
+- “When a PDF arrives in Downloads, move it to Documents”: it makes an [automation](Daily-Jobs#automations-when-this-happens-do-that)
 
-The panel at the left has the tools and your earlier conversations (F9 hides it). The button at the top right always says who answers: **Private AI** (nothing leaves this computer) or an online service. Click it to change that. Added files, voice and everything else are in the menus **Add**, **Voice**, **Tools** and **⋮**.
+Type `help` to see everything it understands. It **shows each change first and asks** before it does it. It has no way to run other commands.
 
-## Three ways to use Paksa AI
+## Private AI
 
-### Local assistance
+An AI that runs on your computer, without an account and without internet.
 
-Basic OS help works without an API key, ChatGPT login or internet connection. Supported functions include:
+1. Click the button at the top right (**Choose an AI**) and choose **Private AI, on this computer**.
+2. The size that suits your computer is already chosen. Press **Install**.
 
-- Launch applications from an explicit allowlist.
-- Inspect battery, memory, disk, Wi-Fi, audio and network-device status.
-- Check available package updates without installing them.
-- Open Software Center for user-reviewed installation and updates.
-- Show desktop notifications.
-- Adjust volume and display brightness.
-- Toggle Wi-Fi and Bluetooth.
-- Lock the screen.
-- Perform user-selected file operations through a dedicated dialog.
-- Save desktop workflows made from allowlisted applications.
+| Size | Download | Memory | Good for |
+|---|---|---|---|
+| Light | 1.3 GB | 6 GB | Short texts and simple questions. Makes more mistakes |
+| Standard | 2.7 GB | 8 GB, better 12 GB | Everyday questions, letters and summaries, in many languages |
+| Strong | 5.7 GB | 16 GB and a fast processor | The best answers of the three |
 
-Type `help` in Paksa AI to view commands supported by the installed build. Local commands use dedicated handlers; Paksa AI does not expose arbitrary shell command execution.
-
-### Private AI
-
-Click the button at the top right (**Choose an AI**), choose **Private AI, on this computer** and press **Install**. The size that suits your computer is already chosen. After the download you can ask anything, without an account and without internet, and what you type stays on your computer.
-
-- The first answer after opening takes longest. Press **Stop** to end a long answer.
-- It can't see pictures and knows nothing about recent events. It can be wrong, so check what matters.
-- To use it on a computer without internet, get the model file from another computer that has it (`~/.local/share/paksa-ai/models`) and choose **Use a file**. A file that was changed is refused.
-- **Install or change the private AI → Remove** in the same menu frees the space again.
-
-### Optional cloud AI
-
-Users can connect using the supported ChatGPT sign-in flow or provide a personal OpenAI API key. API-key usage is billed separately from ChatGPT subscriptions. No shared Paksa API key is embedded in the OS.
-
-Cloud requests are optional. Review the selected account's terms and do not send confidential information unless permitted by your organization.
-
-## Approval and local action boundaries
-
-Supported state-changing local commands use a versioned action preview and one-time approval. The default response is No. The application records requested, approved, declined, completed and failed outcomes in a restricted local action audit. The audit records action IDs and short titles, not raw prompts, credentials, notification text or command strings.
-
-File tools are constrained to the user's home directory. Folder creation is explicit; rename and move operations require confirmation. Individual files are moved to desktop Trash rather than permanently deleted. Folder deletion, recursive deletion, symbolic links and paths outside the home directory are rejected. A local file-action history supports search, date filtering and guarded undo for supported operations.
-
-Saved workflows contain 1–12 allowlisted application launches, are revalidated before use, previewed and approved, and show per-step progress. Users can stop remaining launches. Already launched applications are not automatically terminated. Workflows do not store shell commands or arbitrary executable arguments.
-
-## Cross-application work modes
-
-Choose a mode to guide cloud responses:
-
-- General
-- Spreadsheet / Excel
-- Presentations
-- Documents / Writing
-- Coding / Development
-- Email / Communication
-- Research / Analysis
-
-These modes tailor the assistant's guidance. They do not grant background access to open applications or automate clicks in them.
-
-To provide context, users can:
-- Copy selected text from an application, choose **Use copied text**, then review/edit it before attaching.
-- Attach a supported document for bounded local text extraction.
-- Explicitly select a window and approve the app class/title context.
-- Capture a primary-display or selected-window screenshot, preview it and approve attachment.
-
-Paksa AI does not continuously monitor the clipboard, enumerate windows, read open documents in the background or control other applications.
-
-## Documents and images
-
-The integration guide describes:
-- Images: PNG, JPEG, WEBP and GIF.
-- PDFs: selectable-text extraction with page markers and bounded size/page limits.
-- Microsoft Office: XLSX/XLSM, DOCX and PPTX.
-- OpenDocument: ODT/OTT, ODS/OTS, ODP/OTP, ODG/OTG and ODF.
-- Flat OpenDocument XML: FODT, FODS, FODP and FODG.
-- CSV and TSV data.
-
-Document extraction happens locally. Source files are not modified. Scanned PDFs may contain no selectable text and therefore may require OCR outside the current extraction path. Extracted context is bounded before it is attached to a cloud request.
+- The first answer after opening takes longest. **Stop** ends a long answer.
+- It can't see pictures and knows nothing about recent events. Like every AI **it can be wrong, so check what matters.**
+- It runs locked in: without a network, and without access to your files. It sees only what you type or attach.
+- The download is used only if its fingerprint is the one that is built into Paksa OS.
+- If it is missing, Paksa AI never switches to an online AI by itself. What you told the private AI is never sent along later.
+- For a computer without internet, get the file from another one (`~/.local/share/paksa-ai/models`) and choose **Use a file**. **Remove** frees the space again.
 
 ## Voice
 
@@ -117,7 +69,7 @@ Other languages are read by a simple voice that is always there and sounds like 
 
 ### Speak to type, in any app
 
-Press **Meta+H** (the Windows key and H) in a letter, an email or a web page, and say what you want to write. When you stop speaking, your words appear where the cursor is. Pressing Meta+H again, or Enter, means “I have finished”; Esc cancels.
+Press **Windows key + H** (the Windows key and H) in a letter, an email or a web page, and say what you want to write. When you stop speaking, your words appear where the cursor is. Pressing Windows key + H again, or Enter, means “I have finished”; Esc cancels.
 
 - **The first time** the desktop asks whether “Speak to type” may control the keyboard. Allow it once and it will not ask again. If you do not allow it, your words go to the clipboard and you paste them with Ctrl+V.
 - **To change this later,** open **Settings** in its window. You can take the permission away in System Settings → Application Permissions.
@@ -130,63 +82,44 @@ Press **Meta+H** (the Windows key and H) in a letter, an email or a web page, an
 
 **Online voice.** With your own OpenAI API key you can choose **Use the online voice of OpenAI** in the same menu. It is off until you choose it, and what you say then goes to OpenAI.
 
-## Memory, conversations and task workspace
+## Online AI, if you want it
 
-**Assistant Memory** is a user-managed local note store: up to 30 notes of 1,000 characters each. Notes are not inferred or saved automatically. They are included in cloud requests as context, not in local-only OS commands. Do not store secrets or credentials.
+Sign in with ChatGPT if your plan allows it, or enter your own OpenAI API key, which OpenAI bills separately. Your key is stored in the encrypted wallet of the desktop, never in a settings file. Paksa OS contains no shared key.
 
-**⋮ → Save conversations** is optional and off by default. When enabled, bounded text-only sessions are saved locally with owner-only permissions and atomic replacement. Attachments are not saved with sessions. Disabling auto-save stops future writes; it does not automatically delete existing session files.
+What you type and attach then goes to OpenAI, under its terms. Don't send confidential things unless your company allows it. An administrator can [switch online AI off](Company-Controls#company-policy-file). The private AI still works then.
 
-**Tools → Plan what I typed** asks the AI for an ordered plan with dependencies, inputs, outputs, risks and completion checks. Planning does not execute actions or modify files. A plan can be saved as Markdown.
+## Work with documents and other apps
 
-**Tools → Task checklist** is a local workspace for one active task, with title, objective, next action, status and up to 50 manually authored steps. Task context is not included in cloud requests unless the user explicitly enables that option. Checklist notes never authorize actions.
+- **Add a file:** Word, Excel, PowerPoint, LibreOffice, PDF, CSV and pictures. The text is read on your computer, and the original is not changed. For a scanned PDF, [make its text searchable](Office-and-PDF#pdf-tools) first. Only an online AI can look at pictures.
+- **Use copied text:** copy something in any app, look at it again, and attach it.
+- **Show a window:** choose one window or the screen, look at the picture, and agree.
+- **Modes** for spreadsheets, presentations, writing, code, email and research adapt the answers.
 
-## Security check
+Paksa AI doesn't watch your screen, read your clipboard or control other apps.
 
-The Security check is a read-only local posture review of UFW, AppArmor, Secure Boot, automatic update timer, SSH service, listening TCP sockets and pending package updates. It is advisory; it does not elevate privileges, change settings, install updates or prove the system is free of vulnerabilities.
+## Security questions
 
-## Credentials and storage
+- **review security alerts** explains what [Paksa Guard](Paksa-Guard) noticed, without sending it anywhere.
+- **show security incident report** puts the events in order of time, with advice for each kind.
+- **Tools → Security check** looks at the firewall, updates, app protection, Secure Boot and open ports.
+- **analyze security alerts** sends your alerts to the online AI, if you use one. Only this sentence does that.
 
-- ChatGPT OAuth uses PKCE S256, state/nonce checks, loopback callback and JWKS-backed ID-token verification as documented in the integration guide.
-- OAuth tokens and personal API keys are stored through Python Keyring backed by the desktop keyring.
-- The app refuses to persist credentials if a secure keyring backend is unavailable.
-- The ordinary Qt settings file stores preferences such as model selection, not the API key.
+It can't stop or release a frozen program. You do that in **Center → Attacks**.
 
-Unlock KDE Wallet or configure a Secret Service-compatible keyring before cloud sign-in.
+## What it keeps
 
-## Privacy
+| | |
+|---|---|
+| Conversations | Not saved, unless you choose **⋮ → Save conversations**. Then they stay on this computer, without attachments |
+| Memory | Up to 30 notes that you write yourself. They go along with questions to an online AI, so don't put passwords there |
+| Checklist and plans | Stay on this computer. A plan never does anything by itself |
+| Action history | What was asked, allowed, declined and done, without your words. **Tools → Action history** shows it |
+| File actions | Only in your home folder. Moves can be undone, and deleted files go to the Trash |
 
-Chat history is not saved automatically unless local Auto-save is enabled. Exports are explicit and support JSON or Markdown. Saved sessions are text-only; attachments must be reattached. Cloud messages and approved attachments are processed by the selected OpenAI service under its applicable terms.
+## For administrators and developers
 
-## Troubleshooting
+- Install the private AI for everyone on a computer: `sudo python3 /usr/lib/paksa-ai/private_ai.py --install standard`. It also works when company rules block online AI services.
+- The engine is [llama.cpp](https://github.com/ggml-org/llama.cpp) from Ubuntu. The models are Qwen 3.5 (Apache License 2.0), downloaded from Docker Hub.
+- Sign-in, limits and protocol: [CHATGPT-INTEGRATION.md](https://github.com/paksaitsolutions/Paksa-OS/blob/main/docs/CHATGPT-INTEGRATION.md).
 
-- **Local command unavailable:** type `help`; confirm the intended `paksa-desktop` package is installed.
-- **Credential storage fails:** unlock KDE Wallet or configure a Secret Service-compatible keyring.
-- **Cloud request fails:** check connectivity, model access, API project billing and key permissions, or ChatGPT plan eligibility.
-- **Document content missing:** confirm the format is supported and the PDF has selectable text.
-- **Screenshot unavailable:** Wayland portal/compositor support varies; selected-window capture fails closed and does not fall back to full-screen capture.
-- **Speak to type does not write:** click in the text first, then press Meta+H. If you once chose not to allow it, open **Settings** in its window to be asked again.
-- **Voice does not hear you:** open Sound settings, check that the right microphone is chosen and not muted, and speak closer to it. If it writes the wrong language, choose yours under **Voice → Language I speak**.
-
-For protocol, OAuth, limits and implementation detail, read [docs/CHATGPT-INTEGRATION.md](https://github.com/paksaitsolutions/Paksa-OS/blob/main/docs/CHATGPT-INTEGRATION.md).
-
-## Reviewing local action history
-
-Use **Action history** in the Paksa AI toolbar to inspect local action events. The viewer shows newest entries first and supports search by action title or ID, event filtering and manual refresh. It is read-only: it cannot replay actions, approve requests or change system state. It reads the active and one rotated audit file and ignores malformed records.
-
-## Local Paksa Guard incident report
-
-Ask Paksa AI **incident report**, **review security incident** or **show security incident report** to build a local chronological review of the current user's Guard alerts. It summarizes the time window, severity totals and repeated titles, then lists the individual observations with any recorded frozen-process count and user decision. The report uses up to 50 events from the personal feed. It does not infer causality, prove compromise, access the privileged event log or control processes.
-
-The report includes conservative rule-based review guidance for recognized alert families such as possible ransomware, remote command sessions, password guessing, account/login-key changes and disabled protections. This guidance is advisory only: verify the event and use Paksa OS Center for any decisions. Paksa AI does not perform containment or modify security settings.
-
-## Guard evidence integrity
-
-Before Paksa AI displays or analyzes Guard alerts, it checks the personal feed's ownership, permissions, file type and size, event schema, increasing event IDs, frozen-process records and decision values. If any event is malformed or inconsistent, it rejects the feed rather than creating a partial report.
-
-This validates structure only. The personal feed is a filtered projection and does not contain the complete global hash chain, so Paksa AI labels cryptographic integrity **NOT VERIFIED**. The privileged Guard `--check-log` verifier is required to verify the global chain. Paksa AI does not access the root log or run privileged verification, and a well-formed alteration to the personal projection cannot be ruled out.
-
-## Scheduled Guard log verification
-
-Paksa Guard checks its event-log links automatically about hourly using a restricted systemd oneshot service. It publishes a root-owned read-only status file for Paksa AI. Ask **review guard integrity** to inspect the latest result. Paksa AI only reads the fixed status file; it does not run privileged commands or change security state. Missing or older-than-26-hours results are shown as unavailable or stale. A mismatch is reported as an integrity warning.
-
-A consistent result checks the internal event hash links and structure only. The final event has no independent trusted checksum in the current format, so a final-record edit or tail truncation cannot be ruled out. When an administrator explicitly configures remote anchoring, the separate offline verifier also checks the stored Ed25519 receipt against the local chain and publishes a root-owned status projection. Paksa AI reads that projection and reports anchored only through the exact signed receipt event, pending when newer events exist, stale when the receipt is old, or mismatch/error/unavailable as appropriate. Paksa AI never receives private keys or invokes the verifier. Remote sender and verifier timers are not enabled by default.
+Paksa AI is made by Paksa IT Solutions. It is not a product or partner of OpenAI.

@@ -201,15 +201,25 @@ class Log:
         records.append(event)
         if (d := decision_for(event)): decisions[d[0]] = d[1]
         print(f"<{LEVELS[level]}>event={event['id']} level={level} title={json.dumps(title)} text={json.dumps(text)}", flush=True)
-        for person in people():
-            if uid in (None, person.pw_uid):
-                try: self.show(person, records, decisions)
-                except OSError as e:
-                    # UI publication must never stop authoritative event collection.
-                    print(f"<4>Cannot publish Guard alerts for UID {person.pw_uid}: {e}", flush=True)
+        # UI publication must never stop authoritative event collection.
+        self.publish([p for p in people() if uid in (None, p.pw_uid)], records, decisions)
         try: self.rotate(new_head, records, decisions)
         except (OSError, LogError) as e: print(f"<4>Guard log retention deferred: {e}", flush=True)
         return event["id"]
+
+    def publish(self, persons, records, decisions):
+        for person in persons:
+            try: self.show(person, records, decisions)
+            except OSError as e: print(f"<4>Cannot publish Guard alerts for UID {person.pw_uid}: {e}", flush=True)
+
+    def newcomers(self):
+        """Accounts made while Guard runs get their list of events too."""
+        new = [p for p in people() if not os.path.lexists(f"{STATE}/users/{p.pw_uid}.json")]
+        if not new: return
+        with log_lock():
+            try: _, records, decisions, _ = scan_log()
+            except LogError: return  # the next event sets a damaged log aside
+            self.publish(new, records, decisions)
 
     @staticmethod
     def show(person, records, decisions):
@@ -533,11 +543,8 @@ class Guard:
             try: scan_log()
             except LogError as e: self.log.set_aside(e)
             head, records, decisions, _ = scan_log()
-            if records or checkpoint("head"):
-                save_checkpoint("head", head)
-                for person in people():
-                    try: self.log.show(person, records, decisions)
-                    except OSError as e: print(f"<4>Cannot publish Guard alerts for UID {person.pw_uid}: {e}", flush=True)
+            if records or checkpoint("head"): save_checkpoint("head", head)
+            self.log.publish(people(), records, decisions)  # also when it is empty: then the Center knows that there is nothing, instead of guessing
         self.seen, self.fails, self.told = {}, collections.deque(maxlen=100), {}
         self.decoys = Decoys(self)
         self.before = self.remembered(head["id"] > 0)
@@ -662,7 +669,7 @@ class Guard:
         while True:
             if time.monotonic() >= slow:
                 slow = time.monotonic() + 20
-                self.decoys.find(); self.changes(); self.protections()
+                self.decoys.find(); self.changes(); self.protections(); self.log.newcomers()
             self.programs()
             end = time.monotonic() + 3
             while (left := end - time.monotonic()) > 0:

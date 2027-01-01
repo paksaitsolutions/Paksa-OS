@@ -1,105 +1,66 @@
 # Security and Privacy
 
-Paksa OS combines Ubuntu security foundations with Paksa-specific controls. Security is layered: no single setting, scanner or monitoring service can guarantee that a computer is safe.
+Paksa OS is protected from the first start, tells you in plain words what is going on, and keeps your data on your computer. No system can stop every attack, so this page also says what it can't do.
 
-## Security layers
+![The security page of Paksa OS Center](images/security-light.webp)
 
-| Layer | Purpose |
-|---|---|
-| UFW | Host firewall enabled during customization, with incoming traffic blocked by default |
-| AppArmor | Mandatory access control for supported applications and services |
-| Unattended upgrades | Installs configured security updates |
-| Secure Boot support | Includes signed shim/GRUB boot components; firmware and key enrollment still matter |
-| Wayland | Provides stronger application isolation than legacy X11 in supported workflows |
-| Firefox policies | Applies browser security/privacy defaults; Firefox is installed from Mozilla's signed repository with source pinning |
-| PAM lockout | Includes lockout configuration after repeated incorrect passwords |
-| Kernel/sysctl/modprobe settings | Applies additional system hardening and restricts selected legacy drivers/features |
-| ClamAV | On-demand file/folder scanning with signature updates |
-| Open safely | Uses Bubblewrap isolation for supported documents and images, restricting network and access to unrelated files |
-| Metadata cleaning | Uses MAT2 to create a cleaned copy of selected files |
-| Paksa Guard | Watches selected attack indicators and can freeze certain suspicious process groups |
-| Company policy | Applies supported organization-defined device, camera, website, cloud-AI and screen-lock settings |
-| TLS event forwarding | Can forward selected journal events to a company log collector over TLS |
+## What protects you
 
-Some features are optional or hardware-dependent. Check the actual machine and current policy.
+### Against attacks from outside
 
-## Paksa Guard
+- **Firewall:** blocks incoming connections from the start.
+- **Security updates** install by themselves. Every package is signed and checked.
+- **Safe start:** with Secure Boot, the computer starts only signed software. You can also [lock the startup menu](Paksa-Guard#startup-menu-lock).
+- **Login:** after too many wrong passwords the account is locked for a few minutes. New passwords need 12 characters.
+- **Hardened kernel:** rarely used drivers and network protocols are off, and a program can't simply read the memory of another one.
 
-Paksa Guard is a local system service. Current source checks include:
-- Changes to planted decoy files that may indicate ransomware-like behavior.
-- Shells connected to non-local TCP sockets.
-- Executables running from selected unusual temporary or memory-backed locations.
-- Changes to selected system persistence, authentication, SSH, package-source and user autostart locations.
-- Repeated failed authentication events.
-- New administrator accounts.
-- Previously enabled firewall, AppArmor or automatic update protections becoming disabled.
+### Against harmful programs and files
 
-For selected high-confidence behavior, Guard can freeze a process group and show an event in Paksa OS Center. The user can stop the process or allow it to continue. A warning is not proof of malware; legitimate administrative and development tools can create unusual signals.
+- **[Paksa Guard](Paksa-Guard)** notices signs of an attack, such as ransomware, and freezes the program until you decide.
+- **AppArmor** keeps services and apps within their limits.
+- **Open safely:** right-click a strange document, and it opens without internet and without your other files.
+- **Virus scan** for any file or folder, and for every download with an [automation](Daily-Jobs#automations-when-this-happens-do-that).
+- **Safer office files:** macros from strangers don't run, and documents don't load anything from the internet.
+- **Apps** come from signed sources, and not from websites.
 
-Guard is not a complete EDR suite. It does not claim comprehensive behavioral coverage, threat-intelligence correlation, automatic remediation or protection against every exploit.
+### On the web
 
-### Event integrity
+- **Firefox** comes straight from Mozilla, prefers encrypted pages, blocks trackers and includes uBlock Origin against harmful advertising.
+- **[Safe Banking](Safe-Banking)** opens your bank in a locked window, and stops when someone could see your screen.
+- **Block dangerous sites** is optional, because the free Quad9 service then sees the names of the sites you visit.
 
-Guard writes local events to a restricted JSONL file. Each event contains a checksum of the previous line, making later modification or deletion detectable by the checker. Events are also written to the system journal.
+### If something goes wrong
 
-This is a tamper-evident local chain, not a signed audit ledger. A privileged attacker who can rewrite both state and verification context may defeat local evidence. For higher assurance, forward events to an independently administered log server.
+- **Encrypted disk:** nobody can read a lost or stolen laptop. Choose it when you install.
+- **[Backup](Backup):** encrypted and daily, with older versions, so that ransomware doesn't take your only copy. Unplug the drive afterwards.
+- **KeePassXC** gives every account its own strong password.
 
-## Company controls
+## Your privacy
 
-The administrator can configure `/etc/paksa/policy.conf` using the example in `/usr/share/paksa/policy.example.conf`. Supported controls include USB storage allow/read-only/block, USB device blocking while locked, camera off, website blocking, online AI domain blocking, screen-lock timeout and selected journal forwarding over TLS.
+- **Paksa OS collects nothing about you.** There is no tracking and no account.
+- **The private AI and the private voice work on your computer.** They have no network access at all.
+- **An online AI is your choice.** Only then do your words and the files you attach go to OpenAI.
+- **This website** uses no cookies, no trackers and nothing from other companies.
 
-The policy file must be owned by root and not writable by group or others. Invalid policy is rejected; previously applied settings remain. Domain blocking through the hosts file is not a substitute for DNS, proxy or firewall enforcement at network level.
+What still uses the internet: updates from Ubuntu, Mozilla and us, downloads that you start, and the apps and websites that you use. A computer that belongs to a company can send events and its state to that company, and the Center shows that.
 
-## Paksa AI safeguards
+## What it can't do
 
-- Local OS operations use explicit handlers and allowlists; arbitrary shell execution is not provided.
-- Supported state-changing actions require one-time approval.
-- File tools are limited to the user's home folder and reject symbolic links and recursive deletion.
-- Moves and renames require confirmation; files sent to Trash are not permanently deleted by the assistant.
-- Workflows contain only allowlisted application launches and require preview/approval.
-- Screenshot and selected-window context require explicit user approval.
-- Task planning and checklists do not execute actions.
-- Credentials are stored in a secure desktop keyring, not ordinary settings.
+- It can't promise that a computer is safe. A green sign means that a protection is on, and not that no attacker ever got in.
+- Guard watches certain signs, and not every program and file. It doesn't replace the security team or the monitoring of a large company.
+- Nothing helps if you give your password to someone, or allow a program that you don't know.
+- The project has not been tested by an independent security company yet, and has no certificate. Our [own check against the CIS Benchmark](Security-Benchmark) is public, with everything that is not met.
 
-These are application-level safeguards. They are not a real-time malware detector for arbitrary AI-generated code or processes. Treat attached content as untrusted.
+## Five things you can do
 
-## Privacy and network behavior
+1. Encrypt the disk when you install.
+2. Use KeePassXC, with a different password for each account.
+3. Make a backup, and unplug the drive afterwards.
+4. Let the updates restart the computer when it asks.
+5. Read what Guard tells you before you choose **Let it continue**.
 
-The project does not add general Paksa analytics telemetry by default. Normal operating-system traffic still occurs for package repositories, browser use and user-requested services.
+## Found a weakness?
 
-If an administrator configures company event forwarding, the selected system journal events are sent to the configured server using syslog over TLS (RFC 5425). Optional client certificates support mutual TLS. The company controls the destination and retention policy.
+Please don't write about it in public. Use **Security → Report a vulnerability** on [GitHub](https://github.com/paksaitsolutions/Paksa-OS/security), with the steps and the effect. See our [security policy](https://github.com/paksaitsolutions/Paksa-OS/blob/main/SECURITY.md).
 
-When cloud AI is used, the user's submitted text and approved attachments are sent to the selected OpenAI service. Paksa AI memory notes are included only as context in cloud requests. Review provider terms before sharing personal, business or regulated data.
-
-## Recommended operating practice
-
-1. Keep security updates enabled and review update failures.
-2. Use unique passwords and secure the recovery path.
-3. Enable disk encryption where supported and appropriate.
-4. Keep offline or versioned backups and test restoration.
-5. Review Guard alerts; do not blindly stop or continue a frozen program.
-6. Forward important events to an independently controlled log server for managed devices.
-7. Keep update-signing keys offline and tightly controlled.
-8. Install software from trusted repositories and publishers.
-9. Do not store credentials in Paksa AI memory.
-10. Test security features in a disposable VM before deployment.
-
-## Vulnerability reporting
-
-Do not publish exploitable vulnerabilities in public issues. Use GitHub's private **Security → Report a vulnerability** feature. Include affected version, reproducible steps and impact. See [SECURITY.md](https://github.com/paksaitsolutions/Paksa-OS/blob/main/SECURITY.md).
-
-## Guard event-log verification
-
-Paksa Guard performs a scheduled, local check of event structure and hash links. Paksa AI can read the root-owned status file through a read-only interface and does not need root privileges. The check distinguishes mismatch, unavailable, stale and internally consistent results. Internal consistency is not proof of tamper-proof integrity: the final event is not independently anchored, and privileged attackers can alter local logs. For higher assurance, forward events to an independently administered log collector.
-
-A stronger design is specified in [Guard remote log anchoring](https://github.com/paksaitsolutions/Paksa-OS/blob/main/docs/GUARD-REMOTE-ANCHORING.md). A preview standalone collector now exists under `services/paksa-log-collector/`, with mTLS, sequence validation, SQLite persistence and Ed25519-signed receipts. An optional endpoint sender and separate offline receipt verifier are included. The verifier checks the pinned signature and local event chain through the signed checkpoint and publishes a bounded root-owned status file for Paksa AI. The sender and verifier timers require explicit administrator enablement. Real deployment testing, key rotation/revocation and operational alerting remain outstanding. Existing syslog-over-TLS forwarding does not provide signed checkpoint receipts.
-
-
-## Security engineering programme
-
-Paksa OS security work is tracked in the [Security Engineering Programme](https://github.com/paksaitsolutions/Paksa-OS/blob/main/docs/SECURITY-ENGINEERING-PROGRAMME.md). It defines the threat model, security invariants, engineering workstreams and release acceptance gates. The first regression tests preserve the existing Guard service isolation boundary; they do not certify the service or replace a capability-by-capability security review.
-
-
-## Installer account password policy
-
-New installations configure Calamares to require a minimum of 12 characters and apply libpwquality dictionary, repeated-character and sequence checks. The installer does not expose a weak-password bypass. This policy governs the account password entered during installation; it does not prove that an existing account has a strong password or replace multi-factor authentication. Use a unique passphrase and protect recovery credentials.
+Engineers can read the [security engineering programme](https://github.com/paksaitsolutions/Paksa-OS/blob/main/docs/SECURITY-ENGINEERING-PROGRAMME.md), with the threat model and the tests that a release has to pass.

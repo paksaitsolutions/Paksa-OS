@@ -199,7 +199,7 @@ def center_privacy_guide(window, _scope):
     try:
         settle()
         measure(dialog, "Privacy review")
-        window.privacy_status.setText("Latest available Center results (not a fresh scan):\nGuard: Attack detection active; event feed not confirmed\nFirewall: Firewall status unavailable\nUpdates: Restart to finish updating\nAppArmor: AppArmor kernel support and service active\nSecure Boot: Secure Boot status unavailable\nDNS: Dangerous site blocking configured")
+        window.privacy_status.setText("Latest available Center results (not a fresh scan):\nGuard: Attack detection is active, but its events can't be read\nFirewall: Firewall status unavailable\nUpdates: Restart to finish updating\nAppArmor: AppArmor kernel support and service active\nSecure Boot: Secure Boot status unavailable\nDNS: Dangerous site blocking configured")
         settle()
         measure(dialog, "Privacy review findings")
     finally:
