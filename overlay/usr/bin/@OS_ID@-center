@@ -684,6 +684,8 @@ class Center(QWidget):
             return
         if command == "privacy-review":
             return self.privacy_guide()
+        if command == "meeting-review":
+            return self.meeting_guide()
         if command == "power-review":
             return self.power_guide()
         if command == "storage-review":
@@ -1190,6 +1192,59 @@ class Center(QWidget):
             result = self.results.get(CHECKS.index(check)) if check in CHECKS else None
             lines.append(label + ": " + (result[1] if result else "Not checked"))
         self.privacy_status.setText("\n".join(lines))
+
+    def meeting_guide(self):
+        """Read-only audio readiness and explicit meeting tools."""
+        from meeting_review import ACTIONS
+        active = getattr(self, "meeting_window", None)
+        if active is not None:
+            active.raise_(); active.activateWindow(); return
+        w = self.meeting_window = QDialog(self)
+        w.setWindowTitle("Audio and meeting readiness")
+        w.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        outer = QVBoxLayout(w)
+        inner = self.sheet(); box = QVBoxLayout(inner); box.setContentsMargins(12, 8, 12, 8); box.setSpacing(10)
+        outer.addWidget(self.scrolling(inner), 1)
+        box.addWidget(self.heading("Prepare for a call or meeting"))
+        box.addWidget(self.about("Review local audio settings before a call. This guide never records, plays audio, opens a camera or joins a meeting."))
+        if LIVE:
+            box.addWidget(self.about("Live media audio settings may not persist after restart."))
+        self.meeting_status = status = self.about("Local audio not checked.")
+        status.setTextFormat(Qt.TextFormat.PlainText); box.addWidget(status)
+        self.meeting_check = check = QPushButton("Check local audio")
+        check.clicked.connect(self.check_meeting); box.addWidget(check)
+        if getattr(self, "_meeting_task", None) is not None:
+            status.setText("Checking local audio…"); check.setEnabled(False)
+        box.addWidget(self.about("Reported devices, volumes and mute settings do not prove sound quality, device privacy or successful calls. Confirm using a trusted application's own test before joining."))
+        box.addWidget(self.heading("Choose what to do"))
+        for title, detail, action in ACTIONS:
+            box.addWidget(self.heading(title)); box.addWidget(self.about(detail))
+            button = QPushButton("Open" if isinstance(action, str) or shutil.which(action[0]) else "Unavailable")
+            button.setEnabled(isinstance(action, str) or bool(shutil.which(action[0])))
+            button.setAccessibleName(button.text() + ": " + title)
+            button.clicked.connect(lambda _checked=False, action=action: self.launch(list(action) if isinstance(action, tuple) else action))
+            box.addWidget(button)
+        box.addStretch(1)
+        close = QPushButton("Close"); close.clicked.connect(w.close); outer.addWidget(close)
+        w.finished.connect(lambda *_: setattr(self, "meeting_window", None))
+        screen = self.screen().availableSize()
+        w.resize(min(700, screen.width() - 32), min(700, screen.height() - 56)); w.show()
+
+    def check_meeting(self):
+        from meeting_review import local_report
+        if getattr(self, "_meeting_task", None) is not None or getattr(self, "meeting_window", None) is None:
+            return
+        self.meeting_status.setText("Checking local audio…")
+        self.meeting_check.setEnabled(False)
+
+        def known(result):
+            task = self._meeting_task
+            task.wait(); self._meeting_task = None; task.deleteLater()
+            if getattr(self, "meeting_window", None) is not None:
+                self.meeting_status.setText(result or "Local audio status unavailable.")
+                self.meeting_check.setEnabled(True)
+        self._meeting_task = Task(local_report, self)
+        self._meeting_task.done.connect(known); self._meeting_task.start()
 
     def power_guide(self):
         """Read-only battery and sleep overview with explicit native routes."""
