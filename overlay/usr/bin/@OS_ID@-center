@@ -684,6 +684,8 @@ class Center(QWidget):
             return
         if command == "privacy-review":
             return self.privacy_guide()
+        if command == "health-review":
+            return self.health_guide()
         if command == "maintenance-review":
             return self.maintenance_guide()
         if command == "presentation-review":
@@ -1119,6 +1121,7 @@ class Center(QWidget):
         if self.checker and self.checker.isRunning(): return
         self.warnings = [0, 0]; self.checker = Checker(self)
         self.checker.result.connect(self.show_check); self.checker.finished.connect(self.show_summary); self.checker.start()
+        if getattr(self, "health_window", None) is not None: self.update_health_review()
 
     def show_check(self, i, result):
         self.cards[i].show_result(*result); self.warnings[i >= len(SECURITY)] += result[0] == WARN
@@ -1131,6 +1134,7 @@ class Center(QWidget):
         self.looked = time.monotonic(); self.show_overview(); self.show_steps()
         if self.search.text().strip(): self.show_hits()
         if getattr(self, "privacy_window", None) is not None: self.update_privacy_review()
+        if getattr(self, "health_window", None) is not None: self.update_health_review()
         if self.welcome_new and not LIVE and not self.settings.value("first_steps", False, bool): self.first_steps()
         self.welcome_new = False
         cards = self.cards[0].parentWidget().layout()  # what needs attention comes first
@@ -1196,6 +1200,52 @@ class Center(QWidget):
             result = self.results.get(CHECKS.index(check)) if check in CHECKS else None
             lines.append(label + ": " + (result[1] if result else "Not checked"))
         self.privacy_status.setText("\n".join(lines))
+
+    def health_guide(self):
+        """Read existing Center findings and offer fixed diagnostic routes."""
+        from health_review import ACTIONS
+        active = getattr(self, "health_window", None)
+        if active is not None:
+            active.raise_(); active.activateWindow(); return
+        w = self.health_window = QDialog(self)
+        w.setWindowTitle("System health and diagnostics")
+        w.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        outer = QVBoxLayout(w)
+        inner = self.sheet(); box = QVBoxLayout(inner); box.setContentsMargins(12, 8, 12, 8); box.setSpacing(10)
+        outer.addWidget(self.scrolling(inner), 1)
+        box.addWidget(self.heading("Review your computer's health"))
+        box.addWidget(self.about("Review selected results from existing Center checks. No diagnostic or repair is started by opening this guide. The report omits device names, file paths and raw findings."))
+        self.health_status = self.about("")
+        self.health_status.setTextFormat(Qt.TextFormat.PlainText); box.addWidget(self.health_status)
+        self.health_refresh = QPushButton("Refresh Center checks")
+        self.health_refresh.clicked.connect(self.refresh); box.addWidget(self.health_refresh)
+        self.health_copy = QPushButton("Copy health summary")
+        self.health_copy.clicked.connect(lambda: QApplication.clipboard().setText(self.health_status.text()))
+        box.addWidget(self.health_copy)
+        self.update_health_review()
+        box.addWidget(self.heading("Choose a diagnostic"))
+        for title, detail, action in ACTIONS:
+            box.addWidget(self.heading(title)); box.addWidget(self.about(detail))
+            enabled = isinstance(action, str) or bool(shutil.which(action[0]))
+            button = QPushButton("Open" if enabled else "Unavailable")
+            button.setEnabled(enabled); button.setAccessibleName(button.text() + ": " + title)
+            def go(_checked=False, action=action):
+                if isinstance(action, str) or shutil.which(action[0]):
+                    self.launch(list(action) if isinstance(action, tuple) else action)
+            button.clicked.connect(go); box.addWidget(button)
+        box.addStretch(1)
+        close = QPushButton("Close"); close.clicked.connect(w.close); outer.addWidget(close)
+        w.finished.connect(lambda *_: setattr(self, "health_window", None))
+        screen = self.screen().availableSize()
+        w.resize(min(700, screen.width() - 32), min(700, screen.height() - 56)); w.show()
+
+    def update_health_review(self):
+        from health_review import report
+        source = {check.__name__: self.results.get(i) for i, check in enumerate(CHECKS)}
+        busy = bool(self.checker and self.checker.isRunning())
+        age = time.monotonic() - self.looked if self.looked else None
+        self.health_status.setText(report(source, refreshing=busy, age_seconds=age, live=LIVE))
+        self.health_refresh.setEnabled(not busy)
 
     def presentation_guide(self):
         """Read-only monitor readiness and explicit native setup tools."""
