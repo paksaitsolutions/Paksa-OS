@@ -101,6 +101,7 @@ THINGS = [
     # --- Speed and problems ---
     ("tools-report-bug", "Check and repair", "computer pc laptop problem broken error fix repair not working troubleshoot diagnose health slow", "Center → Repair checks twelve parts of the computer and shows a repair button next to each problem.", "repair"),
     ("utilities-system-monitor", "What makes the computer busy", "task manager slow memory cpu close program hangs frozen processes kill", "System Monitor shows which program uses the most. Windows key + Esc or Ctrl + Alt + Esc closes one that hangs.", ["plasma-systemmonitor"]),
+    ("battery", "Battery and sleep overview", "battery health charge power profile sleep resume laptop charger power center", "Review local battery, charger and sleep readings without making changes.", "power-review"),
     ("battery", "Power and battery", "battery sleep power saving energy lid shut down standby brightness", "System Settings → Power Management: when the screen turns off and the computer sleeps.", _settings("kcm_powerdevilprofilesconfig")),
     ("speedometer", "Fastest speed", "performance fast speed games boost", "Runs at full speed: more noise and less battery. Center → Speed changes it back.", ["powerprofilesctl", "set", "performance"]),
     ("battery-profile-powersave", "Save power", "battery saver longer quiet", "Uses less power. Center → Speed changes it back.", ["powerprofilesctl", "set", "power-saver"]),

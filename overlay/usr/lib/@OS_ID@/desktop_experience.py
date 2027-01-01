@@ -69,6 +69,7 @@ SECTIONS = (
         ("system-reboot", "Schedule a restart", "Select a restart time, confirm and cancel or postpone a system-wide restart.", "restart-schedule"),
         ("appointment-new", "Restart reminder", "Set a reminder for a convenient restart; this never restarts automatically.", (f"{OS_ID}-jobs", "--page", "Reminders")),
         ("speedometer", "Performance and gaming", "Review gaming readiness, thermal readings, graphics, power and existing performance controls.", "gaming-guide"),
+        ("battery", "Battery and sleep overview", "Review current battery, charger, power profile and sleep support.", "power-review"),
         ("battery", "Power and sleep", "Choose what happens when you leave the computer.", ("systemsettings", "kcm_powerdevilprofilesconfig")),
     )),
     ("recovery", "Backup and recovery", (

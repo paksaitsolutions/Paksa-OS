@@ -486,6 +486,46 @@ class WidgetJourneys(unittest.TestCase):
         self.native.startDetached.assert_not_called()
         dialog.close()
 
+    def test_power_guide_search_and_explicit_routes(self):
+        from PyQt6.QtWidgets import QPushButton
+        w = self.window
+        self.search("Battery and sleep overview")
+        self.assertEqual(w.first_hit, "power-review")
+        QTest.keyClick(w.search, Qt.Key.Key_Return)
+        dialog = w.power_window
+        self.native.startDetached.assert_not_called()
+        button = next(b for b in dialog.findChildren(QPushButton)
+                      if b.accessibleName() == "Open: Battery diagnostics")
+        button.click()
+        self.native.startDetached.assert_called_once_with(OS_ID + "-jobs", ["--page", "Battery & Power"])
+        dialog.close()
+        self.assertIsNone(w.power_window)
+
+    def test_power_check_is_explicit_and_missing_tool_disabled(self):
+        from PyQt6.QtWidgets import QPushButton
+        w = self.window
+        self.env["shutil"].which = lambda _: False
+        w.launch("power-review")
+        dialog = w.power_window
+        button = next(b for b in dialog.findChildren(QPushButton)
+                      if b.accessibleName() == "Unavailable: Power and sleep settings")
+        self.assertFalse(button.isEnabled())
+        with patch.dict(self.env, {"Task": Mock()}) as env:
+            task = env["Task"].return_value
+            env["Task"].assert_not_called()
+            w.power_check.click()
+            self.assertFalse(w.power_check.isEnabled())
+            callback = task.done.connect.call_args.args[0]
+            callback("Battery run time and sleep/resume success: Not tested")
+            self.assertTrue(w.power_check.isEnabled())
+            self.assertIn("Not tested", w.power_status.text())
+            w.power_check.click()
+            callback = task.done.connect.call_args.args[0]
+            dialog.close()
+            callback(None)
+            self.assertIsNone(w._power_task)
+        self.native.startDetached.assert_not_called()
+
     def test_storage_guide_search_and_explicit_routes(self):
         from PyQt6.QtWidgets import QPushButton
         w = self.window

@@ -2,7 +2,7 @@
 name: Release candidate verification
 on:
   push:
-    branches: [usability/paksa-release-candidate, fix/ai-privacy-layout, usability/everyday-settings, usability/favorite-settings, usability/app-store-status, usability/first-steps-guide, usability/phone-integration, usability/accessibility-language, usability/software-compatibility, usability/performance-gaming, usability/security-privacy, usability/network-connectivity-v2, usability/printing-scanning, usability/storage-backup]
+    branches: [usability/paksa-release-candidate, fix/ai-privacy-layout, usability/everyday-settings, usability/favorite-settings, usability/app-store-status, usability/first-steps-guide, usability/phone-integration, usability/accessibility-language, usability/software-compatibility, usability/performance-gaming, usability/security-privacy, usability/network-connectivity-v2, usability/printing-scanning, usability/storage-backup, usability/power-battery]
 permissions:
   contents: read
 jobs:
