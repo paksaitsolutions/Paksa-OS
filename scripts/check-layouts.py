@@ -180,6 +180,19 @@ def center_compatibility_guide(window, _scope):
         dialog.close()
 
 
+def center_power_guide(window, _scope):
+    window.power_guide()
+    dialog = window.power_window
+    try:
+        settle()
+        measure(dialog, "Battery and sleep overview")
+        window.power_status.setText("External power: Connected\nPower profile: Balanced\nBattery 1: 45% charge — Charging\n  Reported capacity estimate: 82%\nBattery 2: Unknown charge — Unknown\n  Reported capacity estimate: Unknown\nKernel sleep states: light sleep, standby, suspend, hibernate\nReported sleep blockers: 2\nBattery run time and sleep/resume success: Not tested")
+        settle()
+        measure(dialog, "Battery and sleep readings")
+    finally:
+        dialog.close()
+
+
 def center_storage_guide(window, _scope):
     window.storage_guide()
     dialog = window.storage_window
@@ -267,7 +280,7 @@ AI = ["AssistantMemoryDialog", "KnowledgeLibraryDialog", "ConversationHistoryDia
       "DesktopWorkflowDialog", "TaskChecklistDialog", "SettingsDialog", "SecurityCheckDialog"]
 RULES = {"web": "filter", "allowed": [], "blocked": [], "limit": True, "minutes": 120, "weekend_minutes": 180, "weekend": [5, 6], "start": "07:00", "end": "20:30", "ask_apps": True}
 OPENERS = {
-    "center": [center_favorites, center_app_status, center_accessibility_guide, center_compatibility_guide, center_gaming_guide, center_privacy_guide, center_connectivity_guide, center_printing_guide, center_storage_guide, opener(lambda w, g: w.first_steps(), "first steps"), opener(lambda w, g: w.connect_phone(), "phone integration"),
+    "center": [center_favorites, center_app_status, center_accessibility_guide, center_compatibility_guide, center_gaming_guide, center_privacy_guide, center_connectivity_guide, center_printing_guide, center_storage_guide, center_power_guide, opener(lambda w, g: w.first_steps(), "first steps"), opener(lambda w, g: w.connect_phone(), "phone integration"),
                opener(lambda w, g: (w.results.clear(), g.update(can_protect=lambda _: [(k, True) for k in g["PROTECT"]]), w.protect()), "protect"),
                *[opener(lambda w, _g, spec=spec: center_dialog(w, *spec), spec[1] + (" live" if spec[3] else ""))
                  for spec in CENTER_DIALOGS]],
