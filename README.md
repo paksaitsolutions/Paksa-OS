@@ -26,7 +26,7 @@
 </picture>
 
 > [!IMPORTANT]
-> **Version 1.0 is in early development.** It is tested in virtual machines, but not yet on many real computers. Try it from a USB stick or in a virtual machine first, and back up your files before you install it.
+> **Paksa OS is in active development.** It is tested in virtual machines, but not yet on many real computers. Try it from a USB stick or in a virtual machine first, and back up your files before you install it.
 
 **Contents:** [What it does](#what-it-does) · [Security](#security) · [Try it](#try-it) · [Build it](#build-it) · [How it is made](#how-it-is-made) · [Current limits](#current-limits) · [Take part](#take-part) · [License](#license)
 
@@ -72,12 +72,14 @@ No system can stop every attack. What it can't do is part of the [security guide
 
 ## Try it
 
-1. **[Download the ISO](https://github.com/paksaitsolutions/Paksa-OS/releases/latest/download/paksa-1.0-amd64.iso)** (about 1.9 GB) and its [fingerprint](https://github.com/paksaitsolutions/Paksa-OS/releases/latest/download/paksa-1.0-amd64.iso.sha256), and check both the file and who built it:
+1. **[Download the ISO and matching SHA-256 file from the latest published release](https://github.com/paksaitsolutions/Paksa-OS/releases/latest)** (about 1.9 GB). Use the actual downloaded filenames, not the example below, and verify both the file and who built it:
 
    ```bash
-   sha256sum -c paksa-1.0-amd64.iso.sha256
-   gh attestation verify paksa-1.0-amd64.iso --repo paksaitsolutions/Paksa-OS
+   sha256sum -c paksa-2.0.1-amd64.iso.sha256
+   gh attestation verify paksa-2.0.1-amd64.iso --repo paksaitsolutions/Paksa-OS
    ```
+
+   New versioned CI builds are artifacts until an explicit release is published. The numbering begins at 2.0.1, increments through 2.0.9, then 3.0.0 through 3.0.9, and so on. Failed or cancelled runs consume their number; retrying the same run retains it.
 
 2. Write it to a USB stick with [balenaEtcher](https://etcher.balena.io) or [Rufus](https://rufus.ie), and start the computer from it. Your disk stays as it is.
 3. If you like it, choose **Install Paksa OS** on the desktop. [How to install](https://paksaitsolutions.github.io/Paksa-OS/Install-and-First-Boot)
