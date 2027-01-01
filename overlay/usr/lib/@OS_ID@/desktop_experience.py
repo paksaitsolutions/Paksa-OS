@@ -38,6 +38,7 @@ SECTIONS = (
         ("preferences-system", "Quick controls", "Turn Wi-Fi on or off, change speaker volume or mute audio directly in Paksa Center.", "quick-controls"),
         ("computer", "About this computer", "View your device model, processor, memory and storage without changing anything.", "device-overview"),
         ("kdeconnect", "Phone integration and file sharing", "Review phone pairing, file sharing, notification and clipboard permissions with KDE Connect.", "phone"),
+        ("network-wireless", "Network and connectivity", "Review local connection state and find existing connection controls and troubleshooting.", "connectivity-guide"),
         ("network-wireless", "Wi-Fi and networking", "Connect to a network or configure VPN connections.", ("systemsettings", "kcm_networkmanagement")),
         ("preferences-system-bluetooth", "Bluetooth", "Pair and manage wireless accessories.", ("systemsettings", "kcm_bluetooth")),
         ("printer", "Printers and scanners", "Find devices and review guided fixes in Device Doctor.", (f"{OS_ID}-jobs", "--page", "Device Doctor")),
@@ -318,3 +319,4 @@ def reboot_message(required, live=False):
     if required:
         return "A restart is required to finish an update. Save your work, then restart from the application menu. You can schedule a restart or set a reminder below."
     return "No restart is currently requested by the system. Discover can check for available updates."
+

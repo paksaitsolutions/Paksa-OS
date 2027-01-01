@@ -2,7 +2,7 @@
 name: Release candidate verification
 on:
   push:
-    branches: [usability/paksa-release-candidate, fix/ai-privacy-layout, usability/everyday-settings, usability/favorite-settings, usability/app-store-status, usability/first-steps-guide, usability/phone-integration, usability/accessibility-language, usability/software-compatibility, usability/performance-gaming, usability/security-privacy]
+    branches: [usability/paksa-release-candidate, fix/ai-privacy-layout, usability/everyday-settings, usability/favorite-settings, usability/app-store-status, usability/first-steps-guide, usability/phone-integration, usability/accessibility-language, usability/software-compatibility, usability/performance-gaming, usability/security-privacy, usability/network-connectivity-v2]
 permissions:
   contents: read
 jobs:
@@ -71,3 +71,4 @@ jobs:
           path: output/boot-${{ matrix.firmware }}/
           if-no-files-found: warn
           compression-level: 6
+

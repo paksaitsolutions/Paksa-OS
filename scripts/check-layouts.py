@@ -180,6 +180,19 @@ def center_compatibility_guide(window, _scope):
         dialog.close()
 
 
+def center_connectivity_guide(window, _scope):
+    window.connectivity_guide()
+    dialog = window.connectivity_window
+    try:
+        settle()
+        measure(dialog, "Network and connectivity guide")
+        window.connectivity_status.setText("Networking: Enabled\nWi-Fi radio: Enabled\nRadio block: Hardware blocked — review the physical switch\nWi-Fi: 0 connected / 1 detected\nEthernet: 1 connected / 1 detected\nVPN: Active connection reported\nInternet reachability: Not tested")
+        settle()
+        measure(dialog, "Local connection overview")
+    finally:
+        dialog.close()
+
+
 def center_gaming_guide(window, _scope):
     window.gaming_guide()
     dialog = window.gaming_window
@@ -227,7 +240,7 @@ AI = ["AssistantMemoryDialog", "KnowledgeLibraryDialog", "ConversationHistoryDia
       "DesktopWorkflowDialog", "TaskChecklistDialog", "SettingsDialog", "SecurityCheckDialog"]
 RULES = {"web": "filter", "allowed": [], "blocked": [], "limit": True, "minutes": 120, "weekend_minutes": 180, "weekend": [5, 6], "start": "07:00", "end": "20:30", "ask_apps": True}
 OPENERS = {
-    "center": [center_favorites, center_app_status, center_accessibility_guide, center_compatibility_guide, center_gaming_guide, center_privacy_guide, opener(lambda w, g: w.first_steps(), "first steps"), opener(lambda w, g: w.connect_phone(), "phone integration"),
+    "center": [center_favorites, center_app_status, center_accessibility_guide, center_compatibility_guide, center_gaming_guide, center_privacy_guide, center_connectivity_guide, opener(lambda w, g: w.first_steps(), "first steps"), opener(lambda w, g: w.connect_phone(), "phone integration"),
                opener(lambda w, g: (w.results.clear(), g.update(can_protect=lambda _: [(k, True) for k in g["PROTECT"]]), w.protect()), "protect"),
                *[opener(lambda w, _g, spec=spec: center_dialog(w, *spec), spec[1] + (" live" if spec[3] else ""))
                  for spec in CENTER_DIALOGS]],
@@ -258,3 +271,4 @@ def run(*_):
 start, QApplication.exec = QApplication.exec, run
 QDialog.exec = dialog
 sys.argv = [PROGRAM]; sys.path.insert(0, os.path.dirname(PROGRAM)); runpy.run_path(PROGRAM, run_name="__main__")
+

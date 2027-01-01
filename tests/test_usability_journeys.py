@@ -486,6 +486,48 @@ class WidgetJourneys(unittest.TestCase):
         self.native.startDetached.assert_not_called()
         dialog.close()
 
+    def test_connectivity_guide_search_and_explicit_routes(self):
+        from PyQt6.QtWidgets import QPushButton
+        w = self.window
+        self.search("Network and connectivity")
+        self.assertEqual(w.first_hit, "connectivity-guide")
+        QTest.keyClick(w.search, Qt.Key.Key_Return)
+        dialog = w.connectivity_window
+        self.native.startDetached.assert_not_called()
+        def button(name):
+            return next(b for b in dialog.findChildren(QPushButton) if b.accessibleName() == name)
+        button("Open: Internet and DNS troubleshooting").click()
+        self.native.startDetached.assert_called_once_with(OS_ID + "-jobs", ["--page", "Network Diagnostics"])
+        self.native.reset_mock()
+        dialog.close()
+        self.assertIsNone(w.connectivity_window)
+
+    def test_connectivity_check_is_explicit_and_missing_tools_are_disabled(self):
+        from PyQt6.QtWidgets import QPushButton, QLabel
+        w = self.window
+        self.env["LIVE"] = True
+        self.env["shutil"].which = lambda _: False
+        w.launch("connectivity-guide")
+        dialog = w.connectivity_window
+        self.assertTrue(any("Live media" in label.text() for label in dialog.findChildren(QLabel)))
+        network = next(b for b in dialog.findChildren(QPushButton) if b.accessibleName() == "Unavailable: Wi-Fi, Ethernet and VPN")
+        self.assertFalse(network.isEnabled())
+        with patch.dict(self.env, {"Task": Mock()}) as env:
+            task = env["Task"].return_value
+            env["Task"].assert_not_called()
+            w.connectivity_check.click()
+            self.assertFalse(w.connectivity_check.isEnabled())
+            callback = task.done.connect.call_args.args[0]
+            callback("Internet reachability: Not tested")
+            self.assertTrue(w.connectivity_check.isEnabled())
+            self.assertIn("Not tested", w.connectivity_status.text())
+            w.connectivity_check.click()
+            callback = task.done.connect.call_args.args[0]
+            dialog.close()
+            callback(None)
+            self.assertIsNone(w._connectivity_task)
+        self.native.startDetached.assert_not_called()
+
     def test_gaming_guide_search_and_explicit_routes(self):
         from PyQt6.QtWidgets import QPushButton
         w = self.window
@@ -928,3 +970,4 @@ class ResponsiveLayouts(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
