@@ -67,6 +67,7 @@ SECTIONS = (
         ("preferences-desktop-screensaver", "Screen locking", "Choose when your computer locks.", ("systemsettings", "kcm_screenlocker")),
     )),
     ("updates", "Updates and restart", (
+        ("system-software-update", "Update and maintenance overview", "Review local update history, restart requests and current APT configuration.", "maintenance-review"),
         ("system-software-update", "Software updates", "Check for updates and install them through Discover.", ("plasma-discover", "--mode", "update")),
         ("system-reboot", "Schedule a restart", "Select a restart time, confirm and cancel or postpone a system-wide restart.", "restart-schedule"),
         ("appointment-new", "Restart reminder", "Set a reminder for a convenient restart; this never restarts automatically.", (f"{OS_ID}-jobs", "--page", "Reminders")),

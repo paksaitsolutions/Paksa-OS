@@ -180,6 +180,19 @@ def center_compatibility_guide(window, _scope):
         dialog.close()
 
 
+def center_maintenance_guide(window, _scope):
+    window.maintenance_guide()
+    dialog = window.maintenance_window
+    try:
+        settle()
+        measure(dialog, "Update and maintenance overview")
+        window.maintenance_status.setText("Restart marker: Present — save your work and plan a restart\nPackage index refresh: Configured every 1 day(s)\nUnattended upgrades: Configured every 1 day(s)\nCurrent APT history: Read (recent portion)\nLatest transaction started: 2027-01-01 09:00:00\nLatest transaction: End not recorded\nLatest transaction: Error recorded; review Software Diagnostics\nLatest upgrade with end recorded: 2026-12-31 10:01:00 — Error recorded\nUpdate availability, security coverage and installation success: Not verified")
+        settle()
+        measure(dialog, "Update and maintenance readings")
+    finally:
+        dialog.close()
+
+
 def center_presentation_guide(window, _scope):
     window.presentation_guide()
     dialog = window.presentation_window
@@ -306,7 +319,7 @@ AI = ["AssistantMemoryDialog", "KnowledgeLibraryDialog", "ConversationHistoryDia
       "DesktopWorkflowDialog", "TaskChecklistDialog", "SettingsDialog", "SecurityCheckDialog"]
 RULES = {"web": "filter", "allowed": [], "blocked": [], "limit": True, "minutes": 120, "weekend_minutes": 180, "weekend": [5, 6], "start": "07:00", "end": "20:30", "ask_apps": True}
 OPENERS = {
-    "center": [center_favorites, center_app_status, center_accessibility_guide, center_compatibility_guide, center_gaming_guide, center_privacy_guide, center_connectivity_guide, center_printing_guide, center_storage_guide, center_power_guide, center_meeting_guide, center_presentation_guide, opener(lambda w, g: w.first_steps(), "first steps"), opener(lambda w, g: w.connect_phone(), "phone integration"),
+    "center": [center_favorites, center_app_status, center_accessibility_guide, center_compatibility_guide, center_gaming_guide, center_privacy_guide, center_connectivity_guide, center_printing_guide, center_storage_guide, center_power_guide, center_meeting_guide, center_presentation_guide, center_maintenance_guide, opener(lambda w, g: w.first_steps(), "first steps"), opener(lambda w, g: w.connect_phone(), "phone integration"),
                opener(lambda w, g: (w.results.clear(), g.update(can_protect=lambda _: [(k, True) for k in g["PROTECT"]]), w.protect()), "protect"),
                *[opener(lambda w, _g, spec=spec: center_dialog(w, *spec), spec[1] + (" live" if spec[3] else ""))
                  for spec in CENTER_DIALOGS]],

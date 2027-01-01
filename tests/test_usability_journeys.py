@@ -606,6 +606,47 @@ class WidgetJourneys(unittest.TestCase):
             self.assertIsNone(w._power_task)
         self.native.startDetached.assert_not_called()
 
+    def test_maintenance_guide_search_and_explicit_routes(self):
+        from PyQt6.QtWidgets import QPushButton
+        w = self.window
+        self.search("Update and maintenance overview")
+        self.assertEqual(w.first_hit, "maintenance-review")
+        QTest.keyClick(w.search, Qt.Key.Key_Return)
+        dialog = w.maintenance_window
+        self.native.startDetached.assert_not_called()
+        button = next(b for b in dialog.findChildren(QPushButton)
+                      if b.accessibleName() == "Open: Investigate failed installations")
+        button.click()
+        self.native.startDetached.assert_called_once_with(OS_ID + "-jobs", ["--page", "Software Diagnostics"])
+        dialog.close()
+        self.assertIsNone(w.maintenance_window)
+
+    def test_maintenance_check_is_explicit_and_live_disables_updates_and_restart(self):
+        from PyQt6.QtWidgets import QPushButton
+        w = self.window
+        self.env["LIVE"] = True
+        w.launch("maintenance-review")
+        dialog = w.maintenance_window
+        for title in ("Check and install updates", "Review automatic security updates", "Schedule a restart", "Set a restart reminder"):
+            button = next(b for b in dialog.findChildren(QPushButton)
+                          if b.accessibleName() == "After installation: " + title)
+            self.assertFalse(button.isEnabled())
+        with patch.dict(self.env, {"Task": Mock()}) as env:
+            task = env["Task"].return_value
+            env["Task"].assert_not_called()
+            w.maintenance_check.click()
+            self.assertFalse(w.maintenance_check.isEnabled())
+            callback = task.done.connect.call_args.args[0]
+            callback("Current APT history: Unavailable")
+            self.assertTrue(w.maintenance_check.isEnabled())
+            self.assertIn("Unavailable", w.maintenance_status.text())
+            w.maintenance_check.click()
+            callback = task.done.connect.call_args.args[0]
+            dialog.close()
+            callback(None)
+            self.assertIsNone(w._maintenance_task)
+        self.native.startDetached.assert_not_called()
+
     def test_storage_guide_search_and_explicit_routes(self):
         from PyQt6.QtWidgets import QPushButton
         w = self.window
