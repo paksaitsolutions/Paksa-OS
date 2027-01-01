@@ -1,60 +1,96 @@
-# Builds the ISO on GitHub's computers and puts it on the Releases page. Start it from the Actions tab, "Run workflow".
-name: Build ISO
+# Reusable build and boot verification; called only by the versioned ISO workflow.
+name: ISO build and verification
 on:
-  push:
-    branches: [performance/fast-friendly, usability/paksa-personalization, usability/paksa-device-manager, usability/paksa-recovery-center, usability/paksa-recovery-media, usability/paksa-secure-startup, usability/paksa-offline-recovery, usability/paksa-secure-reset, usability/paksa-intelligent-system-assistant, usability/paksa-desktop-file-explorer]
-  workflow_dispatch:
+  workflow_call:
     inputs:
-      release:
-        description: Put the ISO on the Releases page, where everyone can download it (main only)
-        type: boolean
-        default: true
+      build_number:
+        description: Run number of the single version-allocating workflow
+        required: true
+        type: number
+    outputs:
+      version:
+        description: The exact ISO version used by the build and boot jobs
+        value: ${{ jobs.iso.outputs.version }}
 permissions:
   contents: read
-  id-token: write       # these two let GitHub sign a statement of where the ISO was built
-  attestations: write
 jobs:
   iso:
     runs-on: ubuntu-24.04
     timeout-minutes: 150
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
-      - name: Free disk space
-        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
-      - name: Install regression test dependencies
-        run: sudo apt-get update -q && sudo apt-get install -y -q python3-yaml python3-cryptography python3-pypdf python3-openpyxl python3-docx restic python3-pyqt6
-      - name: Regression tests before ISO build
+      - name: Allocate immutable ISO version for this run
+        id: version
+        env:
+          BUILD_NUMBER: ${{ inputs.build_number }}
         run: |
-          python3 -c 'from PyQt6.QtWidgets import QApplication'
-          PYTHONDONTWRITEBYTECODE=1 QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests -v
-      - run: sudo ./build.sh
-      - name: Verify ISO checksum and boot structure
+          version=$(python3 scripts/iso_version.py "$BUILD_NUMBER")
+          printf 'PAKSA_BUILD_VERSION=%s\n' "$version" >> "$GITHUB_ENV"
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+          printf 'Building Paksa OS %s\n' "$version"
+      - name: Free disk space and prepare evidence
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+          mkdir -p output/rc
+      - name: Install test dependencies
+        run: sudo apt-get update -q && sudo apt-get install -y -q python3-yaml python3-cryptography python3-pypdf python3-openpyxl python3-docx restic python3-pyqt6
+      - name: Full regression and candidate evidence tests
+        run: PAKSA_REQUIRE_QT=1 PYTHONDONTWRITEBYTECODE=1 QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests -v
+      - name: Build and test the installed ISO payload
+        run: sudo env PAKSA_BUILD_VERSION="$PAKSA_BUILD_VERSION" ./build.sh
+      - name: Verify checksum and firmware boot structure
         run: scripts/verify-iso.sh
+      - name: Bind human test template to the versioned artifact
+        run: |
+          source config/os.conf
+          test "$OS_VERSION" = "$PAKSA_BUILD_VERSION"
+          python3 scripts/rc_validation.py create --iso "output/$OS_ID-$OS_VERSION-amd64.iso" --commit "$GITHUB_SHA" --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --output output/rc/candidate.json
+          python3 scripts/rc_validation.py template --candidate output/rc/candidate.json --output output/rc/validation-template.json
       - uses: actions/upload-artifact@v7
         with:
           name: iso
           path: output/
           compression-level: 0
-      # After the upload, so a problem here can't lose the build.
+          if-no-files-found: error
       - uses: actions/attest-build-provenance@v4
         with:
           subject-path: output/*.iso
-  # Separate, so that the computer that builds can't change the project.
-  release:
+  boot-capture:
     needs: iso
-    if: inputs.release && github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        firmware: [bios, uefi]
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 35
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           name: iso
-          path: iso
-      - run: |
-          source config/os.conf
-          scripts/release.sh iso "v$OS_VERSION-$(date -u +%Y%m%d).$GITHUB_RUN_NUMBER" "$GITHUB_SHA"
+          path: output
+      - name: Install QEMU and firmware
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends qemu-system-x86 qemu-utils ovmf seabios
+      - name: Capture actual ISO boot screens (requires human review)
         env:
-          GH_TOKEN: ${{ github.token }}
+          FIRMWARE: ${{ matrix.firmware }}
+          PAKSA_BUILD_VERSION: ${{ needs.iso.outputs.version }}
+        run: |
+          source config/os.conf
+          test "$OS_VERSION" = "$PAKSA_BUILD_VERSION"
+          python3 scripts/rc_vm.py capture --firmware "$FIRMWARE" --acceleration tcg --seconds 30,120,360,600,900 --iso "output/$OS_ID-$OS_VERSION-amd64.iso" --candidate output/rc/candidate.json --evidence "output/boot-$FIRMWARE"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: boot-evidence-${{ matrix.firmware }}
+          path: output/boot-${{ matrix.firmware }}/
+          if-no-files-found: warn
+          compression-level: 6
