@@ -102,6 +102,7 @@ THINGS = [
     ("spectacle", "Take a screenshot", "screenshot screen picture capture record video print", "Press the Print key. Spectacle also records the screen.", ["spectacle"]),
     ("accessories-calculator", "Calculator", "calculate sum maths percent", "KCalc is the calculator.", ["kcalc"]),
     # --- Speed and problems ---
+    ("tools-report-bug", "System health and diagnostics", "health overview diagnostic report computer status", "Review cached Center results and choose existing troubleshooting tools.", "health-review"),
     ("tools-report-bug", "Check and repair", "computer pc laptop problem broken error fix repair not working troubleshoot diagnose health slow", "Center → Repair checks twelve parts of the computer and shows a repair button next to each problem.", "repair"),
     ("utilities-system-monitor", "What makes the computer busy", "task manager slow memory cpu close program hangs frozen processes kill", "System Monitor shows which program uses the most. Windows key + Esc or Ctrl + Alt + Esc closes one that hangs.", ["plasma-systemmonitor"]),
     ("battery", "Battery and sleep overview", "battery health charge power profile sleep resume laptop charger power center", "Review local battery, charger and sleep readings without making changes.", "power-review"),
