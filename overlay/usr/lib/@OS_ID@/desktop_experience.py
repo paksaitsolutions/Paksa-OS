@@ -86,6 +86,7 @@ SECTIONS = (
         ("configure", "Check and repair", "Diagnose problems and review supported repairs.", "repair"),
     )),
     ("assistance", "Help and assistance", (
+        ("tools-report-bug", "System health and diagnostics", "Review selected system checks and choose existing diagnostic tools.", "health-review"),
         ("paksa-ai", "Ask Paksa AI", "Local help works without cloud sign-in; supported changes require approval.", ("/usr/bin/python3", "/usr/lib/paksa-ai/paksa_ai.py")),
         ("office-calendar", "Daily Jobs", "Configure optional chores, reminders and automations.", (f"{OS_ID}-jobs",)),
         ("preferences-system", "All system settings", "Open the full KDE System Settings for advanced options.", ("systemsettings",)),
