@@ -115,8 +115,13 @@ def _read_sysfs(path):
         return ""
 
 
+def print_service_state():
+    """Local CUPS system service status only; never discover printers or print."""
+    return _service("cups.service")
+
+
 def _printers():
-    service = _service("cups.service")
+    service = print_service_state()
     scheduler = _run(["lpstat", "-r"], timeout=5)
     queues = _run(["lpstat", "-p", "-d"], timeout=6)
     queue_detail = _run(["lpstat", "-p", "-l"], timeout=6)

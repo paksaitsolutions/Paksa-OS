@@ -180,6 +180,20 @@ def center_compatibility_guide(window, _scope):
         dialog.close()
 
 
+def center_printing_guide(window, _scope):
+    window.printing_guide()
+    dialog = window.printing_window
+    try:
+        settle()
+        measure(dialog, "Printing and scanning guide")
+        window.printing_choice.setCurrentIndex(window.printing_choice.findData("repair"))
+        window.printing_status.setText("Local print service: Inactive\nPrinter settings launcher: Found\nScanning app launcher: Not found\nPDF tools launcher: Found\nDevice Doctor launcher: Found\nPrinter, queue and scanner readiness: Not tested")
+        settle()
+        measure(dialog, "Printing and scanning readiness")
+    finally:
+        dialog.close()
+
+
 def center_connectivity_guide(window, _scope):
     window.connectivity_guide()
     dialog = window.connectivity_window
@@ -240,7 +254,7 @@ AI = ["AssistantMemoryDialog", "KnowledgeLibraryDialog", "ConversationHistoryDia
       "DesktopWorkflowDialog", "TaskChecklistDialog", "SettingsDialog", "SecurityCheckDialog"]
 RULES = {"web": "filter", "allowed": [], "blocked": [], "limit": True, "minutes": 120, "weekend_minutes": 180, "weekend": [5, 6], "start": "07:00", "end": "20:30", "ask_apps": True}
 OPENERS = {
-    "center": [center_favorites, center_app_status, center_accessibility_guide, center_compatibility_guide, center_gaming_guide, center_privacy_guide, center_connectivity_guide, opener(lambda w, g: w.first_steps(), "first steps"), opener(lambda w, g: w.connect_phone(), "phone integration"),
+    "center": [center_favorites, center_app_status, center_accessibility_guide, center_compatibility_guide, center_gaming_guide, center_privacy_guide, center_connectivity_guide, center_printing_guide, opener(lambda w, g: w.first_steps(), "first steps"), opener(lambda w, g: w.connect_phone(), "phone integration"),
                opener(lambda w, g: (w.results.clear(), g.update(can_protect=lambda _: [(k, True) for k in g["PROTECT"]]), w.protect()), "protect"),
                *[opener(lambda w, _g, spec=spec: center_dialog(w, *spec), spec[1] + (" live" if spec[3] else ""))
                  for spec in CENTER_DIALOGS]],

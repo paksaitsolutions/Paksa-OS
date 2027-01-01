@@ -684,6 +684,8 @@ class Center(QWidget):
             return
         if command == "privacy-review":
             return self.privacy_guide()
+        if command == "printing-guide":
+            return self.printing_guide()
         if command == "connectivity-guide":
             return self.connectivity_guide()
         if command == "gaming-guide":
@@ -1184,6 +1186,78 @@ class Center(QWidget):
             result = self.results.get(CHECKS.index(check)) if check in CHECKS else None
             lines.append(label + ": " + (result[1] if result else "Not checked"))
         self.privacy_status.setText("\n".join(lines))
+
+    def printing_guide(self):
+        """Guide users to native printing/scanning tools without automatic discovery."""
+        from printing_guide import TASKS, task_for, available_action
+        active = getattr(self, "printing_window", None)
+        if active is not None:
+            active.raise_(); active.activateWindow(); return
+        w = self.printing_window = QDialog(self)
+        w.setWindowTitle("Printing and scanning")
+        w.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        outer = QVBoxLayout(w)
+        inner = self.sheet(); box = QVBoxLayout(inner); box.setContentsMargins(12, 8, 12, 8); box.setSpacing(10)
+        outer.addWidget(self.scrolling(inner), 1)
+        box.addWidget(self.heading("Print, scan and manage documents"))
+        box.addWidget(self.about("Choose what you want to do. This guide will not discover devices, print, scan, open documents or change settings automatically."))
+        if LIVE:
+            box.addWidget(self.about("Live media printer settings and saved scans may not survive restart. Save important files to a trusted location."))
+        self.printing_choice = choice = QComboBox()
+        choice.setAccessibleName("Printing and scanning task")
+        for key, title, *_ in TASKS: choice.addItem(title, key)
+        box.addWidget(choice)
+        self.printing_detail = detail = self.about(""); state = self.about("")
+        box.addWidget(detail); box.addWidget(state)
+        self.printing_open = launch = QPushButton("Open")
+        box.addWidget(launch)
+
+        def show_choice(*_):
+            row = task_for(choice.currentData())
+            action = available_action(choice.currentData(), shutil.which)
+            if row is None:
+                launch.setEnabled(False); return
+            detail.setText(row[2])
+            state.setText("Open the existing tool to continue." if action else "The required launcher is not currently found.")
+            launch.setText(row[4] if action else "Unavailable")
+            launch.setAccessibleName(row[4] if action else "Unavailable: " + row[1])
+            launch.setEnabled(action is not None)
+
+        def use_tool(*_):
+            action = available_action(choice.currentData(), shutil.which)
+            if action is not None: self.launch(list(action) if isinstance(action, tuple) else action)
+        choice.currentIndexChanged.connect(show_choice)
+        launch.clicked.connect(use_tool); show_choice()
+
+        box.addWidget(self.heading("Check local tools"))
+        self.printing_status = status = self.about("Local readiness not checked.")
+        status.setTextFormat(Qt.TextFormat.PlainText); box.addWidget(status)
+        self.printing_check = check = QPushButton("Check local print service and tools")
+        check.clicked.connect(self.check_printing); box.addWidget(check)
+        if getattr(self, "_printing_task", None) is not None:
+            status.setText("Checking local tools…"); check.setEnabled(False)
+        box.addWidget(self.about("A running service or available launcher does not prove that a printer or scanner works. Use Device Doctor and a test page or preview to confirm."))
+        box.addStretch(1)
+        close = QPushButton("Close"); close.clicked.connect(w.close); outer.addWidget(close)
+        w.finished.connect(lambda *_: setattr(self, "printing_window", None))
+        screen = self.screen().availableSize()
+        w.resize(min(700, screen.width() - 32), min(700, screen.height() - 56)); w.show()
+
+    def check_printing(self):
+        from printing_guide import readiness_report
+        if getattr(self, "_printing_task", None) is not None or getattr(self, "printing_window", None) is None:
+            return
+        self.printing_status.setText("Checking local tools…")
+        self.printing_check.setEnabled(False)
+
+        def known(result):
+            task = self._printing_task
+            task.wait(); self._printing_task = None; task.deleteLater()
+            if getattr(self, "printing_window", None) is not None:
+                self.printing_status.setText(result or "Local readiness unavailable.")
+                self.printing_check.setEnabled(True)
+        self._printing_task = Task(readiness_report, self)
+        self._printing_task.done.connect(known); self._printing_task.start()
 
     def connectivity_guide(self):
         """Local-only overview and explicit native routes."""

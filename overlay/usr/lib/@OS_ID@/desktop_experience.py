@@ -41,6 +41,7 @@ SECTIONS = (
         ("network-wireless", "Network and connectivity", "Review local connection state and find existing connection controls and troubleshooting.", "connectivity-guide"),
         ("network-wireless", "Wi-Fi and networking", "Connect to a network or configure VPN connections.", ("systemsettings", "kcm_networkmanagement")),
         ("preferences-system-bluetooth", "Bluetooth", "Pair and manage wireless accessories.", ("systemsettings", "kcm_bluetooth")),
+        ("printer", "Printing and scanning", "Choose printer setup, print jobs, scanning, PDF tools and diagnostics.", "printing-guide"),
         ("printer", "Printers and scanners", "Find devices and review guided fixes in Device Doctor.", (f"{OS_ID}-jobs", "--page", "Device Doctor")),
         ("audio-volume-high", "Sound and microphone", "Choose and test input and output devices.", ("systemsettings", "kcm_pulseaudio")),
         ("computer", "Intelligent Device Manager", "Review existing device binding, recommended driver packages and firmware inventory.", (f"{OS_ID}-jobs", "--page", "Intelligent Device Manager")),

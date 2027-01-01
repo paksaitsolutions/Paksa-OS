@@ -486,6 +486,47 @@ class WidgetJourneys(unittest.TestCase):
         self.native.startDetached.assert_not_called()
         dialog.close()
 
+    def test_printing_guide_search_and_explicit_routes(self):
+        w = self.window
+        self.search("Printing and scanning")
+        self.assertEqual(w.first_hit, "printing-guide")
+        QTest.keyClick(w.search, Qt.Key.Key_Return)
+        dialog = w.printing_window
+        self.native.startDetached.assert_not_called()
+        w.printing_choice.setCurrentIndex(w.printing_choice.findData("scan"))
+        self.native.startDetached.assert_not_called()
+        w.printing_open.click()
+        self.native.startDetached.assert_called_once_with("skanlite", [])
+        self.native.reset_mock()
+        w.printing_choice.setCurrentIndex(w.printing_choice.findData("repair"))
+        w.printing_open.click()
+        self.native.startDetached.assert_called_once_with(OS_ID + "-jobs", ["--page", "Device Doctor"])
+        dialog.close()
+        self.assertIsNone(w.printing_window)
+
+    def test_printing_readiness_explicit_and_missing_tool(self):
+        w = self.window
+        self.env["shutil"].which = lambda _: False
+        w.launch("printing-guide")
+        dialog = w.printing_window
+        w.printing_choice.setCurrentIndex(w.printing_choice.findData("scan"))
+        self.assertFalse(w.printing_open.isEnabled())
+        with patch.dict(self.env, {"Task": Mock()}) as env:
+            task = env["Task"].return_value
+            env["Task"].assert_not_called()
+            w.printing_check.click()
+            self.assertFalse(w.printing_check.isEnabled())
+            callback = task.done.connect.call_args.args[0]
+            callback("Printer, queue and scanner readiness: Not tested")
+            self.assertTrue(w.printing_check.isEnabled())
+            self.assertIn("Not tested", w.printing_status.text())
+            w.printing_check.click()
+            callback = task.done.connect.call_args.args[0]
+            dialog.close()
+            callback(None)
+            self.assertIsNone(w._printing_task)
+        self.native.startDetached.assert_not_called()
+
     def test_connectivity_guide_search_and_explicit_routes(self):
         from PyQt6.QtWidgets import QPushButton
         w = self.window
