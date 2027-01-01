@@ -194,6 +194,19 @@ def center_health_guide(window, _scope):
         dialog.close()
 
 
+def center_identity_guide(window, _scope):
+    window.identity_guide()
+    dialog = window.identity_window
+    try:
+        settle()
+        measure(dialog, "Accounts and identity overview")
+        window.identity_status.setText("Current process: Non-root process\nLocal sudo group: Not reported in current process groups\nCompany login record: Present\nManaged policy record: Unavailable\nFamily configuration record: Not found\nAdministrator authorization, sign-in success and policy enforcement: Not verified")
+        settle()
+        measure(dialog, "Accounts and identity readings")
+    finally:
+        dialog.close()
+
+
 def center_maintenance_guide(window, _scope):
     window.maintenance_guide()
     dialog = window.maintenance_window
@@ -333,7 +346,7 @@ AI = ["AssistantMemoryDialog", "KnowledgeLibraryDialog", "ConversationHistoryDia
       "DesktopWorkflowDialog", "TaskChecklistDialog", "SettingsDialog", "SecurityCheckDialog"]
 RULES = {"web": "filter", "allowed": [], "blocked": [], "limit": True, "minutes": 120, "weekend_minutes": 180, "weekend": [5, 6], "start": "07:00", "end": "20:30", "ask_apps": True}
 OPENERS = {
-    "center": [center_favorites, center_app_status, center_accessibility_guide, center_compatibility_guide, center_gaming_guide, center_privacy_guide, center_connectivity_guide, center_printing_guide, center_storage_guide, center_power_guide, center_meeting_guide, center_presentation_guide, center_maintenance_guide, center_health_guide, opener(lambda w, g: w.first_steps(), "first steps"), opener(lambda w, g: w.connect_phone(), "phone integration"),
+    "center": [center_favorites, center_app_status, center_accessibility_guide, center_compatibility_guide, center_gaming_guide, center_privacy_guide, center_connectivity_guide, center_printing_guide, center_storage_guide, center_power_guide, center_meeting_guide, center_presentation_guide, center_maintenance_guide, center_health_guide, center_identity_guide, opener(lambda w, g: w.first_steps(), "first steps"), opener(lambda w, g: w.connect_phone(), "phone integration"),
                opener(lambda w, g: (w.results.clear(), g.update(can_protect=lambda _: [(k, True) for k in g["PROTECT"]]), w.protect()), "protect"),
                *[opener(lambda w, _g, spec=spec: center_dialog(w, *spec), spec[1] + (" live" if spec[3] else ""))
                  for spec in CENTER_DIALOGS]],
