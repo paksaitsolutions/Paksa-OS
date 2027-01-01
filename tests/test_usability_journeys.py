@@ -486,6 +486,46 @@ class WidgetJourneys(unittest.TestCase):
         self.native.startDetached.assert_not_called()
         dialog.close()
 
+    def test_meeting_guide_search_and_explicit_routes(self):
+        from PyQt6.QtWidgets import QPushButton
+        w = self.window
+        self.search("Audio and meeting readiness")
+        self.assertEqual(w.first_hit, "meeting-review")
+        QTest.keyClick(w.search, Qt.Key.Key_Return)
+        dialog = w.meeting_window
+        self.native.startDetached.assert_not_called()
+        button = next(b for b in dialog.findChildren(QPushButton)
+                      if b.accessibleName() == "Open: Audio diagnostics")
+        button.click()
+        self.native.startDetached.assert_called_once_with(OS_ID + "-jobs", ["--page", "Audio Diagnostics"])
+        dialog.close()
+        self.assertIsNone(w.meeting_window)
+
+    def test_meeting_check_is_explicit_and_unavailable_routes_disabled(self):
+        from PyQt6.QtWidgets import QPushButton
+        w = self.window
+        self.env["shutil"].which = lambda _: False
+        w.launch("meeting-review")
+        dialog = w.meeting_window
+        button = next(b for b in dialog.findChildren(QPushButton)
+                      if b.accessibleName() == "Unavailable: Sound settings")
+        self.assertFalse(button.isEnabled())
+        with patch.dict(self.env, {"Task": Mock()}) as env:
+            task = env["Task"].return_value
+            env["Task"].assert_not_called()
+            w.meeting_check.click()
+            self.assertFalse(w.meeting_check.isEnabled())
+            callback = task.done.connect.call_args.args[0]
+            callback("Sound playback, recording, camera and call quality: Not tested")
+            self.assertTrue(w.meeting_check.isEnabled())
+            self.assertIn("Not tested", w.meeting_status.text())
+            w.meeting_check.click()
+            callback = task.done.connect.call_args.args[0]
+            dialog.close()
+            callback(None)
+            self.assertIsNone(w._meeting_task)
+        self.native.startDetached.assert_not_called()
+
     def test_power_guide_search_and_explicit_routes(self):
         from PyQt6.QtWidgets import QPushButton
         w = self.window
