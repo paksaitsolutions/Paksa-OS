@@ -42,19 +42,20 @@ class IsoVersionTests(unittest.TestCase):
 
     def test_workflows_have_one_counter_and_share_version(self):
         import yaml
-        caller = yaml.safe_load((ROOT / ".github/workflows/versioned-iso.yml").read_text())
         build = yaml.safe_load((ROOT / ".github/workflows/build.yml").read_text())
         def triggers(document):
             return document.get("on", document.get(True))
-        self.assertIn("workflow_call", triggers(build))
-        self.assertNotIn("push", triggers(build))
-        self.assertFalse(triggers(caller)["workflow_dispatch"]["inputs"]["release"]["default"])
-        self.assertEqual(caller["jobs"]["verification"]["with"]["build_number"], "${{ github.run_number }}")
-        self.assertIn("workflow_dispatch", caller["jobs"]["release"]["if"])
+        self.assertIn("push", triggers(build))
+        self.assertNotIn("workflow_call", triggers(build))
+        self.assertFalse(triggers(build)["workflow_dispatch"]["inputs"]["release"]["default"])
+        self.assertIn("workflow_dispatch", build["jobs"]["release"]["if"])
+        self.assertEqual(build["jobs"]["release"]["needs"], ["iso", "boot-capture"])
         self.assertEqual(build["jobs"]["boot-capture"]["needs"], "iso")
         self.assertEqual(build["jobs"]["iso"]["outputs"]["version"], "${{ steps.version.outputs.version }}")
         steps = "\n".join(str(step) for step in build["jobs"]["iso"]["steps"])
         self.assertIn('sudo env PAKSA_BUILD_VERSION="$PAKSA_BUILD_VERSION" ./build.sh', steps)
+        self.assertIn("GITHUB_RUN_NUMBER - 27", steps)
         self.assertIn("scripts/verify-iso.sh", steps)
         self.assertIn("actions/attest-build-provenance", steps)
         self.assertFalse((ROOT / ".github/workflows/release-candidate.yml").exists())
+        self.assertFalse((ROOT / ".github/workflows/versioned-iso.yml").exists())
