@@ -32,6 +32,7 @@ SECTIONS = (
         ("folder-favorites", "File Explorer Quick Access", "Open your configured personal folders and existing file tools.", "file-quick-access"),
         ("system-file-manager", "File Explorer", "Browse folders, search, preview files and use tabs in Dolphin.", ("dolphin",)),
         ("edit-delete", "Recycle bin (Trash)", "Review deleted files or restore them.", ("dolphin", "trash:/")),
+        ("drive-harddisk", "Storage and backup", "Review free space, existing file tools and personal-file protection.", "storage-review"),
         ("drive-harddisk", "Storage usage", "Find large files and duplicates before removing anything.", (f"{OS_ID}-jobs", "--page", "Storage Analyzer")),
     )),
     ("network", "Network and devices", (

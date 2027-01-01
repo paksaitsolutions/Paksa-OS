@@ -684,6 +684,8 @@ class Center(QWidget):
             return
         if command == "privacy-review":
             return self.privacy_guide()
+        if command == "storage-review":
+            return self.storage_guide()
         if command == "printing-guide":
             return self.printing_guide()
         if command == "connectivity-guide":
@@ -1186,6 +1188,62 @@ class Center(QWidget):
             result = self.results.get(CHECKS.index(check)) if check in CHECKS else None
             lines.append(label + ": " + (result[1] if result else "Not checked"))
         self.privacy_status.setText("\n".join(lines))
+
+    def storage_guide(self):
+        """Review free space and existing personal-file protection tools."""
+        from storage_review import ACTIONS, available_action
+        active = getattr(self, "storage_window", None)
+        if active is not None:
+            active.raise_(); active.activateWindow(); return
+        w = self.storage_window = QDialog(self)
+        w.setWindowTitle("Storage and backup")
+        w.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        outer = QVBoxLayout(w)
+        inner = self.sheet(); box = QVBoxLayout(inner); box.setContentsMargins(12, 8, 12, 8); box.setSpacing(10)
+        outer.addWidget(self.scrolling(inner), 1)
+        box.addWidget(self.heading("Review space and protect your files"))
+        box.addWidget(self.about("Check the free space of the current system and personal-files filesystems. This guide does not scan folders, delete files, change disks or start a backup."))
+        if LIVE:
+            box.addWidget(self.about("Live media capacity may describe temporary storage, not the installed system. Backup and system snapshots are available after installation."))
+        self.storage_status = status = self.about("Filesystem capacity not checked.")
+        status.setTextFormat(Qt.TextFormat.PlainText); box.addWidget(status)
+        self.storage_check = check = QPushButton("Check available space")
+        check.clicked.connect(self.check_storage_capacity); box.addWidget(check)
+        if getattr(self, "_storage_task", None) is not None:
+            status.setText("Checking available space…"); check.setEnabled(False)
+        box.addWidget(self.heading("Choose what to do"))
+        for title, detail, action, installed_only in ACTIONS:
+            box.addWidget(self.heading(title)); box.addWidget(self.about(detail))
+            enabled = available_action(action, installed_only, LIVE, shutil.which) is not None
+            label = "Open" if enabled else "After installation" if LIVE and installed_only else "Unavailable"
+            button = QPushButton(label); button.setEnabled(enabled)
+            button.setAccessibleName(label + ": " + title)
+            def go(_checked=False, action=action, installed_only=installed_only):
+                route = available_action(action, installed_only, LIVE, shutil.which)
+                if route is not None: self.launch(list(route) if isinstance(route, tuple) else route)
+            button.clicked.connect(go); box.addWidget(button)
+        box.addWidget(self.about("Free space does not establish disk health, backup completeness or restore success. Keep an independent backup and test recovery with nonessential files."))
+        box.addStretch(1)
+        close = QPushButton("Close"); close.clicked.connect(w.close); outer.addWidget(close)
+        w.finished.connect(lambda *_: setattr(self, "storage_window", None))
+        screen = self.screen().availableSize()
+        w.resize(min(700, screen.width() - 32), min(700, screen.height() - 56)); w.show()
+
+    def check_storage_capacity(self):
+        from storage_review import capacity_report
+        if getattr(self, "_storage_task", None) is not None or getattr(self, "storage_window", None) is None:
+            return
+        self.storage_status.setText("Checking available space…")
+        self.storage_check.setEnabled(False)
+
+        def known(result):
+            task = self._storage_task
+            task.wait(); self._storage_task = None; task.deleteLater()
+            if getattr(self, "storage_window", None) is not None:
+                self.storage_status.setText(result or "Filesystem capacity unavailable.")
+                self.storage_check.setEnabled(True)
+        self._storage_task = Task(capacity_report, self)
+        self._storage_task.done.connect(known); self._storage_task.start()
 
     def printing_guide(self):
         """Guide users to native printing/scanning tools without automatic discovery."""
