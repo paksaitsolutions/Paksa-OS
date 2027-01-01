@@ -13,6 +13,7 @@ SECTIONS = (
         ("preferences-desktop", "Desktop guide", "Find apps, manage taskbar pins, arrange windows and review keyboard shortcuts.", "desktop-guide"),
         ("preferences-desktop-display", "Display and accessibility", "Change Paksa colors and supported backlight brightness; open font, scaling and screen-reader tools.", "display-controls"),
         ("preferences-desktop-theme-global", "Appearance", "Choose a full desktop theme, including layout and other settings.", ("systemsettings", "kcm_lookandfeel")),
+        ("video-display", "Projectors and multiple screens", "Check reported outputs and find display setup and presentation privacy options.", "presentation-review"),
         ("preferences-desktop-display", "Display and scaling", "Arrange screens and adjust resolution and scale.", ("systemsettings", "kcm_kscreen")),
         ("preferences-desktop-keyboard-shortcuts", "Keyboard shortcuts", "Review or customize familiar shortcuts.", ("systemsettings", "kcm_keys")),
         ("preferences-desktop-accessibility", "Accessibility and language guide", "Find reading, typing and accessibility options in English or Urdu.", "accessibility-guide"),
