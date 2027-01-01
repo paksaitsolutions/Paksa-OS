@@ -1,8 +1,8 @@
-# Single ISO version sequence; prior Build ISO runs 1–27 predate this sequence.
+# Single ISO version sequence; pre-sequence Build ISO runs 1–30 predate this sequence.
 name: Build ISO
 on:
   push:
-    branches: [main]
+    branches: [main, usability/system-health]
   workflow_dispatch:
     inputs:
       release:
@@ -26,7 +26,7 @@ jobs:
       - name: Allocate immutable ISO version for this run
         id: version
         run: |
-          version=$(python3 scripts/iso_version.py "$((GITHUB_RUN_NUMBER - 27))")
+          version=$(python3 scripts/iso_version.py "$((GITHUB_RUN_NUMBER - 30))")
           printf 'PAKSA_BUILD_VERSION=%s\n' "$version" >> "$GITHUB_ENV"
           printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
           printf 'Building Paksa OS %s\n' "$version"
