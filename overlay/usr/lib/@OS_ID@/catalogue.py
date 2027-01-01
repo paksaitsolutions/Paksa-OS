@@ -72,6 +72,7 @@ THINGS = [
     ("preferences-desktop", "App permissions", "flatpak permission access files camera allow app", "System Settings → App Permissions: what each Flatpak app may reach.", _settings("kcm_app-permissions")),
     # --- Devices ---
     ("preferences-system", "Quick controls", "quick toggle radio mute speaker level", "Center → Settings → Network and devices opens direct Wi-Fi and sound controls.", "quick-controls"),
+    ("printer", "Printing and scanning", "printing scanning documents printer scanner print center scan center", "Choose a printer, manage jobs, scan or process PDF files through existing tools.", "printing-guide"),
     ("printer", "Add a printer", "printer print queue paper cancel printing", "System Settings → Printers: turn the printer on and choose “Add”. Most printers need no driver.", _settings("kcm_printer_manager")),
     ("kdeconnect", "Connect your phone", "phone android iphone photos share kde connect sms", "Review phone permissions and native pairing, then share files, photos and notifications with KDE Connect.", "phone"),
     ("preferences-system-bluetooth", "Bluetooth", "headphones headset mouse pair wireless device", "System Settings → Bluetooth: put the device in pairing mode, then choose “Add”.", _settings("kcm_bluetooth")),
