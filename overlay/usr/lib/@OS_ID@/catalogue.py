@@ -75,6 +75,7 @@ THINGS = [
     ("printer", "Add a printer", "printer print queue paper cancel printing", "System Settings → Printers: turn the printer on and choose “Add”. Most printers need no driver.", _settings("kcm_printer_manager")),
     ("kdeconnect", "Connect your phone", "phone android iphone photos share kde connect sms", "Review phone permissions and native pairing, then share files, photos and notifications with KDE Connect.", "phone"),
     ("preferences-system-bluetooth", "Bluetooth", "headphones headset mouse pair wireless device", "System Settings → Bluetooth: put the device in pairing mode, then choose “Add”.", _settings("kcm_bluetooth")),
+    ("network-wireless", "Network and connectivity", "connectivity center connection status hotspot proxy local connection", "Check local connection state and find existing native network controls. No internet probes or settings changes in this overview.", "connectivity-guide"),
     ("network-wireless", "Wi-Fi and network", "wifi internet network password cable vpn connection ethernet", "Click the network icon at the bottom right to choose a Wi-Fi. System Settings → Wi-Fi & Networking shows passwords and VPN.", _settings("kcm_networkmanagement")),
     ("audio-volume-high", "Sound", "speaker microphone volume audio headphones output input loud", "System Settings → Sound: choose the speakers and microphone, and test them.", _settings("kcm_pulseaudio")),
     ("video-display", "Screen brightness", "backlight dim brighter display brightness", "Center → Display and accessibility adjusts detected backlights; external monitors may not support this control.", "display-controls"),
@@ -189,3 +190,4 @@ def shown_first(question):
     if not best: return None
     known = words(best[1]) + words(best[2]); fits = sum(_score(t, words(best[1]), words(best[2]), []) >= 3 for t in tokens)
     return best if known and fits * 3 >= len(tokens) * 2 else None
+
