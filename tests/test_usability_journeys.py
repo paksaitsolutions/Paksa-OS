@@ -486,6 +486,46 @@ class WidgetJourneys(unittest.TestCase):
         self.native.startDetached.assert_not_called()
         dialog.close()
 
+    def test_presentation_guide_search_and_explicit_routes(self):
+        from PyQt6.QtWidgets import QPushButton
+        w = self.window
+        self.search("Projectors and multiple screens")
+        self.assertEqual(w.first_hit, "presentation-review")
+        QTest.keyClick(w.search, Qt.Key.Key_Return)
+        dialog = w.presentation_window
+        self.native.startDetached.assert_not_called()
+        button = next(b for b in dialog.findChildren(QPushButton)
+                      if b.accessibleName() == "Open: Troubleshoot a missing screen")
+        button.click()
+        self.native.startDetached.assert_called_once_with(OS_ID + "-jobs", ["--page", "Display Diagnostics"])
+        dialog.close()
+        self.assertIsNone(w.presentation_window)
+
+    def test_presentation_check_is_explicit_and_unavailable_routes_disabled(self):
+        from PyQt6.QtWidgets import QPushButton
+        w = self.window
+        self.env["shutil"].which = lambda _: False
+        w.launch("presentation-review")
+        dialog = w.presentation_window
+        button = next(b for b in dialog.findChildren(QPushButton)
+                      if b.accessibleName() == "Unavailable: Arrange or mirror screens")
+        self.assertFalse(button.isEnabled())
+        with patch.dict(self.env, {"Task": Mock()}) as env:
+            task = env["Task"].return_value
+            env["Task"].assert_not_called()
+            w.presentation_check.click()
+            self.assertFalse(w.presentation_check.isEnabled())
+            callback = task.done.connect.call_args.args[0]
+            callback("Mirroring, visible image, scaling and projector privacy: Not verified")
+            self.assertTrue(w.presentation_check.isEnabled())
+            self.assertIn("Not verified", w.presentation_status.text())
+            w.presentation_check.click()
+            callback = task.done.connect.call_args.args[0]
+            dialog.close()
+            callback(None)
+            self.assertIsNone(w._presentation_task)
+        self.native.startDetached.assert_not_called()
+
     def test_meeting_guide_search_and_explicit_routes(self):
         from PyQt6.QtWidgets import QPushButton
         w = self.window
