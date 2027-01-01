@@ -278,3 +278,8 @@ Center → Settings → Files and storage → Storage and backup (also searchabl
 ## Phase 22 — Battery and Sleep Overview
 
 Center → Settings → Battery and sleep overview (also searchable) reuses the existing power and sleep diagnostics on explicit request. It reports available charger, power profile, battery charge and reported full/design capacity estimates, kernel sleep states and reported blockers without exposing device or app identifiers or changing settings. Fixed shortcuts open native power settings, Battery & Power diagnostics, display controls and performance guidance. Missing readings remain unknown; an advertised sleep state is not proof of successful suspend/resume, and estimates are not a battery safety or runtime certification. Includes local model, Qt navigation, and responsive initial/result layout regressions.
+
+
+## Phase 23 — Audio and Meeting Readiness Center
+
+Center → Settings → Audio and meeting readiness (also searchable) reuses the existing bounded audio diagnostics on explicit request. It reports the audio-control service, counts of input/output devices, default route presence, and available volume/mute readings without showing device identifiers. It never records, plays sound, probes cameras, joins a meeting or changes settings. The fixed routes open native sound and Bluetooth settings, Audio Diagnostics, Flatpak permissions, privacy and network reviews. A mute flag or device listing does not prove privacy, working hardware or call quality. Native playback, microphone tests, camera access and real meeting quality require user and hardware validation. Includes model, Qt navigation and responsive initial/result layout regressions.
