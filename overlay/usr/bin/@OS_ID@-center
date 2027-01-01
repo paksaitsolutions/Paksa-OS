@@ -684,6 +684,8 @@ class Center(QWidget):
             return
         if command == "privacy-review":
             return self.privacy_guide()
+        if command == "identity-review":
+            return self.identity_guide()
         if command == "health-review":
             return self.health_guide()
         if command == "maintenance-review":
@@ -1408,6 +1410,62 @@ class Center(QWidget):
                 self.power_check.setEnabled(True)
         self._power_task = Task(local_report, self)
         self._power_task.done.connect(known); self._power_task.start()
+
+    def identity_guide(self):
+        """Review identity readiness and existing account tools."""
+        from identity_review import ACTIONS, available_action
+        active = getattr(self, "identity_window", None)
+        if active is not None:
+            active.raise_(); active.activateWindow(); return
+        w = self.identity_window = QDialog(self)
+        w.setWindowTitle("Accounts and identity overview")
+        w.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        outer = QVBoxLayout(w)
+        inner = self.sheet(); box = QVBoxLayout(inner); box.setContentsMargins(12, 8, 12, 8); box.setSpacing(10)
+        outer.addWidget(self.scrolling(inner), 1)
+        box.addWidget(self.heading("Manage your accounts safely"))
+        box.addWidget(self.about("Check the current process type, local administrative group and configuration record presence. No account names, passwords, domain names or record contents are collected. This never changes accounts or settings."))
+        if LIVE:
+            box.addWidget(self.about("Live media readings describe only this session, not installed accounts. Account and sign-in settings are available after installation."))
+        self.identity_status = status = self.about("Local identity status not checked.")
+        status.setTextFormat(Qt.TextFormat.PlainText); box.addWidget(status)
+        self.identity_check = check = QPushButton("Check local identity status")
+        check.clicked.connect(self.check_identity); box.addWidget(check)
+        if getattr(self, "_identity_task", None) is not None:
+            status.setText("Checking local identity status…"); check.setEnabled(False)
+        box.addWidget(self.heading("Choose what to do"))
+        for title, detail, action, installed_only in ACTIONS:
+            box.addWidget(self.heading(title)); box.addWidget(self.about(detail))
+            enabled = available_action(action, installed_only, LIVE, shutil.which) is not None
+            label = "Open" if enabled else "After installation" if LIVE and installed_only else "Unavailable"
+            button = QPushButton(label); button.setEnabled(enabled)
+            button.setAccessibleName(label + ": " + title)
+            def go(_checked=False, action=action, installed_only=installed_only):
+                route = available_action(action, installed_only, LIVE, shutil.which)
+                if route is not None: self.launch(list(route) if isinstance(route, tuple) else route)
+            button.clicked.connect(go); box.addWidget(button)
+        box.addWidget(self.about("Group membership is not proof of administrator authorization. A configuration record does not prove enrollment, successful sign-in, or policy enforcement. Use the native account tools or contact your administrator for help."))
+        box.addStretch(1)
+        close = QPushButton("Close"); close.clicked.connect(w.close); outer.addWidget(close)
+        w.finished.connect(lambda *_: setattr(self, "identity_window", None))
+        screen = self.screen().availableSize()
+        w.resize(min(700, screen.width() - 32), min(700, screen.height() - 56)); w.show()
+
+    def check_identity(self):
+        from identity_review import local_report
+        if getattr(self, "_identity_task", None) is not None or getattr(self, "identity_window", None) is None:
+            return
+        self.identity_status.setText("Checking local identity status…")
+        self.identity_check.setEnabled(False)
+
+        def known(result):
+            task = self._identity_task
+            task.wait(); self._identity_task = None; task.deleteLater()
+            if getattr(self, "identity_window", None) is not None:
+                self.identity_status.setText(result or "Local identity status unavailable.")
+                self.identity_check.setEnabled(True)
+        self._identity_task = Task(local_report, self)
+        self._identity_task.done.connect(known); self._identity_task.start()
 
     def maintenance_guide(self):
         """Review current update records and existing maintenance tools."""
