@@ -2,7 +2,7 @@
 name: Build ISO
 on:
   push:
-    branches: [main, usability/system-health]
+    branches: [main]
   workflow_dispatch:
     inputs:
       release:
