@@ -65,6 +65,7 @@ THINGS = [
     # --- Apps ---
     ("plasmadiscover", "Get apps", "install app store software download program discover remove uninstall", "Discover installs and removes apps from trusted sources. Avoid installers from websites.", ["plasma-discover"]),
     ("system-reboot", "Schedule a restart", "schedule reboot postpone cancel scheduled restart", "Center → Settings → Updates and restart lets you choose a delay and confirm a system-wide restart. Save all work first.", "restart-schedule"),
+    ("system-software-update", "Update and maintenance overview", "maintenance overview update history apt transaction unfinished update", "Review local update records, restart marker and configured update intervals in Center.", "maintenance-review"),
     ("system-software-update", "Updates", "update upgrade new version security patches", "Security updates install by themselves. Discover → Updates shows the rest.", ["plasma-discover", "--mode", "update"]),
     ("wine", "Run Windows apps", "windows exe program bottles wine msi software compatibility application migration native alternatives", "Open Paksa’s compatibility guide to review native alternatives and Bottles. Windows programs may not work and can carry malware.", "compatibility-guide"),
     ("preferences-desktop-default-applications", "Default apps", "default browser open with standard program mail", "System Settings → Default Applications: which app opens links, mail, music and files.", _settings("kcm_componentchooser")),
