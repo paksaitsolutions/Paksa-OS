@@ -684,6 +684,8 @@ class Center(QWidget):
             return
         if command == "privacy-review":
             return self.privacy_guide()
+        if command == "presentation-review":
+            return self.presentation_guide()
         if command == "meeting-review":
             return self.meeting_guide()
         if command == "power-review":
@@ -1192,6 +1194,62 @@ class Center(QWidget):
             result = self.results.get(CHECKS.index(check)) if check in CHECKS else None
             lines.append(label + ": " + (result[1] if result else "Not checked"))
         self.privacy_status.setText("\n".join(lines))
+
+    def presentation_guide(self):
+        """Read-only monitor readiness and explicit native setup tools."""
+        from presentation_review import ACTIONS
+        active = getattr(self, "presentation_window", None)
+        if active is not None:
+            active.raise_(); active.activateWindow(); return
+        w = self.presentation_window = QDialog(self)
+        w.setWindowTitle("Projectors and multiple screens")
+        w.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        outer = QVBoxLayout(w)
+        inner = self.sheet(); box = QVBoxLayout(inner); box.setContentsMargins(12, 8, 12, 8); box.setSpacing(10)
+        outer.addWidget(self.scrolling(inner), 1)
+        box.addWidget(self.heading("Prepare your screens for a presentation"))
+        box.addWidget(self.about("Check reported display outputs and find existing setup controls. This guide never changes display modes or shares your screen."))
+        if LIVE:
+            box.addWidget(self.about("Live media display settings may not persist after restart."))
+        self.presentation_status = status = self.about("Display outputs not checked.")
+        status.setTextFormat(Qt.TextFormat.PlainText); box.addWidget(status)
+        self.presentation_check = check = QPushButton("Check display outputs")
+        check.clicked.connect(self.check_presentation); box.addWidget(check)
+        if getattr(self, "_presentation_task", None) is not None:
+            status.setText("Checking display outputs…"); check.setEnabled(False)
+        box.addWidget(self.about("A detected display is not proof that the image is visible or private. Check the actual projector and select the intended screen before presenting."))
+        box.addWidget(self.heading("Choose what to do"))
+        for title, detail, action in ACTIONS:
+            box.addWidget(self.heading(title)); box.addWidget(self.about(detail))
+            button = QPushButton("Open" if isinstance(action, str) or shutil.which(action[0]) else "Unavailable")
+            button.setEnabled(isinstance(action, str) or bool(shutil.which(action[0])))
+            button.setAccessibleName(button.text() + ": " + title)
+            def go(_checked=False, action=action):
+                if isinstance(action, str) or shutil.which(action[0]):
+                    self.launch(list(action) if isinstance(action, tuple) else action)
+            button.clicked.connect(go)
+            box.addWidget(button)
+        box.addStretch(1)
+        close = QPushButton("Close"); close.clicked.connect(w.close); outer.addWidget(close)
+        w.finished.connect(lambda *_: setattr(self, "presentation_window", None))
+        screen = self.screen().availableSize()
+        w.resize(min(700, screen.width() - 32), min(700, screen.height() - 56)); w.show()
+
+    def check_presentation(self):
+        from presentation_review import local_report
+        if getattr(self, "_presentation_task", None) is not None or getattr(self, "presentation_window", None) is None:
+            return
+        self.presentation_status.setText("Checking display outputs…")
+        self.presentation_check.setEnabled(False)
+
+        def known(result):
+            task = self._presentation_task
+            task.wait(); self._presentation_task = None; task.deleteLater()
+            if getattr(self, "presentation_window", None) is not None:
+                self.presentation_status.setText(result or "Local display status unavailable.")
+                self.presentation_check.setEnabled(True)
+        self._presentation_task = Task(local_report, self)
+        self._presentation_task.done.connect(known); self._presentation_task.start()
 
     def meeting_guide(self):
         """Read-only audio readiness and explicit meeting tools."""
