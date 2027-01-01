@@ -684,6 +684,8 @@ class Center(QWidget):
             return
         if command == "privacy-review":
             return self.privacy_guide()
+        if command == "maintenance-review":
+            return self.maintenance_guide()
         if command == "presentation-review":
             return self.presentation_guide()
         if command == "meeting-review":
@@ -1356,6 +1358,62 @@ class Center(QWidget):
                 self.power_check.setEnabled(True)
         self._power_task = Task(local_report, self)
         self._power_task.done.connect(known); self._power_task.start()
+
+    def maintenance_guide(self):
+        """Review current update records and existing maintenance tools."""
+        from maintenance_review import ACTIONS, available_action
+        active = getattr(self, "maintenance_window", None)
+        if active is not None:
+            active.raise_(); active.activateWindow(); return
+        w = self.maintenance_window = QDialog(self)
+        w.setWindowTitle("Update and maintenance overview")
+        w.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        outer = QVBoxLayout(w)
+        inner = self.sheet(); box = QVBoxLayout(inner); box.setContentsMargins(12, 8, 12, 8); box.setSpacing(10)
+        outer.addWidget(self.scrolling(inner), 1)
+        box.addWidget(self.heading("Review update and maintenance status"))
+        box.addWidget(self.about("Read the current system restart marker, effective APT configuration and recent APT history. This never refreshes repositories, downloads updates or makes changes."))
+        if LIVE:
+            box.addWidget(self.about("Live media readings describe only this session, not the installed system. Update and restart controls are available after installation."))
+        self.maintenance_status = status = self.about("Local update status not checked.")
+        status.setTextFormat(Qt.TextFormat.PlainText); box.addWidget(status)
+        self.maintenance_check = check = QPushButton("Check local update status")
+        check.clicked.connect(self.check_maintenance); box.addWidget(check)
+        if getattr(self, "_maintenance_task", None) is not None:
+            status.setText("Checking local update status…"); check.setEnabled(False)
+        box.addWidget(self.heading("Choose what to do"))
+        for title, detail, action, installed_only in ACTIONS:
+            box.addWidget(self.heading(title)); box.addWidget(self.about(detail))
+            enabled = available_action(action, installed_only, LIVE, shutil.which) is not None
+            label = "Open" if enabled else "After installation" if LIVE and installed_only else "Unavailable"
+            button = QPushButton(label); button.setEnabled(enabled)
+            button.setAccessibleName(label + ": " + title)
+            def go(_checked=False, action=action, installed_only=installed_only):
+                route = available_action(action, installed_only, LIVE, shutil.which)
+                if route is not None: self.launch(list(route) if isinstance(route, tuple) else route)
+            button.clicked.connect(go); box.addWidget(button)
+        box.addWidget(self.about("History can be incomplete or rotated. A recorded end does not establish success, and missing end dates can mean a running or interrupted transaction. Use Discover for current updates."))
+        box.addStretch(1)
+        close = QPushButton("Close"); close.clicked.connect(w.close); outer.addWidget(close)
+        w.finished.connect(lambda *_: setattr(self, "maintenance_window", None))
+        screen = self.screen().availableSize()
+        w.resize(min(700, screen.width() - 32), min(700, screen.height() - 56)); w.show()
+
+    def check_maintenance(self):
+        from maintenance_review import local_report
+        if getattr(self, "_maintenance_task", None) is not None or getattr(self, "maintenance_window", None) is None:
+            return
+        self.maintenance_status.setText("Checking local update status…")
+        self.maintenance_check.setEnabled(False)
+
+        def known(result):
+            task = self._maintenance_task
+            task.wait(); self._maintenance_task = None; task.deleteLater()
+            if getattr(self, "maintenance_window", None) is not None:
+                self.maintenance_status.setText(result or "Local update status unavailable.")
+                self.maintenance_check.setEnabled(True)
+        self._maintenance_task = Task(local_report, self)
+        self._maintenance_task.done.connect(known); self._maintenance_task.start()
 
     def storage_guide(self):
         """Review free space and existing personal-file protection tools."""
