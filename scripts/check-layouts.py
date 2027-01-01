@@ -180,6 +180,19 @@ def center_compatibility_guide(window, _scope):
         dialog.close()
 
 
+def center_presentation_guide(window, _scope):
+    window.presentation_guide()
+    dialog = window.presentation_window
+    try:
+        settle()
+        measure(dialog, "Projectors and multiple screens")
+        window.presentation_status.setText("Desktop session: Wayland\nConnected outputs: 3 reported\nActive outputs: 2 reported\nConnected but inactive: 1 reported\n  Active output 1: 1920x1080 — 60 Hz\n  Active output 2: 3840x2160 — 59.94 Hz\nMirroring, visible image, scaling and projector privacy: Not verified")
+        settle()
+        measure(dialog, "Presentation display readings")
+    finally:
+        dialog.close()
+
+
 def center_meeting_guide(window, _scope):
     window.meeting_guide()
     dialog = window.meeting_window
@@ -293,7 +306,7 @@ AI = ["AssistantMemoryDialog", "KnowledgeLibraryDialog", "ConversationHistoryDia
       "DesktopWorkflowDialog", "TaskChecklistDialog", "SettingsDialog", "SecurityCheckDialog"]
 RULES = {"web": "filter", "allowed": [], "blocked": [], "limit": True, "minutes": 120, "weekend_minutes": 180, "weekend": [5, 6], "start": "07:00", "end": "20:30", "ask_apps": True}
 OPENERS = {
-    "center": [center_favorites, center_app_status, center_accessibility_guide, center_compatibility_guide, center_gaming_guide, center_privacy_guide, center_connectivity_guide, center_printing_guide, center_storage_guide, center_power_guide, center_meeting_guide, opener(lambda w, g: w.first_steps(), "first steps"), opener(lambda w, g: w.connect_phone(), "phone integration"),
+    "center": [center_favorites, center_app_status, center_accessibility_guide, center_compatibility_guide, center_gaming_guide, center_privacy_guide, center_connectivity_guide, center_printing_guide, center_storage_guide, center_power_guide, center_meeting_guide, center_presentation_guide, opener(lambda w, g: w.first_steps(), "first steps"), opener(lambda w, g: w.connect_phone(), "phone integration"),
                opener(lambda w, g: (w.results.clear(), g.update(can_protect=lambda _: [(k, True) for k in g["PROTECT"]]), w.protect()), "protect"),
                *[opener(lambda w, _g, spec=spec: center_dialog(w, *spec), spec[1] + (" live" if spec[3] else ""))
                  for spec in CENTER_DIALOGS]],
