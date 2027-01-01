@@ -54,7 +54,7 @@ class IsoVersionTests(unittest.TestCase):
         self.assertEqual(build["jobs"]["iso"]["outputs"]["version"], "${{ steps.version.outputs.version }}")
         steps = "\n".join(str(step) for step in build["jobs"]["iso"]["steps"])
         self.assertIn('sudo env PAKSA_BUILD_VERSION="$PAKSA_BUILD_VERSION" ./build.sh', steps)
-        self.assertIn("GITHUB_RUN_NUMBER - 27", steps)
+        self.assertIn("GITHUB_RUN_NUMBER - 30", steps)
         self.assertIn("scripts/verify-iso.sh", steps)
         self.assertIn("actions/attest-build-provenance", steps)
         self.assertFalse((ROOT / ".github/workflows/release-candidate.yml").exists())
