@@ -606,6 +606,46 @@ class WidgetJourneys(unittest.TestCase):
             self.assertIsNone(w._power_task)
         self.native.startDetached.assert_not_called()
 
+    def test_health_review_cached_report_copy_and_route(self):
+        from PyQt6.QtWidgets import QApplication, QPushButton
+        w = self.window
+        self.search("System health and diagnostics")
+        self.assertEqual(w.first_hit, "health-review")
+        w.results[self.env["CHECKS"].index(self.env["check_memory"])] = ("security-medium", "PRIVATE", "PRIVATE", None, None)
+        QTest.keyClick(w.search, Qt.Key.Key_Return)
+        dialog = w.health_window
+        self.native.startDetached.assert_not_called()
+        self.assertIn("Memory: Needs review", w.health_status.text())
+        self.assertNotIn("PRIVATE", w.health_status.text())
+        w.health_copy.click()
+        self.assertEqual(QApplication.clipboard().text(), w.health_status.text())
+        button = next(b for b in dialog.findChildren(QPushButton) if b.accessibleName() == "Open: Hardware and storage health")
+        button.click()
+        self.native.startDetached.assert_called_once_with(OS_ID + "-jobs", ["--page", "Hardware Diagnostics"])
+        dialog.close()
+        self.assertIsNone(w.health_window)
+
+    def test_health_review_disables_refresh_while_busy_and_missing_routes(self):
+        from PyQt6.QtWidgets import QPushButton
+        w = self.window
+        self.env["LIVE"] = True
+        self.env["shutil"].which = lambda _: False
+        w.checker = Mock()
+        w.checker.isRunning.return_value = True
+        w.launch("health-review")
+        dialog = w.health_window
+        self.assertIn("Live session only", w.health_status.text())
+        self.assertIn("earlier pass", w.health_status.text())
+        self.assertFalse(w.health_refresh.isEnabled())
+        button = next(b for b in dialog.findChildren(QPushButton) if b.accessibleName() == "Unavailable: Hardware and storage health")
+        self.assertFalse(button.isEnabled())
+        w.checker.isRunning.return_value = False
+        w.update_health_review()
+        self.assertTrue(w.health_refresh.isEnabled())
+        dialog.close()
+        w.checker = None
+        self.native.startDetached.assert_not_called()
+
     def test_maintenance_guide_search_and_explicit_routes(self):
         from PyQt6.QtWidgets import QPushButton
         w = self.window
