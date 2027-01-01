@@ -273,3 +273,8 @@ Center → Settings → Printing and scanning (also searchable) organizes printe
 ## Phase 21 — Storage and Backup Center
 
 Center → Settings → Files and storage → Storage and backup (also searchable) provides a user-requested current-filesystem capacity overview for root and home, with explicit low-space guidance and unavailable states. The locations may share a filesystem and their sizes must not be added together. This is not disk health or a test of backup integrity. The guide uses existing Storage Analyzer, Trash, File Explorer Quick Access, encrypted Backup, Timeshift and Recovery Center tools. Backup and snapshots remain disabled in live media; live capacity may describe temporary volumes. No automatic directory/device scan, deletion, cleanup, mounting, backup or restore occurs. The flow emphasizes independent backups and real restore tests, with regression and responsive layout coverage.
+
+
+## Phase 22 — Battery and Sleep Overview
+
+Center → Settings → Battery and sleep overview (also searchable) reuses the existing power and sleep diagnostics on explicit request. It reports available charger, power profile, battery charge and reported full/design capacity estimates, kernel sleep states and reported blockers without exposing device or app identifiers or changing settings. Fixed shortcuts open native power settings, Battery & Power diagnostics, display controls and performance guidance. Missing readings remain unknown; an advertised sleep state is not proof of successful suspend/resume, and estimates are not a battery safety or runtime certification. Includes local model, Qt navigation, and responsive initial/result layout regressions.
