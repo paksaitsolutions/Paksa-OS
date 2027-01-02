@@ -116,7 +116,8 @@ class ServiceBoundaryTests(unittest.TestCase):
         if not unit.exists():
             unit = (SOURCE.parents[1] / "lib/systemd/system/@OS_ID@-guard-fanotify.service")
         text = unit.read_text(encoding="utf-8")
-        self.assertIn("CapabilityBoundingSet=CAP_SYS_ADMIN", text)
+        self.assertIn("CapabilityBoundingSet=CAP_SYS_ADMIN CAP_DAC_READ_SEARCH", text)
+        self.assertNotIn("CAP_DAC_OVERRIDE", text)
         self.assertNotIn("CAP_SYS_PTRACE", text)
         self.assertNotIn("CAP_KILL", text)
         self.assertNotIn("CAP_CHOWN", text)
