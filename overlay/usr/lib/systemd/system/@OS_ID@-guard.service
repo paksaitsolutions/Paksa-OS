@@ -1,6 +1,7 @@
 [Unit]
 Description=@OS_NAME@ Guard, notices signs of an attack
-After=local-fs.target systemd-journald.service
+Wants=@OS_ID@-guard-fanotify.service
+After=local-fs.target systemd-journald.service @OS_ID@-guard-fanotify.service
 
 [Service]
 ExecStart=/usr/libexec/@OS_ID@-guard
