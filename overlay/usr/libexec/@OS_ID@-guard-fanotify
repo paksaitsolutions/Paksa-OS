@@ -205,7 +205,7 @@ class FanotifyObserver:
         accounts = [p for p in pwd.getpwall()
                     if MIN_USER_UID <= p.pw_uid < 60000][:MAX_USERS]
         count = discover_decoys(accounts, self.mark)
-        state = "SHADOW_DEGRADED" if self.mark_failures else "SHADOW_READY"
+        state = "SHADOW_DEGRADED" if self.mark_failures or not self.marked else "SHADOW_READY"
         print(f"{state} newly_marked={count} tracked_marks={len(self.marked)} "
               f"mark_failures={self.mark_failures}", flush=True)
         return count
@@ -218,38 +218,60 @@ class FanotifyObserver:
 
     def consume(self):
         data = os.read(self.fd, READ_SIZE)
-        for mask, event_fd, pid in iter_metadata(data):
-            if mask & FAN_Q_OVERFLOW:
-                raise RuntimeError("fanotify event queue overflow; coverage is unknown")
-            uid = -1
-            device = inode = 0
-            if event_fd >= 0:
-                try:
-                    info = os.fstat(event_fd)
-                    uid, device, inode = info.st_uid, info.st_dev, info.st_ino
-                    if mask & FAN_OPEN_PERM:
-                        # Shadow mode always allows; never block normal desktop I/O.
-                        self.respond_allow(event_fd)
-                finally:
-                    os.close(event_fd)
-            labels = []
-            if mask & FAN_OPEN_PERM:
-                labels.append("open_permission")
-            if mask & FAN_MODIFY:
-                labels.append("modify")
-            if mask & FAN_CLOSE_WRITE:
-                labels.append("close_write")
-            if labels:
-                now = time.monotonic()
-                key = (mask, pid, device, inode)
-                if now - self.last_report.get(key, -60) >= 5:
-                    self.last_report[key] = now
-                    self.last_report.move_to_end(key)
-                    while len(self.last_report) > 2048:
-                        self.last_report.popitem(last=False)
-                    print("SHADOW_EVENT " + ",".join(labels)
-                          + f" pid={pid} uid={uid} device={device} inode={inode}",
-                          flush=True)
+        if not data:
+            raise RuntimeError("fanotify group closed")
+        records = []
+        try:
+            records.extend(iter_metadata(data))
+        except Exception:
+            for _mask, pending_fd, _pid in records:
+                if pending_fd >= 0:
+                    try:
+                        os.close(pending_fd)
+                    except OSError:
+                        pass
+            raise
+        for index, (mask, event_fd, pid) in enumerate(records):
+            try:
+                if mask & FAN_Q_OVERFLOW:
+                    raise RuntimeError("fanotify event queue overflow; coverage is unknown")
+                uid = -1
+                device = inode = 0
+                if event_fd >= 0:
+                    try:
+                        info = os.fstat(event_fd)
+                        uid, device, inode = info.st_uid, info.st_dev, info.st_ino
+                        if mask & FAN_OPEN_PERM:
+                            # Shadow mode always allows; never block normal desktop I/O.
+                            self.respond_allow(event_fd)
+                    finally:
+                        os.close(event_fd)
+                labels = []
+                if mask & FAN_OPEN_PERM:
+                    labels.append("open_permission")
+                if mask & FAN_MODIFY:
+                    labels.append("modify")
+                if mask & FAN_CLOSE_WRITE:
+                    labels.append("close_write")
+                if labels:
+                    now = time.monotonic()
+                    key = (mask, pid, device, inode)
+                    if now - self.last_report.get(key, -60) >= 5:
+                        self.last_report[key] = now
+                        self.last_report.move_to_end(key)
+                        while len(self.last_report) > 2048:
+                            self.last_report.popitem(last=False)
+                        print("SHADOW_EVENT " + ",".join(labels)
+                              + f" pid={pid} uid={uid} device={device} inode={inode}",
+                              flush=True)
+            except Exception:
+                for _pending_mask, pending_fd, _pending_pid in records[index + 1:]:
+                    if pending_fd >= 0:
+                        try:
+                            os.close(pending_fd)
+                        except OSError:
+                            pass
+                raise
 
     def run(self):
         self.scan()
