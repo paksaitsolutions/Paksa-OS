@@ -12,6 +12,14 @@ class GuardServiceSecurityTests(unittest.TestCase):
         parser.read_string(UNIT.read_text(encoding="utf-8"))
         cls.service = parser["Service"]
 
+    def test_guard_starts_shadow_observer_without_requiring_it(self):
+        unit = (UNIT.parent / "@OS_ID@-guard-fanotify.service")
+        parser = configparser.ConfigParser(interpolation=None, strict=True)
+        parser.read_string(UNIT.read_text(encoding="utf-8"))
+        self.assertIn("@OS_ID@-guard-fanotify.service", parser["Unit"].get("Wants", ""))
+        self.assertIn("@OS_ID@-guard-fanotify.service", parser["Unit"].get("After", ""))
+        self.assertTrue(unit.is_file())
+
     def test_guard_runs_without_privilege_escalation(self):
         self.assertEqual(self.service.get("NoNewPrivileges"), "yes")
 
