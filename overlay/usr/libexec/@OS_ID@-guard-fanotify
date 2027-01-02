@@ -1,0 +1,278 @@
+#!/usr/bin/python3 -I
+"""Shadow-mode Paksa Guard fanotify observer.
+
+This process owns a separate fanotify group and immediately ALLOWs every
+permission event. It reports bounded metadata to journald only. The existing
+Guard process remains authoritative until the authenticated broker protocol,
+evidence ordering and VM failure tests are integrated.
+"""
+import ctypes
+import errno
+import os
+import pwd
+import select
+import signal
+import stat
+import struct
+import sys
+import time
+
+FAN_CLOEXEC = 0x00000001
+FAN_NONBLOCK = 0x00000002
+FAN_CLASS_CONTENT = 0x00000004
+FAN_MARK_ADD = 0x00000001
+FAN_MARK_DONT_FOLLOW = 0x00000004
+FAN_OPEN_PERM = 0x00010000
+FAN_MODIFY = 0x00000002
+FAN_CLOSE_WRITE = 0x00000008
+FAN_Q_OVERFLOW = 0x00004000
+FAN_ALLOW = 0x01
+FAN_METADATA_VERSION = 3
+FAN_METADATA_SIZE = 24
+EVENT_MASK = FAN_OPEN_PERM | FAN_MODIFY | FAN_CLOSE_WRITE
+DECOYS = (".000-accounts.xlsx", ".zzz-payroll.docx")
+MAX_USERS = 256
+MAX_CHILD_DIRS = 512
+MAX_MARKS = 8192
+SCAN_INTERVAL = 20
+READ_SIZE = FAN_METADATA_SIZE * 64
+DIRECTORY_FLAGS = (os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+                   | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0))
+
+
+def iter_metadata(data):
+    """Yield validated Linux fanotify metadata tuples from one read buffer."""
+    if not isinstance(data, bytes):
+        raise ValueError("fanotify buffer must be bytes")
+    offset = 0
+    while offset < len(data):
+        if len(data) - offset < FAN_METADATA_SIZE:
+            raise ValueError("truncated fanotify metadata header")
+        event_len, version, _reserved, metadata_len, mask, event_fd, pid = (
+            struct.unpack_from("=IBBHQii", data, offset))
+        if (event_len < FAN_METADATA_SIZE or metadata_len < FAN_METADATA_SIZE
+                or metadata_len > event_len or event_len > len(data) - offset):
+            raise ValueError("invalid fanotify metadata length")
+        if version != FAN_METADATA_VERSION:
+            raise ValueError("unsupported fanotify metadata version")
+        yield mask, event_fd, pid
+        offset += event_len
+    if offset != len(data):
+        raise ValueError("fanotify metadata buffer was not fully consumed")
+
+
+def open_directory_chain(path, expected_uid=None):
+    """Open an absolute directory without following any symlink component."""
+    if not isinstance(path, str) or not path.startswith("/") or path == "/":
+        raise ValueError("home directory must be an absolute non-root path")
+    current = os.open("/", DIRECTORY_FLAGS)
+    try:
+        for component in path.split("/")[1:]:
+            if not component or component in (".", ".."):
+                raise ValueError("unsafe directory component")
+            next_fd = os.open(component, DIRECTORY_FLAGS, dir_fd=current)
+            os.close(current)
+            current = next_fd
+        info = os.fstat(current)
+        if not stat.S_ISDIR(info.st_mode):
+            raise ValueError("home is not a directory")
+        if expected_uid is not None and info.st_uid != expected_uid:
+            raise ValueError("home directory owner does not match account")
+        result, current = current, -1
+        return result
+    finally:
+        if current >= 0:
+            os.close(current)
+
+
+def discover_decoys(accounts, mark):
+    """Mark only fixed regular decoy files owned by their account.
+
+    Traversal is limited to each home and its immediate real child directories.
+    The mark callback receives an already-open parent directory FD and a fixed
+    basename, never a caller-provided path.
+    """
+    count = 0
+    for account in accounts:
+        uid, home = getattr(account, "pw_uid", None), getattr(account, "pw_dir", None)
+        if type(uid) is not int or not 1000 <= uid < 60000:
+            continue
+        try:
+            home_fd = open_directory_chain(home, uid)
+        except (OSError, ValueError):
+            continue
+        try:
+            directories = [home_fd]
+            try:
+                entries = os.listdir(home_fd)
+            except OSError:
+                entries = []
+            children = 0
+            for name in entries:
+                if not name or name in (".", "..") or "/" in name:
+                    continue
+                try:
+                    child_fd = os.open(name, DIRECTORY_FLAGS, dir_fd=home_fd)
+                    info = os.fstat(child_fd)
+                except OSError:
+                    continue
+                if not stat.S_ISDIR(info.st_mode) or info.st_uid != uid:
+                    os.close(child_fd)
+                    continue
+                children += 1
+                if children > MAX_CHILD_DIRS:
+                    os.close(child_fd)
+                    break
+                directories.append(child_fd)
+            try:
+                for directory_fd in directories:
+                    for basename in DECOYS:
+                        try:
+                            before = os.stat(basename, dir_fd=directory_fd,
+                                             follow_symlinks=False)
+                        except OSError:
+                            continue
+                        if not stat.S_ISREG(before.st_mode) or before.st_uid != uid:
+                            continue
+                        if count >= MAX_MARKS:
+                            return count
+                        try:
+                            marked = mark(directory_fd, basename, uid, before)
+                        except OSError:
+                            continue
+                        if not marked:
+                            continue
+                        try:
+                            after = os.stat(basename, dir_fd=directory_fd,
+                                            follow_symlinks=False)
+                        except OSError:
+                            continue
+                        if ((after.st_dev, after.st_ino) !=
+                                (before.st_dev, before.st_ino)
+                                or not stat.S_ISREG(after.st_mode)
+                                or after.st_uid != uid):
+                            continue
+                        count += 1
+            finally:
+                for directory_fd in directories[1:]:
+                    os.close(directory_fd)
+        finally:
+            os.close(home_fd)
+    return count
+
+
+class FanotifyObserver:
+    """Independent shadow observer; never denies a desktop file operation."""
+    def __init__(self):
+        self.libc = ctypes.CDLL(None, use_errno=True)
+        self.libc.fanotify_init.argtypes = [ctypes.c_uint, ctypes.c_uint]
+        self.libc.fanotify_init.restype = ctypes.c_int
+        self.libc.fanotify_mark.argtypes = [
+            ctypes.c_int, ctypes.c_uint, ctypes.c_uint64,
+            ctypes.c_int, ctypes.c_char_p]
+        self.libc.fanotify_mark.restype = ctypes.c_int
+        self.fd = self.libc.fanotify_init(
+            FAN_CLOEXEC | FAN_NONBLOCK | FAN_CLASS_CONTENT,
+            os.O_RDONLY | os.O_CLOEXEC | getattr(os, "O_LARGEFILE", 0))
+        if self.fd < 0:
+            code = ctypes.get_errno()
+            raise OSError(code, os.strerror(code), "fanotify_init")
+        self.marked = set()
+        self.last_report = {}
+
+    def mark(self, directory_fd, basename, uid, info):
+        identity = (info.st_dev, info.st_ino)
+        key = (uid, directory_fd, basename, identity)
+        if key in self.marked:
+            return False
+        result = self.libc.fanotify_mark(
+            self.fd, FAN_MARK_ADD | FAN_MARK_DONT_FOLLOW, EVENT_MASK,
+            directory_fd, os.fsencode(basename))
+        if result < 0:
+            code = ctypes.get_errno()
+            if code == errno.EEXIST:
+                self.marked.add(key)
+                return False
+            raise OSError(code, os.strerror(code), basename)
+        self.marked.add(key)
+        return True
+
+    def scan(self):
+        accounts = pwd.getpwall()[:MAX_USERS]
+        count = discover_decoys(accounts, self.mark)
+        print(f"SHADOW_READY marked_decoys={count}", flush=True)
+        return count
+
+    def respond_allow(self, event_fd):
+        response = struct.pack("=iI", event_fd, FAN_ALLOW)
+        written = os.write(self.fd, response)
+        if written != len(response):
+            raise OSError("short fanotify permission response")
+
+    def consume(self):
+        data = os.read(self.fd, READ_SIZE)
+        for mask, event_fd, pid in iter_metadata(data):
+            if mask & FAN_Q_OVERFLOW:
+                raise RuntimeError("fanotify event queue overflow; coverage is unknown")
+            uid = -1
+            device = inode = 0
+            if event_fd >= 0:
+                try:
+                    info = os.fstat(event_fd)
+                    uid, device, inode = info.st_uid, info.st_dev, info.st_ino
+                    if mask & FAN_OPEN_PERM:
+                        # Shadow mode always allows; never block normal desktop I/O.
+                        self.respond_allow(event_fd)
+                finally:
+                    os.close(event_fd)
+            labels = []
+            if mask & FAN_OPEN_PERM:
+                labels.append("open_permission")
+            if mask & FAN_MODIFY:
+                labels.append("modify")
+            if mask & FAN_CLOSE_WRITE:
+                labels.append("close_write")
+            if labels:
+                now = time.monotonic()
+                key = (mask, pid, device, inode)
+                if now - self.last_report.get(key, -60) >= 5:
+                    self.last_report[key] = now
+                    print("SHADOW_EVENT " + ",".join(labels)
+                          + f" pid={pid} uid={uid} device={device} inode={inode}",
+                          flush=True)
+
+    def run(self):
+        self.scan()
+        next_scan = time.monotonic() + SCAN_INTERVAL
+        while True:
+            timeout = max(0, min(3, next_scan - time.monotonic()))
+            readable, _, _ = select.select([self.fd], [], [], timeout)
+            if readable:
+                self.consume()
+            if time.monotonic() >= next_scan:
+                self.scan()
+                next_scan = time.monotonic() + SCAN_INTERVAL
+
+    def close(self):
+        if self.fd >= 0:
+            fd, self.fd = self.fd, -1
+            os.close(fd)
+
+
+def main():
+    observer = None
+    try:
+        observer = FanotifyObserver()
+        observer.run()
+    except (OSError, RuntimeError, ValueError) as exc:
+        print(f"SHADOW_UNAVAILABLE {type(exc).__name__}: {exc}", file=sys.stderr,
+              flush=True)
+        return 1
+    finally:
+        if observer is not None:
+            observer.close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
