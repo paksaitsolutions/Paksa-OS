@@ -6,6 +6,7 @@ permission event. It reports bounded metadata to journald only. The existing
 Guard process remains authoritative until the authenticated broker protocol,
 evidence ordering and VM failure tests are integrated.
 """
+import collections
 import ctypes
 import errno
 import os
@@ -32,6 +33,7 @@ FAN_METADATA_SIZE = 24
 EVENT_MASK = FAN_OPEN_PERM | FAN_MODIFY | FAN_CLOSE_WRITE
 DECOYS = (".000-accounts.xlsx", ".zzz-payroll.docx")
 MAX_USERS = 256
+MIN_USER_UID = 1000
 MAX_CHILD_DIRS = 512
 MAX_MARKS = 8192
 SCAN_INTERVAL = 20
@@ -95,7 +97,7 @@ def discover_decoys(accounts, mark):
     count = 0
     for account in accounts:
         uid, home = getattr(account, "pw_uid", None), getattr(account, "pw_dir", None)
-        if type(uid) is not int or not 1000 <= uid < 60000:
+        if type(uid) is not int or not MIN_USER_UID <= uid < 60000:
             continue
         try:
             home_fd = open_directory_chain(home, uid)
@@ -178,11 +180,11 @@ class FanotifyObserver:
             code = ctypes.get_errno()
             raise OSError(code, os.strerror(code), "fanotify_init")
         self.marked = set()
-        self.last_report = {}
+        self.last_report = collections.OrderedDict()
 
     def mark(self, directory_fd, basename, uid, info):
         identity = (info.st_dev, info.st_ino)
-        key = (uid, directory_fd, basename, identity)
+        key = (uid, basename, identity)
         if key in self.marked:
             return False
         result = self.libc.fanotify_mark(
@@ -200,7 +202,7 @@ class FanotifyObserver:
     def scan(self):
         accounts = pwd.getpwall()[:MAX_USERS]
         count = discover_decoys(accounts, self.mark)
-        print(f"SHADOW_READY marked_decoys={count}", flush=True)
+        print(f"SHADOW_READY newly_marked={count} tracked_marks={len(self.marked)}", flush=True)
         return count
 
     def respond_allow(self, event_fd):
@@ -237,6 +239,9 @@ class FanotifyObserver:
                 key = (mask, pid, device, inode)
                 if now - self.last_report.get(key, -60) >= 5:
                     self.last_report[key] = now
+                    self.last_report.move_to_end(key)
+                    while len(self.last_report) > 2048:
+                        self.last_report.popitem(last=False)
                     print("SHADOW_EVENT " + ",".join(labels)
                           + f" pid={pid} uid={uid} device={device} inode={inode}",
                           flush=True)
