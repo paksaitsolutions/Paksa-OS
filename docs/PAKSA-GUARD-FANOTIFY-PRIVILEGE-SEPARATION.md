@@ -1,6 +1,6 @@
 # Paksa Guard fanotify privilege-separation design
 
-Status: design only; no runtime behavior has changed.
+Status: **shadow observer implemented; privilege separation not complete**. The new service has its own fanotify group and a bounded `CAP_SYS_ADMIN` capability set. It always allows permission events and reports metadata to journald. The original Guard remains authoritative and retains its existing capability set. No authenticated parent/helper IPC, event-decision integration, or parent capability removal has been performed.
 
 ## Objective
 
@@ -26,7 +26,7 @@ The parent communicates with the helper over a root-owned AF_UNIX socket. It rec
 
 A separate root-owned executable/service owns fanotify and inotify descriptors. Its only privileged job is to discover and mark the fixed Guard decoy filenames in eligible user home directories, receive kernel events, and return a kernel permission response.
 
-The first implementation should use a dedicated systemd service and a private AF_UNIX socket with filesystem permissions plus peer-credential verification. The helper should have only the capabilities proven necessary by tests; expected initial candidates are `CAP_SYS_ADMIN` and, only if directory traversal of protected home directories requires it, `CAP_DAC_READ_SEARCH`. It must not receive `CAP_SYS_PTRACE`, `CAP_KILL`, or `CAP_CHOWN`.
+The intended decision broker must use a dedicated systemd service and a private AF_UNIX socket with filesystem permissions plus peer-credential verification. The current shadow observer deliberately does not expose a socket or accept decisions. The helper should have only the capabilities proven necessary by tests; expected initial candidates are `CAP_SYS_ADMIN` and, only if directory traversal of protected home directories requires it, `CAP_DAC_READ_SEARCH`. It must not receive `CAP_SYS_PTRACE`, `CAP_KILL`, or `CAP_CHOWN`.
 
 The helper must not execute commands, accept caller-supplied arbitrary paths, choose process signals, or write Guard's authoritative event log.
 
@@ -70,8 +70,8 @@ If the chosen implementation cannot safely traverse user homes with the helper's
 - Prefer a systemd-managed runtime directory rather than helper-created parent paths. The helper unit should declare `RuntimeDirectory=@OS_ID@-guard-fanotify`, `RuntimeDirectoryMode=0700`, and `UMask=0077`; systemd then owns creation and cleanup of the private directory.
 - Bind only a fixed socket basename directly inside that runtime directory, set the socket mode to `0600`, and verify directory/socket ownership and modes before accepting clients. The protocol validator opens the directory with `O_DIRECTORY|O_NOFOLLOW`, inspects it with `fstat`, and inspects the socket relative to that directory FD without following symlinks.
 - Do not unlink an existing socket by pathname during startup or shutdown. If a stale endpoint exists, fail closed and let the service manager/operator resolve it; any future cleanup routine must pin and verify the socket inode through the trusted directory FD before removal.
-- The isolated protocol module now provides an open-directory-FD validator and a listener binder. The binder requires an absolute, already-existing, root-owned `0700` runtime directory; rejects an existing socket basename without replacing it; binds an AF_UNIX stream socket under a restrictive umask; verifies the resulting socket ownership and `0600` mode through the directory FD; and returns the directory FD plus `(device, inode)` identity to the caller. Closing the listener deliberately does not unlink the pathname: systemd owns runtime-directory cleanup. These primitives are not yet called by a broker service and do not constitute active fanotify monitoring.
-- The protocol module also provides bounded-time connection acceptance with AF_UNIX stream and `SO_PEERCRED` verification, plus a verdict receiver that accepts only a versioned verdict frame and consumes the matching outstanding event exactly once before its deadline. These are transport primitives only; no broker process or live Guard integration exists yet.
+- The isolated protocol module now provides an open-directory-FD validator and a listener binder. The binder requires an absolute, already-existing, root-owned `0700` runtime directory; rejects an existing socket basename without replacing it; binds an AF_UNIX stream socket under a restrictive umask; verifies the resulting socket ownership and `0600` mode through the directory FD; and returns the directory FD plus `(device, inode)` identity to the caller. Closing the listener deliberately does not unlink the pathname: systemd owns runtime-directory cleanup. The current shadow observer now initializes a separate fanotify group, marks only the two fixed decoy basenames in account-owned home directories (home plus one child-directory level), validates metadata, and immediately allows permission events. This is active shadow monitoring only; the existing Guard remains authoritative.
+- The protocol module also provides bounded-time connection acceptance with AF_UNIX stream and `SO_PEERCRED` verification, plus a verdict receiver that accepts only a versioned verdict frame and consumes the matching outstanding event exactly once before its deadline. These remain transport primitives only; the shadow observer does not yet use them and no live Guard decision integration exists.
 - Socket directory and socket are root-owned and not accessible to ordinary users; verify mode and ownership at startup.
 - Helper executable and unit are installed in the desktop package and checked by `scripts/check-packages.sh`.
 - Guard parent loses `CAP_SYS_ADMIN` only after integration and VM tests prove monitoring and user file access continue to work.
@@ -113,3 +113,33 @@ This helper is not a general privileged file broker, process manager, command ru
 - Queue saturation now has an explicit ledger operation: it consumes the monotonically increasing event ID and immediately calls the response adapter with ALLOW rather than enqueueing or waiting. A failed saturation response is non-retryable and must trigger the fanotify-group failure recovery above. This prevents the in-memory pending queue limit from turning into a desktop I/O stall; kernel-level behavior still needs VM validation.
 
 - Verdict reception now recomputes the remaining monotonic budget before every stream read, including each fragment of the length header and body. This closes a timeout-extension gap where repeated short reads could otherwise reset a per-call socket timeout and exceed the permission deadline. A fragmented response that runs past the deadline is rejected and the request is discarded; the broker must then apply the documented fail-open kernel response.
+
+
+## Implemented shadow rollout (Phase 1)
+
+The separate `@OS_ID@-guard-fanotify` service is now installed with a dedicated
+fanotify group. It is limited to `CAP_SYS_ADMIN`; it has no process-inspection,
+process-kill, ownership-change, network or command-execution interface. The
+service traverses account-owned home directories without following symlink
+components, inspects only the two fixed decoy basenames in the home directory
+and one child-directory level, and bounds account, directory and mark counts.
+
+Every `FAN_OPEN_PERM` event is answered with `FAN_ALLOW` immediately. The
+observer emits only event type and kernel-derived PID/UID/device/inode metadata
+to journald, with per-event-key rate limiting. Queue overflow or an ambiguous
+permission-response write terminates the observer; closing the fanotify group
+lets the kernel release pending permission events rather than leaving desktop
+I/O blocked. Systemd restarts it with a bounded start rate.
+
+The main Guard unit `Wants=` and orders itself after the observer, but does not
+require it; a shadow-service failure cannot prevent the existing Guard from
+starting. The main Guard capability set is intentionally unchanged. This phase
+is not a privilege reduction and does not yet make shadow events authoritative,
+visible in Center, or eligible for containment. It provides a separate runtime
+fanotify path and testable least-privilege boundary before IPC integration.
+
+Required next gates: run the observer on supported kernels; inspect journal
+coverage and queue-overflow behavior; compare event identity/coverage with the
+existing Guard; then implement the authenticated bounded IPC exchange and
+persist-before-deny decision path. Do not remove `CAP_SYS_ADMIN` from the parent
+until those gates and ordinary desktop I/O tests pass.
