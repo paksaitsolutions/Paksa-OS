@@ -118,7 +118,7 @@ This helper is not a general privileged file broker, process manager, command ru
 ## Implemented shadow rollout (Phase 1)
 
 The separate `@OS_ID@-guard-fanotify` service is now installed with a dedicated
-fanotify group. It is limited to `CAP_SYS_ADMIN`; it has no process-inspection,
+fanotify group. It is limited to `CAP_SYS_ADMIN` (fanotify marking) and `CAP_DAC_READ_SEARCH` (traversing protected home directories without write access); it has no process-inspection,
 process-kill, ownership-change, network or command-execution interface. The
 service traverses account-owned home directories without following symlink
 components, inspects only the two fixed decoy basenames in the home directory
