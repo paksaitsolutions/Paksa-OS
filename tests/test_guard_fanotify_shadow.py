@@ -1,5 +1,6 @@
 """Tests for the isolated Paksa Guard fanotify shadow observer."""
 import importlib.util
+from importlib.machinery import SourceFileLoader
 import os
 import tempfile
 import unittest
@@ -8,9 +9,10 @@ from types import SimpleNamespace
 
 SOURCE = (Path(__file__).resolve().parents[1] /
           "overlay/usr/libexec/@OS_ID@-guard-fanotify")
-SPEC = importlib.util.spec_from_file_location("guard_fanotify_shadow", SOURCE)
+LOADER = SourceFileLoader("guard_fanotify_shadow", str(SOURCE))
+SPEC = importlib.util.spec_from_loader(LOADER.name, LOADER)
 broker = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(broker)
+LOADER.exec_module(broker)
 
 
 class MetadataTests(unittest.TestCase):
