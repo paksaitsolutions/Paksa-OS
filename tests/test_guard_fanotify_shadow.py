@@ -1,8 +1,6 @@
 """Tests for the isolated Paksa Guard fanotify shadow observer."""
 import importlib.util
 import os
-import pwd
-import stat
 import tempfile
 import unittest
 from pathlib import Path
