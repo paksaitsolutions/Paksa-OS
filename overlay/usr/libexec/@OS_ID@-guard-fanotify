@@ -12,7 +12,6 @@ import errno
 import os
 import pwd
 import select
-import signal
 import stat
 import struct
 import sys
